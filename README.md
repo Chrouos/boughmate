@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Resources/AppIcon.png" width="144" alt="Boughmate 圖示，一隻蹲在淺藍底上的白色小鳥">
+  <img src="Resources/AppIcon-transparent.png" width="144" alt="Boughmate 圖示，一隻蹲在淺藍底上的白色小鳥">
 </p>
 
 <h1 align="center">Boughmate</h1>
@@ -57,6 +57,6 @@ bash Tests/run.sh --headless
 
 建置結果在 `.build/`。可用 `./.build/Boughmate` 啟動上次建置的版本。登入 macOS 桌面後，執行 `bash Tests/run.sh` 可加跑視窗互動與動畫測試。
 
-[後續規劃](docs/handoff.md) · [架構](docs/architecture.md) · [授權與第三方來源](docs/open-source.md)
+[後續規劃](docs/handoff.md) · [架構](docs/architecture.md) · [授權與第三方來源](docs/open-source.md) · [提交規則](docs/commit-conventions.md)
 
 感謝 [Dynamic Ledge](https://github.com/shandilyaswagat/dynamic_ledge) 提供瀏海互動和 README 版面的靈感。

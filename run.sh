@@ -8,7 +8,7 @@ xcrun clang -target "$target" -dynamiclib -fobjc-arc -framework Foundation \
     Sources/SystemMedia/SystemMedia.m -o .build/libBoughmateMedia.dylib
 swiftc -target "$target" -module-cache-path .build/module-cache \
     -parse-as-library Sources/Boughmate/*.swift -o .build/Boughmate
-cp Resources/AppIcon.png .build/AppIcon.png
+cp Resources/AppIcon-transparent.png .build/AppIcon.png
 if [[ "${1:-}" == "--build-only" ]]; then
     exit 0
 fi
