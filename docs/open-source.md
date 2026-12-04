@@ -7,7 +7,7 @@
 ## 參考與來源
 
 - 以自己的實作、設計與素材建立獨立 repo。README 可致謝 Dynamic Ledge，並說明受到哪些功能與架構啟發。
-- 日後若直接移植或改寫 Dynamic Ledge 的程式碼，先確認適用授權。記下來源 commit 和檔案，保留應有的著作權及授權聲明，標示修改，分發時按 GPL 條款提供對應原始碼。原作者對其程式碼的著作權仍由原作者持有。[Dynamic Ledge 授權](../../dynamic_ledge/LICENSE)
+- 媒體橋接由 Boughmate 的原始碼編譯，透過獨立程序讀取 macOS 的 Now Playing 資訊。Dynamic Ledge 是啟發來源。[Boughmate 媒體橋接原始碼](../Sources/SystemMedia/SystemMedia.m)
 - 歌詞、封面及外部服務各有自己的權利與條款。挑選歌詞來源前，確認其 API、歌詞展示與快取條件。正式 repo 用自行撰寫的測試歌詞及自製素材。
 
 ## 首次發布

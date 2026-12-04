@@ -1,31 +1,60 @@
 # Boughmate
 
-MacBook 瀏海旁的工作夥伴。平常收在上緣，需要時打開，就能繼續手上的工作。
+MacBook 瀏海旁的工作夥伴。平常收在螢幕上緣，需要時點一下就展開。
 
-**Boughmate** 是暫定英文名。*Bough*（讀音像 *bow*，與 *cow* 押韻）是樹枝，*mate* 是夥伴。「枝伴」是中文暫稱，取的是自然、陪在身邊的感覺。最初考慮的 Twigmate 已被同名的員工入職聊天工具使用。[同名案例](https://labs.letr.ai/blogs/llm-rag-onboarding-chatbot-twigmate-case-study)
+[開始使用](#開始使用) · [操作方式](#操作方式) · [隱私與權限](#隱私與權限)
 
-Boughmate 是獨立開發的 macOS 瀏海工具，首版以即時歌詞、電腦狀態、下一場行事曆活動為核心。工作中瞄一眼就知道現在播到哪句、Mac 是否忙碌、離下一場會議還有多久。建議採用 SwiftUI、AppKit 與 Swift Package Manager，先以 macOS 14 作為暫定部署目標，待媒體相容性驗證後確認。
+## 現在可以做什麼
 
-## 本地編譯與執行
+Boughmate 目前是可以從原始碼執行的早期原型。啟動時，黑色面板會出現在滑鼠所在的螢幕上方，外接螢幕也可以使用。
 
-需要 macOS 14 或更新版本，以及提供 `swiftc` 的 Xcode Command Line Tools。在專案根目錄執行以下指令，只編譯，不啟動程式。
+- 點擊面板展開或收合，也可以設定成滑鼠停留一會兒就展開。
+- 在設定裡調整面板的寬度、厚度和停留延遲。下次打開會沿用你的設定。
+- 在設定的「顯示螢幕」指定面板要出現的位置。選「自動」會從游標所在的螢幕開始。指定的螢幕離線時，面板會暫用其他螢幕，重新連線後會移回去。
+- 展開可看 macOS 目前播放的曲目與演出者，也能控制播放。開啟「設定 → 音樂 → 同步歌詞」後，查詢進度會顯示在開關下方。找到同步歌詞時，收合也能看一句。
+- 在「設定 → 一般」可切換播放面板主題。在「設定 → 音樂」可選擇歌詞上滑、淡入淡出或關閉轉場。
+- 從選單列圖示或面板的右鍵選單開啟設定、結束程式。
+
+## 開始使用
+
+目前從原始碼啟動。建置目標為 macOS 14 或更新版本，需安裝提供 `swiftc` 的 Xcode Command Line Tools。
 
 ```bash
-mkdir -p .build
-swiftc -target "$(uname -m)-apple-macosx14.0" \
-    -module-cache-path .build/module-cache \
-    -parse-as-library Sources/Boughmate/Boughmate.swift \
-    -o .build/Boughmate
+git clone https://github.com/Chrouos/boughmate.git
+cd boughmate
+bash run.sh
 ```
 
-產物固定是 `.build/Boughmate`，目前是可執行檔。每次成功編譯都會覆寫同一路徑。Swift 模組快取放在 `.build/module-cache/`，會在後續編譯時重複使用。整個 `.build/` 已列入 `.gitignore`，清除這個目錄即可移除本地產物與快取。
+腳本會編譯並啟動 Boughmate。想直接執行上次的建置結果，在專案目錄執行 `./.build/Boughmate`。
 
-執行現有產物用 `./.build/Boughmate`。要重新編譯並立即啟動，用 `bash run.sh`。啟動時游標所在的螢幕上方會出現黑色瀏海面板，點一下展開，再點一下收合。也可以按 Esc，或點面板與設定視窗以外的地方收合。其他 App 在前景時，Esc 收合需要 macOS 輔助使用權限。
+## 操作方式
 
-從 Boughmate 選單列圖示或面板右鍵選單選「設定⋯」，即可開啟設定視窗。寬度和厚度滑桿會更新尺寸並保留目前的展收狀態，底部按鈕可試播展開和收合。也能切換展開方式、調整停留延遲及選擇動畫風格。選項會保留到下次啟動。可從兩個選單結束程式，也可以在終端機按 `Control-C`。
+| 想做什麼 | 怎麼操作 |
+| --- | --- |
+| 展開面板 | 點一下。若已啟用「滑鼠停留」，把游標停在面板上即可。 |
+| 收合面板 | 再點一下面板、按 Esc，或點面板和設定視窗以外的地方。 |
+| 調整外觀和互動 | 在選單列點 Boughmate 圖示，或右鍵點面板，選「設定⋯」。「瀏海」分類底部可以試播展開和收合。 |
+| 結束程式 | 從任一選單選「結束 Boughmate」，或回到啟動程式的終端機按 `Control-C`。 |
 
-## 規劃文件
+## 隱私與權限
 
-- [Dynamic Ledge 架構導讀與優化方向](docs/architecture.md)
-- [第一版範圍、實作順序與驗收](docs/handoff.md)
-- [開源授權與第三方來源](docs/open-source.md)
+面板偏好只儲存在這台 Mac。同步歌詞預設關閉，開啟後會把曲名和演出者送至 LRCLIB 查詢。若希望在其他 App 使用中也能按 Esc 收合，macOS 需要輔助使用權限。點面板或點外部收合可以照常使用。
+
+本機橋接直接使用 macOS 的 Now Playing 資訊，無需授權 Boughmate 控制瀏覽器。播放器須向系統提供曲目與播放位置。橋接使用私有的 MediaRemote 介面，macOS 更新後可能需要重新驗證。
+
+## 接下來
+
+先驗證一個常用播放器的播放控制、快速切歌和睡眠喚醒。Mac 狀態與下一場行事曆活動列在[後續規劃](docs/handoff.md)。
+
+## 開發
+
+Boughmate 使用 SwiftUI 和 AppKit。若只想編譯，在專案根目錄執行下列指令。執行檔、本機媒體橋接與模組快取都會放在 `.build/`。
+
+```bash
+bash run.sh --build-only
+```
+
+`bash Tests/run.sh --headless` 可檢查偏好遷移、歌詞對時、播放指令和原生媒體資料格式，全程不開啟視窗。在 macOS 桌面登入後執行 `bash Tests/run.sh`，還會檢查視窗互動與動畫。視窗檢查使用獨立的偏好設定。
+
+- [架構與設計取捨](docs/architecture.md)
+- [授權規劃與第三方來源](docs/open-source.md)

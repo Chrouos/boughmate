@@ -1,0 +1,51 @@
+import AppKit
+
+@main
+enum MotionCheck {
+    @MainActor
+    static func main() async {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let suite = "Boughmate.check." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = NotchController(defaults: defaults)
+        controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        guard let panel = app.windows.first(where: { $0 is NotchPanel }) else { exit(1) }
+        let collapsed = panel.frame
+        controller.toggle()
+        let target = controller.shapeSize
+        let start = panel.frame
+        let hidContentDuringResize = controller.isResizingForToggle
+        try? await Task.sleep(for: .milliseconds(95))
+        let middle = panel.frame
+        try? await Task.sleep(for: .milliseconds(450))
+        let end = panel.frame
+        let revealedContent = !controller.isResizingForToggle
+        print("collapsed \(collapsed), start \(start), middle \(middle), end \(end), target \(target)")
+        let bounded = start.width <= target.width && middle.width < target.width &&
+                      middle.width > collapsed.width && end.size == target
+        let anchored = [start, middle, end].allSatisfy {
+            abs($0.midX - collapsed.midX) <= 1 && abs($0.maxY - collapsed.maxY) <= 1
+        }
+        controller.toggle()
+        try? await Task.sleep(for: .milliseconds(50))
+        let beforeReverse = panel.frame
+        controller.toggle()
+        let afterReverse = panel.frame
+        try? await Task.sleep(for: .milliseconds(450))
+        print("reverse \(beforeReverse) -> \(afterReverse) -> \(panel.frame)")
+        let reversed = abs(beforeReverse.width - afterReverse.width) < 10 && panel.frame == end
+        controller.toggle()
+        try? await Task.sleep(for: .milliseconds(45))
+        controller.widthAdjustment = 100
+        let resized = controller.shapeSize
+        try? await Task.sleep(for: .milliseconds(350))
+        let resizeSettled = panel.frame.size == resized
+        print("resize during animation: \(panel.frame.size), expected \(resized)")
+        let contentMatches = panel.contentView?.bounds.size == resized
+        panel.orderOut(nil)
+        if !bounded || !anchored || !reversed || !resizeSettled || !contentMatches ||
+            !hidContentDuringResize || !revealedContent || controller.isResizingForToggle { exit(1) }
+    }
+}

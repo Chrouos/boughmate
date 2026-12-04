@@ -1,5 +1,11 @@
 # 架構參考與優化方向
 
+## 目前的實作
+
+- [NotchController](../Sources/Boughmate/NotchController.swift) 管面板定位、互動和偏好。[NotchView](../Sources/Boughmate/NotchView.swift) 負責播放畫面，[NotchSettingsView](../Sources/Boughmate/NotchSettingsView.swift) 負責設定側欄。
+- [SystemMedia](../Sources/SystemMedia/SystemMedia.m) 在獨立程序中讀取 macOS 的 Now Playing 狀態，並用 JSON 行向主程式回報。[LyricsPlayback](../Sources/Boughmate/Lyrics.swift) 管理橋接生命週期、播放指令、歌詞查詢與對時。
+- 偏好保存在 `UserDefaults`。展開面板時讀取本機播放資訊。收合後只有開啟同步歌詞才保留媒體橋接，LRCLIB 查詢也由這個選項控制。Mac 狀態與行事曆列在後續規劃。
+
 ## 參考版本
 
 - 上游 `main` 為 `9c5dd4d`，可見的最新正式版是 2026-11-09 的 1.5.0。以這個 commit 作為穩定參考點。[上游版本](https://github.com/shandilyaswagat/dynamic_ledge/releases/tag/v1.5.0)
