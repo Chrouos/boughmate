@@ -45,18 +45,53 @@ enum InteractionCheck {
                                timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                eventNumber: 1, clickCount: 1, pressure: 1)!
         }
-        check(controller.lyrics.connection == .off, "collapsed panel with lyrics off leaves media idle")
+        check(controller.lyrics.connection != .off, "compact record observes local media without lyric lookup")
+        controller.compactDiscEnabled = false
+        check(controller.lyrics.connection == .off, "collapsed panel with record and lyrics off leaves media idle")
+        controller.compactContent = .cpu
+        check(controller.systemStatus.snapshot != nil && controller.showsCompactText && !controller.showsCompactDisc,
+              "collapsed CPU mode samples without playback")
+        controller.compactContent = .lyrics
+        check(controller.systemStatus.snapshot == nil, "switching away from collapsed CPU stops sampling")
         controller.toggle()
-        check(controller.lyrics.connection != .off, "expanding starts local media with lyrics off")
+        check(controller.selectedTab == .home && controller.systemStatus.snapshot != nil &&
+              controller.lyrics.connection != .off, "default Home starts sources for its cards")
+        controller.homeLayout.remove(.music)
+        check(controller.lyrics.connection == .off, "removing the music card releases its source")
+        controller.homeLayout.remove(.cpu)
+        controller.homeLayout.remove(.memory)
+        check(controller.systemStatus.snapshot == nil, "removing the last status card stops sampling")
+        controller.selectedTab = .status
+        check(controller.systemStatus.snapshot != nil && controller.lyrics.connection == .off,
+              "Status starts sampling and releases the music helper")
+        controller.selectedTab = .music
+        check(controller.systemStatus.snapshot == nil && controller.lyrics.connection != .off,
+              "Music stops status sampling and restores the music helper")
         app.sendEvent(mouseDown(in: panel))
         check(controller.isExpanded, "inside mouse-down leaves expansion to the button")
         app.sendEvent(escape)
         check(!controller.isExpanded, "Escape collapses")
         check(controller.lyrics.connection == .off, "collapsing with lyrics off stops local media")
+        controller.selectedTab = .status
+        check(controller.systemStatus.snapshot == nil, "collapsed Status does not sample")
+        controller.toggle()
+        check(controller.systemStatus.snapshot != nil, "reopening Status resumes sampling")
+        controller.toggle()
+        check(controller.systemStatus.snapshot == nil, "collapsing Status clears the sample")
+        controller.selectedTab = .music
         controller.lyricsEnabled = true
         controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track without lyrics","duration":120,"elapsed":3,"playing":true}"#.utf8))
         check(controller.lyrics.lyrics == nil && controller.showsCompactPlayback,
               "collapsed playback stays visible without lyrics")
+        controller.compactDiscEnabled = true
+        controller.compactContent = .none
+        check(controller.showsCompactDisc && !controller.showsCompactText, "record-only mode hides text")
+        if controller.cameraWidth > 0 {
+            check(panel.frame.width >= controller.cameraWidth + 2 * NotchController.compactDiscSize,
+                  "compact panel reserves visible space beside the physical notch")
+        }
+        controller.compactContent = .lyrics
+        controller.compactDiscEnabled = false
         controller.lyricsEnabled = false
         check(!controller.showsCompactPlayback, "compact playback clears when media observation stops")
         if !controller.isExpanded { controller.toggle() }
@@ -95,6 +130,19 @@ enum InteractionCheck {
             controller.preferredDisplayID = id
             check(panel.screen == screen, "selection moves panel to \(screen.localizedName)")
             check(NotchController(defaults: defaults).preferredDisplayID == id, "display selection persists")
+            if controller.cameraWidth > 0 {
+                let previousWidth = controller.widthAdjustment
+                controller.widthAdjustment = NotchController.widthRange.lowerBound
+                controller.compactDiscEnabled = true
+                controller.compactContent = .none
+                controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Record","duration":60,"elapsed":3}"#.utf8))
+                check(panel.frame.width >= controller.cameraWidth + 2 * NotchController.compactDiscSize &&
+                      panel.frame.height == controller.cameraInset + controller.thickness,
+                      "record fits next to the built-in notch without increasing height")
+                controller.compactDiscEnabled = false
+                controller.compactContent = .lyrics
+                controller.widthAdjustment = previousWidth
+            }
         }
         let disconnectedID = UUID().uuidString
         controller.preferredDisplayID = disconnectedID

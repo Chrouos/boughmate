@@ -65,11 +65,26 @@ struct NotchView: View {
         .accessibilityLabel(controller.isExpanded ? "收合 Boughmate" : "展開 Boughmate")
         .overlay(alignment: .bottom) {
             if !controller.isResizingForToggle {
-                if controller.isExpanded && controller.lyrics.track == nil {
+                if controller.isExpanded && controller.selectedTab == .home {
+                    NotchHomeView(controller: controller, status: controller.systemStatus)
+                        .transition(.opacity)
+                } else if controller.isExpanded && controller.selectedTab == .appManager {
+                    appManager.transition(.opacity)
+                } else if controller.isExpanded && controller.selectedTab == .status {
+                    NotchStatusView(status: controller.systemStatus)
+                        .transition(.opacity)
+                } else if controller.isExpanded && controller.lyrics.track == nil {
                     idleMusicView.transition(.opacity)
-                } else if controller.isExpanded || controller.showsCompactPlayback {
+                } else if controller.isExpanded {
                     lyricsContent.transition(.opacity)
+                } else if controller.showsCompactDisc || controller.showsCompactText {
+                    compactContent.transition(.opacity)
                 }
+            }
+        }
+        .overlay(alignment: .top) {
+            if controller.isExpanded && !controller.isResizingForToggle {
+                tabSelector.padding(.top, controller.cameraInset + 8)
             }
         }
         .clipShape(outline)
@@ -79,6 +94,82 @@ struct NotchView: View {
             Button("結束 Boughmate") { NSApp.terminate(nil) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var tabSelector: some View {
+        HStack(spacing: 2) {
+            ForEach([.home] + controller.pinnedApps + [.appManager], id: \.self) { tab in
+                let selected = controller.selectedTab == tab
+                Button {
+                    controller.selectedTab = tab
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: tab.icon)
+                        Text(tab == .appManager ? "總管" : tab.rawValue)
+                            .lineLimit(1)
+                    }
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(selected ? accent : .white.opacity(0.72))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 8)
+                        .frame(height: 28)
+                        .background(selected ? accent.opacity(0.15) : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
+                }
+                .buttonStyle(.plain)
+                .help(tab.rawValue)
+                .accessibilityLabel(tab.rawValue)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(.white.opacity(0.07), in: Capsule())
+    }
+
+    private var appManager: some View {
+        HStack(spacing: 12) {
+            ForEach(NotchTab.apps, id: \.self) { app in
+                let pinned = controller.pinnedApps.contains(app)
+                let pinLabel = pinned ? "取消釘選\(app.rawValue)" : "釘選\(app.rawValue)"
+                let tint = app == .music ? accent : Color(red: 0.51, green: 0.79, blue: 1)
+                let tile = RoundedRectangle(cornerRadius: 18)
+                ZStack(alignment: .topTrailing) {
+                    Button {
+                        controller.selectedTab = app
+                    } label: {
+                        VStack(spacing: 7) {
+                            Image(systemName: app.icon)
+                                .font(.system(size: 21, weight: .semibold))
+                                .foregroundStyle(tint)
+                                .accessibilityHidden(true)
+                            Text(app.rawValue)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        }
+                        .frame(width: 80, height: 80)
+                        .background(tint.opacity(0.09), in: tile)
+                        .overlay { tile.strokeBorder(tint.opacity(0.18)).allowsHitTesting(false) }
+                        .contentShape(tile)
+                    }
+                    .help(app.rawValue)
+                    Button {
+                        controller.togglePinnedApp(app)
+                    } label: {
+                        Image(systemName: pinned ? "pin.fill" : "pin")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(pinned ? tint : .white.opacity(0.55))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .help(pinLabel)
+                    .accessibilityLabel(pinLabel)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.top, 24)
+        .frame(height: 190, alignment: .top)
     }
 
     private var idleMusicView: some View {
@@ -107,57 +198,81 @@ struct NotchView: View {
 
     private var lyricsContent: some View {
         let playback = controller.lyrics
-        let needsTimeline = controller.isExpanded || playback.lyrics != nil
-        return TimelineView(.animation(minimumInterval: 0.25,
-                                       paused: !needsTimeline || playback.track?.playing != true)) { context in
+        return TimelineView(.animation(minimumInterval: 0.25, paused: playback.track?.playing != true)) { context in
             let position = playback.position(at: context.date)
             let line = playback.lyrics?.line(at: position)
-            if controller.isExpanded {
-                VStack(alignment: .leading, spacing: 10) {
-                    trackHeader(title: playback.track?.title ?? "",
-                                subtitle: playback.track?.artist ?? "",
-                                artwork: playback.artwork)
-                        .allowsHitTesting(false)
-                    if let duration = playback.track?.duration, duration > 0 {
-                        AnimatedLyricLine(
-                            line: playback.status == .ready ? line : playback.lyricsMessage,
-                            style: playback.status == .ready ? controller.lyricTransition : .off,
-                            height: 41,
-                            alignment: .leading
-                        )
-                            .foregroundStyle(playback.status == .ready ? .white : .secondary)
-                            .font(.system(size: 16, weight: .medium))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .padding(.leading, artworkWidth + artworkSpacing)
-                            .allowsHitTesting(false)
-                        playbackProgress(position: position, duration: duration)
-                    }
-                    if playback.track?.title?.isEmpty == false {
-                        playbackControls(isPlaying: playback.track?.playing == true)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 18)
-                .frame(height: 192)
-            } else {
-                AnimatedLyricLine(line: line ?? playback.track?.title,
-                                  style: controller.lyricTransition, height: 26)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 46)
-                    .frame(maxWidth: .infinity)
-                    .frame(maxHeight: .infinity)
-                    .overlay(alignment: .leading) {
-                        compactDisc(playback)
-                            .padding(.leading, 12)
-                    }
-                    .padding(.top, controller.cameraInset)
+            VStack(alignment: .leading, spacing: 10) {
+                trackHeader(title: playback.track?.title ?? "",
+                            subtitle: playback.track?.artist ?? "",
+                            artwork: playback.artwork)
                     .allowsHitTesting(false)
+                if let duration = playback.track?.duration, duration > 0 {
+                    AnimatedLyricLine(
+                        line: playback.status == .ready ? line : playback.lyricsMessage,
+                        style: playback.status == .ready ? controller.lyricTransition : .off,
+                        height: 41,
+                        alignment: .leading
+                    )
+                        .foregroundStyle(playback.status == .ready ? .white : .secondary)
+                        .font(.system(size: 16, weight: .medium))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .padding(.leading, artworkWidth + artworkSpacing)
+                        .allowsHitTesting(false)
+                    playbackProgress(position: position, duration: duration)
+                }
+                if playback.track?.title?.isEmpty == false {
+                    playbackControls(isPlaying: playback.track?.playing == true)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 18)
+            .frame(height: 192)
         }
         .foregroundStyle(.white)
+    }
+
+    private var compactContent: some View {
+        let hasCamera = controller.cameraWidth > 0
+        let discBesideCamera = hasCamera && controller.showsCompactDisc
+        return HStack(spacing: 6) {
+            if controller.showsCompactDisc && !discBesideCamera {
+                compactDisc(controller.lyrics)
+            }
+            if controller.showsCompactText {
+                compactText.frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, controller.cameraInset)
+        .overlay(alignment: .topLeading) {
+            if discBesideCamera {
+                let sideWidth = max(0, (controller.shapeSize.width - controller.cameraWidth) / 2)
+                compactDisc(controller.lyrics)
+                    .frame(width: sideWidth, height: controller.cameraInset)
+            }
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(.white)
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var compactText: some View {
+        let playback = controller.lyrics
+        if controller.compactContent == .lyrics, let lyrics = playback.lyrics {
+            TimelineView(.animation(minimumInterval: 0.25, paused: playback.track?.playing != true)) { context in
+                AnimatedLyricLine(line: lyrics.line(at: playback.position(at: context.date)) ?? playback.track?.title,
+                                  style: controller.lyricTransition, height: 26)
+                    .lineLimit(1)
+            }
+        } else if controller.compactContent.isSystemStatus {
+            CompactStatusLabel(status: controller.systemStatus, content: controller.compactContent)
+        } else if let title = playback.track?.title {
+            Text(verbatim: title).lineLimit(1)
+        }
     }
 
     private func compactDisc(_ playback: LyricsPlayback) -> some View {
@@ -173,7 +288,7 @@ struct NotchView: View {
         ZStack {
             if let artwork {
                 Image(nsImage: artwork).resizable().scaledToFill()
-                    .frame(width: 26, height: 26)
+                    .frame(width: NotchController.compactDiscSize, height: NotchController.compactDiscSize)
             } else {
                 Circle().fill(accent.opacity(0.3))
                 Image(systemName: "waveform")
@@ -185,7 +300,7 @@ struct NotchView: View {
                 .overlay { Circle().strokeBorder(.white.opacity(0.5), lineWidth: 0.75) }
                 .frame(width: 6, height: 6)
         }
-        .frame(width: 26, height: 26)
+        .frame(width: NotchController.compactDiscSize, height: NotchController.compactDiscSize)
         .clipShape(Circle())
     }
 

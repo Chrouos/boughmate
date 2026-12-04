@@ -7,9 +7,9 @@ trap 'rm -rf "$build_dir"' EXIT
 mkdir -p .build
 
 if [[ $# -eq 0 ]]; then
-    set -- PreferencesCheck LyricsCheck SystemMediaCheck InteractionCheck MotionCheck
+    set -- PreferencesCheck LyricsCheck StatusCheck SystemMediaCheck InteractionCheck MotionCheck
 elif [[ $# -eq 1 && "$1" == "--headless" ]]; then
-    set -- PreferencesCheck LyricsCheck SystemMediaCheck
+    set -- PreferencesCheck LyricsCheck StatusCheck SystemMediaCheck
 fi
 
 target="$(uname -m)-apple-macosx14.0"

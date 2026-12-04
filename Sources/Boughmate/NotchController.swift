@@ -95,29 +95,114 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     }
 }
 
+enum NotchTab: String, CaseIterable {
+    case home = "首頁"
+    case music = "音樂"
+    case status = "Status"
+    case appManager = "App 總管"
+
+    static let apps: [Self] = [.music, .status]
+
+    var icon: String {
+        switch self {
+        case .home: "house"
+        case .music: "music.note"
+        case .status: "waveform.path"
+        case .appManager: "square.grid.2x2"
+        }
+    }
+}
+
+enum CompactContent: String, CaseIterable {
+    case lyrics, title, cpu, memory, battery, thermal, none
+
+    var title: String {
+        switch self {
+        case .lyrics: "歌詞（找不到時顯示曲名）"
+        case .title: "曲名"
+        case .cpu: "CPU"
+        case .memory: "記憶體"
+        case .battery: "電池"
+        case .thermal: "散熱"
+        case .none: "無"
+        }
+    }
+
+    var isSystemStatus: Bool {
+        switch self {
+        case .cpu, .memory, .battery, .thermal: true
+        case .lyrics, .title, .none: false
+        }
+    }
+}
 
 @MainActor
 final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let widthRange = -20.0...220.0
     static let thicknessRange = 12.0...72.0
     static let hoverDelayRange = 0.1...0.8
-    static let compactLyricsHeight: CGFloat = 34
+    static let compactTextHeight: CGFloat = 34
+    static let compactDiscSize: CGFloat = 22
     private static let lyricsPreferenceKey = "notch.systemLyricsEnabled"
+    private static let pinnedAppsKey = "notch.pinnedApps"
+    private static let homeLayoutKey = "notch.homeLayout"
 
     @Published private(set) var isExpanded = false
     @Published private(set) var isResizingForToggle = false
     @Published private(set) var shapeSize = CGSize(width: 148, height: 28)
     @Published private(set) var cameraInset: CGFloat = 0
+    @Published private(set) var cameraWidth: CGFloat = 0
     @Published private(set) var collapsedWidth: CGFloat = 148
     @Published private(set) var displayOptions: [DisplayOption] = []
     @Published var settingsCategory: SettingsCategory? = .general
-    @Published private(set) var showsCompactPlayback = false
+    @Published private var hasCompactTrack = false
+    var showsCompactDisc: Bool { compactDiscEnabled && hasCompactTrack }
+    var showsCompactPlayback: Bool {
+        showsCompactDisc || (hasCompactTrack && (compactContent == .lyrics || compactContent == .title))
+    }
+    var showsCompactText: Bool {
+        compactContent.isSystemStatus || (hasCompactTrack && (compactContent == .lyrics || compactContent == .title))
+    }
+    @Published var compactContent: CompactContent {
+        didSet {
+            guard compactContent != oldValue else { return }
+            defaults.set(compactContent.rawValue, forKey: "notch.compactContent")
+            updatePanelObservation()
+            updatePanelSize()
+        }
+    }
+    @Published var compactDiscEnabled: Bool {
+        didSet {
+            guard compactDiscEnabled != oldValue else { return }
+            defaults.set(compactDiscEnabled, forKey: "notch.compactDiscEnabled")
+            updatePanelObservation()
+            updatePanelSize()
+        }
+    }
+    @Published private(set) var pinnedApps: [NotchTab]
+    @Published var isEditingHome = false
+    @Published var homeLayout: HomeLayout {
+        didSet {
+            guard homeLayout != oldValue else { return }
+            if let data = try? JSONEncoder().encode(homeLayout) {
+                defaults.set(data, forKey: Self.homeLayoutKey)
+            }
+            updatePanelObservation()
+        }
+    }
+    @Published var selectedTab: NotchTab = .home {
+        didSet {
+            guard selectedTab != oldValue else { return }
+            isEditingHome = false
+            updatePanelObservation()
+        }
+    }
     @Published var lyricsEnabled: Bool {
         didSet {
             guard lyricsEnabled != oldValue else { return }
             defaults.set(lyricsEnabled, forKey: Self.lyricsPreferenceKey)
             lyricsMenuItem?.state = lyricsEnabled ? .on : .off
-            updatePlaybackObservation()
+            updatePanelObservation()
         }
     }
     @Published var preferredDisplayID: String? {
@@ -163,6 +248,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     let lyrics = LyricsPlayback()
+    let systemStatus = SystemStatus()
     private let defaults: UserDefaults
     private var panel: NotchPanel?
     private var settingsWindow: NSWindow?
@@ -174,7 +260,15 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var dismissalMonitors: [Any] = []
 
     init(defaults: UserDefaults = .standard) {
+        let savedApps = defaults.stringArray(forKey: Self.pinnedAppsKey)
+        pinnedApps = NotchTab.apps.filter { savedApps?.contains($0.rawValue) ?? true }
+        let savedHome = defaults.data(forKey: Self.homeLayoutKey).flatMap {
+            try? JSONDecoder().decode(HomeLayout.self, from: $0)
+        }
+        homeLayout = savedHome.map { HomeLayout(cards: $0.cards) } ?? HomeLayout()
         self.defaults = defaults
+        compactContent = CompactContent(rawValue: defaults.string(forKey: "notch.compactContent") ?? "") ?? .lyrics
+        compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
         let oldLyricsKeys = ["notch.browserLyricsEnabled", "notch.lyricsEnabled"]
         let previousLyricsPreference = oldLyricsKeys.lazy.compactMap { defaults.object(forKey: $0) as? Bool }.first
         lyricsEnabled = (defaults.object(forKey: Self.lyricsPreferenceKey) as? Bool) ?? previousLyricsPreference ?? false
@@ -238,8 +332,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lyrics.didChange = { [weak self] in
             guard let self else { return }
             let hasPlayback = self.lyrics.track != nil
-            if self.showsCompactPlayback != hasPlayback {
-                self.showsCompactPlayback = hasPlayback
+            if self.hasCompactTrack != hasPlayback {
+                self.hasCompactTrack = hasPlayback
                 if !self.isExpanded && !self.isResizingForToggle { self.positionPanel() }
             }
             self.objectWillChange.send()
@@ -248,7 +342,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         positionPanel()
         panel.orderFrontRegardless()
         installStatusItem()
-        updatePlaybackObservation()
+        updatePanelObservation()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
@@ -261,6 +355,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         toggleTransition?.cancel()
         hoverTask?.cancel()
         dismissalMonitors.forEach(NSEvent.removeMonitor)
+        systemStatus.setActive(false)
         lyrics.stop()
     }
 
@@ -292,9 +387,18 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lyricsEnabled.toggle()
     }
 
-    private func updatePlaybackObservation() {
+    private func updatePanelObservation() {
+        let homeIsVisible = isExpanded && selectedTab == .home
+        let visibleHomeCards = homeIsVisible ? homeLayout.cards : []
+        let displaysStatus = (isExpanded && selectedTab == .status) ||
+            visibleHomeCards.contains { $0.kind != .music } ||
+            (!isExpanded && compactContent.isSystemStatus)
+        let displaysMusic = (isExpanded && selectedTab == .music) ||
+            visibleHomeCards.contains { $0.kind == .music } ||
+            (!isExpanded && (compactDiscEnabled || compactContent == .title))
+        systemStatus.setActive(displaysStatus)
         lyrics.setLyricsEnabled(lyricsEnabled)
-        if lyricsEnabled || isExpanded {
+        if lyricsEnabled || displaysMusic {
             if lyrics.connection == .off { lyrics.start() }
         } else if lyrics.connection != .off {
             lyrics.stop()
@@ -302,7 +406,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func reconnectPlayback() {
-        guard lyricsEnabled || isExpanded else { return }
+        guard lyricsEnabled || (isExpanded && selectedTab == .music) ||
+                (!isExpanded && (compactDiscEnabled || compactContent == .title)) else { return }
         lyrics.stop()
         lyrics.start()
     }
@@ -317,6 +422,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         setExpanded(!isExpanded)
     }
 
+    func togglePinnedApp(_ app: NotchTab) {
+        guard NotchTab.apps.contains(app) else { return }
+        let shouldPin = !pinnedApps.contains(app)
+        pinnedApps = NotchTab.apps.filter { $0 == app ? shouldPin : pinnedApps.contains($0) }
+        defaults.set(pinnedApps.map(\.rawValue), forKey: Self.pinnedAppsKey)
+    }
+
     private func updatePanelSize() {
         hoverTask?.cancel()
         positionPanel()
@@ -329,7 +441,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             : motion.duration(expanding: expanded)
         isResizingForToggle = duration > 0
         isExpanded = expanded
-        updatePlaybackObservation()
+        if !expanded { isEditingHome = false }
+        updatePanelObservation()
         if expanded {
             startMonitoringDismissal()
         } else {
@@ -459,10 +572,15 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             automaticWidth = minimumWidth + 20
         }
         let availableWidth = 2 * min(centerX - screen.frame.minX, screen.frame.maxX - centerX)
-        collapsedWidth = min(availableWidth, max(minimumWidth, automaticWidth + widthAdjustment))
-        let expandedWidth = min(availableWidth, max(320, collapsedWidth + 72))
-        let expandedHeight = topInset + max(202, thickness + 40)
-        let compactHeight = topInset + (showsCompactPlayback ? max(thickness, Self.compactLyricsHeight) : thickness)
+        cameraWidth = minimumWidth
+        let preferredWidth = max(minimumWidth, automaticWidth + widthAdjustment)
+        let discWidth = showsCompactDisc && minimumWidth > 0 ? minimumWidth + 2 * (Self.compactDiscSize + 8) : 0
+        collapsedWidth = min(availableWidth, max(preferredWidth, discWidth))
+        let expandedWidth = min(availableWidth, max(320, preferredWidth + 72))
+        let expandedHeight = topInset + 240
+        let contentHeight = showsCompactText ? Self.compactTextHeight :
+            (showsCompactDisc && minimumWidth == 0 ? Self.compactDiscSize + 4 : 0)
+        let compactHeight = topInset + max(thickness, contentHeight)
         let target = CGSize(width: isExpanded ? expandedWidth : collapsedWidth,
                             height: isExpanded ? expandedHeight : compactHeight)
         let top = screen.frame.maxY

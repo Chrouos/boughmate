@@ -47,6 +47,42 @@ enum PreferencesCheck {
         defaults.set("unknown", forKey: "notch.motion")
         let fallback = NotchController(defaults: defaults)
         precondition(fallback.trigger == .click && fallback.motion == .standard)
+        precondition(fallback.selectedTab == .home)
+        precondition(fallback.compactContent == .lyrics && fallback.compactDiscEnabled)
+        fallback.compactContent = .memory
+        fallback.compactDiscEnabled = false
+        let compact = NotchController(defaults: defaults)
+        precondition(compact.compactContent == .memory && !compact.compactDiscEnabled)
+        precondition(fallback.homeLayout.occupiedRows == 2)
+        fallback.homeLayout.add(.battery)
+        fallback.homeLayout.add(.battery)
+        fallback.homeLayout.remove(.music)
+        let battery = HomeLayout.Card(kind: .battery, column: 1, row: 1, width: 4, height: 2)
+        precondition(fallback.homeLayout.place(battery))
+        let cards = fallback.homeLayout.cards
+        precondition(cards.count == 3)
+        precondition(cards.allSatisfy { card in
+            card.fitsGrid && !cards.contains { $0.kind != card.kind && $0.overlaps(card) }
+        })
+        precondition(!fallback.homeLayout.place(HomeLayout.Card(kind: .battery, column: 5, width: 4)))
+        let savedHome = NotchController(defaults: defaults).homeLayout
+        precondition(savedHome.cards == cards && savedHome.cards.last == battery)
+        for kind in HomeLayout.Kind.allCases { fallback.homeLayout.remove(kind) }
+        precondition(NotchController(defaults: defaults).homeLayout.cards.isEmpty)
+        let legacy = Data(#"{"cards":[{"kind":"cpu","isWide":false},{"kind":"battery","isWide":false},{"kind":"music","isWide":true}]}"#.utf8)
+        defaults.set(legacy, forKey: "notch.homeLayout")
+        precondition(NotchController(defaults: defaults).homeLayout.cards == [
+            HomeLayout.Card(kind: .cpu, width: 3),
+            HomeLayout.Card(kind: .battery, column: 3, width: 3),
+            HomeLayout.Card(kind: .music, row: 1, width: 6)
+        ])
+        precondition(fallback.pinnedApps == [.music, .status])
+        fallback.togglePinnedApp(.music)
+        fallback.togglePinnedApp(.appManager)
+        let shortcuts = NotchController(defaults: defaults)
+        precondition(shortcuts.pinnedApps == [.status])
+        shortcuts.togglePinnedApp(.status)
+        precondition(NotchController(defaults: defaults).pinnedApps.isEmpty)
         defaults.removeObject(forKey: "notch.systemLyricsEnabled")
         defaults.set(true, forKey: "notch.lyricsEnabled")
         defaults.set(false, forKey: "notch.browserLyricsEnabled")

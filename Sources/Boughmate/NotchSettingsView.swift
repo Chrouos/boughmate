@@ -57,6 +57,15 @@ struct NotchSettingsView: View {
 
     @ViewBuilder
     private var notchSettings: some View {
+        Section("收合內容") {
+            Picker("顯示內容", selection: $controller.compactContent) {
+                ForEach(CompactContent.allCases, id: \.self) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            Toggle("顯示唱片", isOn: $controller.compactDiscEnabled)
+        }
+
         Section("收合尺寸") {
             preview
             LabeledContent("寬度") {
