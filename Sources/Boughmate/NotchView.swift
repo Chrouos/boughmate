@@ -106,9 +106,11 @@ struct NotchView: View {
     }
 
     private var lyricsContent: some View {
-        TimelineView(.animation(minimumInterval: 0.25, paused: controller.lyrics.track?.playing != true)) { context in
-            let playback = controller.lyrics
-            let position = playback.track?.position(at: context.date) ?? 0
+        let playback = controller.lyrics
+        let needsTimeline = controller.isExpanded || playback.lyrics != nil
+        return TimelineView(.animation(minimumInterval: 0.25,
+                                       paused: !needsTimeline || playback.track?.playing != true)) { context in
+            let position = playback.position(at: context.date)
             let line = playback.lyrics?.line(at: position)
             if controller.isExpanded {
                 VStack(alignment: .leading, spacing: 10) {
@@ -160,7 +162,7 @@ struct NotchView: View {
 
     private func compactDisc(_ playback: LyricsPlayback) -> some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || playback.track?.playing != true)) { context in
-            let position = playback.track?.position(at: context.date) ?? 0
+            let position = playback.position(at: context.date)
             discArtwork(playback.artwork)
                 .rotationEffect(.degrees(reduceMotion ? 0 : position.truncatingRemainder(dividingBy: 9) * 40))
         }

@@ -38,6 +38,9 @@ enum LyricsCheck {
         precondition(commands == Data("previous\ntoggle\nnext\nseek 12.5\n".utf8))
         let playback = LyricsPlayback()
         playback.consume(Data(#"{"type":"connection","state":"connected"}"#.utf8))
+        playback.consume(Data(#"{"type":"nowPlaying","title":"Safari","duration":60,"elapsed":0}"#.utf8))
+        precondition(playback.track == nil && playback.connection == .waitingForPlayback,
+                     "Browser placeholder must not report a connected track")
         playback.consume(Data(#"{"type":"nowPlaying","title":"Example","duration":60,"elapsed":3}"#.utf8))
         precondition(playback.connection == .connected && playback.track?.title == "Example")
         playback.consume(Data(#"{"type":"nowPlaying","title":"Example","artist":"Artist","duration":60,"elapsed":3}"#.utf8))
@@ -51,8 +54,27 @@ enum LyricsCheck {
         playback.consume(Data(#"{"type":"connection","state":"helperUnavailable"}"#.utf8))
         precondition(playback.connection == .helperUnavailable)
         precondition(playback.track == nil && playback.lyrics == nil)
+        checkPlaybackClock()
         try await checkLookupLifecycle()
         print("PASS timed lyrics, playback commands, connection states, and stale playback cleanup")
+    }
+
+    @MainActor private static func checkPlaybackClock() {
+        let playback = LyricsPlayback()
+        let receivedAt = Date(timeIntervalSince1970: 1_000)
+        let playing = Data(#"{"type":"nowPlaying","title":"Example","duration":60,"elapsed":4,"playing":true,"rate":1.5}"#.utf8)
+        playback.consume(playing, receivedAt: receivedAt)
+        let twoSecondsLater = receivedAt.addingTimeInterval(2)
+        precondition(playback.position(at: twoSecondsLater) == 7, "Missing timestamp uses packet arrival time")
+        playback.consume(playing, receivedAt: twoSecondsLater)
+        precondition(playback.position(at: twoSecondsLater) == 7, "Duplicate packets do not reset the clock")
+
+        playback.consume(Data(#"{"type":"nowPlaying","title":"Example","duration":60,"elapsed":4,"timestamp":999,"playing":true,"rate":1}"#.utf8),
+                         receivedAt: receivedAt)
+        precondition(playback.position(at: twoSecondsLater) == 7, "Player timestamp takes precedence")
+        playback.consume(Data(#"{"type":"nowPlaying","title":"Example","duration":60,"elapsed":5,"playing":false}"#.utf8),
+                         receivedAt: receivedAt)
+        precondition(playback.position(at: twoSecondsLater) == 5, "Paused snapshots do not advance")
     }
 
     @MainActor private static func checkLookupLifecycle() async throws {

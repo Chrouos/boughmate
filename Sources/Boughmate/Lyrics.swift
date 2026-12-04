@@ -32,9 +32,9 @@ struct PlayingTrack: Decodable, Equatable {
         return hasArtist || !Self.browserPlaceholderTitles.contains(title.lowercased())
     }
 
-    func position(at date: Date) -> Double {
+    func position(at date: Date, fallbackTimestamp: Double? = nil) -> Double {
         let advance: Double
-        if playing == true, let timestamp {
+        if playing == true, let timestamp = timestamp ?? fallbackTimestamp {
             advance = max(0, date.timeIntervalSince1970 - timestamp) * max(0, rate ?? 1)
         } else {
             advance = 0
@@ -175,6 +175,7 @@ final class LyricsPlayback {
     private var lookup: Task<Void, Never>?
     private var clearPlayback: Task<Void, Never>?
     private var artworkKey: String?
+    private var trackReceivedAt: Date?
 
     init(fetchLyrics: @escaping (PlayingTrack.Song) async throws -> TimedLyrics? = LyricsLookup.fetch) {
         self.fetchLyrics = fetchLyrics
@@ -280,7 +281,11 @@ final class LyricsPlayback {
         send(.seek(min(duration, max(0, position))))
     }
 
-    func consume(_ data: Data) {
+    func position(at date: Date) -> Double {
+        track?.position(at: date, fallbackTimestamp: trackReceivedAt?.timeIntervalSince1970) ?? 0
+    }
+
+    func consume(_ data: Data, receivedAt: Date = Date()) {
         struct Packet: Decodable {
             let type: String
             let artworkKey: String?
@@ -290,7 +295,7 @@ final class LyricsPlayback {
         guard let packet = try? JSONDecoder().decode(Packet.self, from: data) else { return }
         if packet.type == "connection", let state = packet.state {
             switch state {
-            case .connected: break
+            case .connected: return // Wait for a valid now-playing packet.
             case .waitingForPlayback, .timedOut: schedulePlaybackClear()
             default: clearCurrentPlayback()
             }
@@ -301,18 +306,24 @@ final class LyricsPlayback {
               let current = try? JSONDecoder().decode(PlayingTrack.self, from: data) else { return }
         guard current.hasPlaybackPosition else {
             schedulePlaybackClear()
+            if connection != .waitingForPlayback { updateConnection(.waitingForPlayback) }
             return
         }
         clearPlayback?.cancel()
         clearPlayback = nil
         let previousSong = track?.song
         let artworkChanged = packet.artworkKey != artworkKey || packet.artwork != nil
-        guard current != track || artworkChanged else { return }
+        let trackChanged = current != track
+        guard trackChanged || artworkChanged || connection != .connected else { return }
         if artworkChanged {
             artworkKey = packet.artworkKey
             artwork = packet.artwork.flatMap(NSImage.init(data:))
         }
-        track = current
+        if trackChanged {
+            track = current
+            trackReceivedAt = receivedAt
+        }
+        connection = .connected
         if current.song != previousSong || (status == .waiting && lyricsEnabled) {
             updateLyrics()
         }
@@ -367,6 +378,7 @@ final class LyricsPlayback {
         lookup?.cancel()
         lookup = nil
         track = nil
+        trackReceivedAt = nil
         artwork = nil
         artworkKey = nil
         lyrics = nil
