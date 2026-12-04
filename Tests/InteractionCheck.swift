@@ -53,6 +53,12 @@ enum InteractionCheck {
         app.sendEvent(escape)
         check(!controller.isExpanded, "Escape collapses")
         check(controller.lyrics.connection == .off, "collapsing with lyrics off stops local media")
+        controller.lyricsEnabled = true
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track without lyrics","duration":120,"elapsed":3,"playing":true}"#.utf8))
+        check(controller.lyrics.lyrics == nil && controller.showsCompactPlayback,
+              "collapsed playback stays visible without lyrics")
+        controller.lyricsEnabled = false
+        check(!controller.showsCompactPlayback, "compact playback clears when media observation stops")
         if !controller.isExpanded { controller.toggle() }
         app.sendEvent(mouseDown(in: outsideWindow))
         check(!controller.isExpanded, "outside click collapses")

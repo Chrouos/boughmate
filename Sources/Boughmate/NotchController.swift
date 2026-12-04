@@ -237,7 +237,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         self.panel = panel
         lyrics.didChange = { [weak self] in
             guard let self else { return }
-            let hasPlayback = self.lyrics.lyrics != nil
+            let hasPlayback = self.lyrics.track != nil
             if self.showsCompactPlayback != hasPlayback {
                 self.showsCompactPlayback = hasPlayback
                 if !self.isExpanded && !self.isResizingForToggle { self.positionPanel() }

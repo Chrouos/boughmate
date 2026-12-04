@@ -140,7 +140,8 @@ struct NotchView: View {
                 .padding(.bottom, 18)
                 .frame(height: 192)
             } else {
-                AnimatedLyricLine(line: line, style: controller.lyricTransition, height: 26)
+                AnimatedLyricLine(line: line ?? playback.track?.title,
+                                  style: controller.lyricTransition, height: 26)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                     .padding(.horizontal, 46)
