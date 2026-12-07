@@ -232,7 +232,7 @@ struct NotchHomeView: View {
     }
 
     private func commit(_ target: HomeLayout.Card) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+        withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) {
             _ = controller.homeLayout.place(target)
         }
     }

@@ -173,6 +173,7 @@ struct CompactStatusSummary: View {
     let metrics: [CompactStatusMetric]
     let cameraWidth: CGFloat
     let contentHeight: CGFloat
+    var previewSample: SystemStatus.Snapshot?
 
     var body: some View {
         GeometryReader { geometry in
@@ -206,7 +207,7 @@ struct CompactStatusSummary: View {
                 let detail: CompactStatusDetail = cellWidth < minimumValueWidth
                     ? .icon
                     : .init(width: cellWidth, height: contentHeight)
-                metricView(metric, snapshot: status.snapshot, detail: detail)
+                metricView(metric, snapshot: previewSample ?? status.snapshot, detail: detail)
             }
         }
     }

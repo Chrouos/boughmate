@@ -174,6 +174,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let hoverDelayRange = 0.1...0.8
     static let compactTextHeight: CGFloat = 34
     static let compactMusicSideWidth: CGFloat = 120
+    static let minimumCompactMusicSideWidth: CGFloat = 100
     static let defaultCompactStatusHeight: CGFloat = 52
     static let compactStatusHeightRange: ClosedRange<CGFloat> = 12...88
     private static let compactContentKey = "notch.compactContent"
@@ -218,12 +219,17 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var showsCompactMusicBesideCamera: Bool {
         showsCompactMusicText && cameraWidth > 0 &&
-            collapsedWidth >= cameraWidth + 2 * Self.compactMusicSideWidth
+            collapsedWidth >= cameraWidth + 2 * Self.minimumCompactMusicSideWidth
     }
 
     @Published private(set) var compactStatusMetrics: [CompactStatusMetric]
 
     var hasStatusPreview: Bool { compactContent == .automatic || compactContent == .status }
+
+    var configuredMusicPreviewWidth: CGFloat {
+        let automaticWidth = cameraWidth > 0 ? cameraWidth + 2 * Self.compactMusicSideWidth : 220
+        return min(availablePanelWidth, automaticWidth + widthAdjustment)
+    }
 
     private var usesCameraGap: Bool { cameraWidth > 0 && compactStatusMetrics.count > 1 }
 
@@ -588,21 +594,24 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lyricsEnabled.toggle()
     }
 
+    private var visibleHomeCards: [HomeLayout.Card] {
+        isExpanded && selectedTab == .home ? homeLayout.cards : []
+    }
+
+    private var observesPlayback: Bool {
+        lyricsEnabled || (isExpanded && selectedTab == .music) ||
+            visibleHomeCards.contains { $0.kind == .music } || (!isExpanded && observesCompactMusic)
+    }
+
     private func updatePanelObservation() {
-        let homeIsVisible = isExpanded && selectedTab == .home
-        let visibleHomeCards = homeIsVisible ? homeLayout.cards : []
         let statusIsVisible = isExpanded && selectedTab == .status
-        let displaysStatus = statusIsVisible ||
-            visibleHomeCards.contains { $0.kind != .music } ||
+        let displaysStatus = statusIsVisible || visibleHomeCards.contains { $0.kind != .music } ||
             (!isExpanded && resolvedCompactContent == .status)
-        let displaysMusic = (isExpanded && selectedTab == .music) ||
-            visibleHomeCards.contains { $0.kind == .music } ||
-            (!isExpanded && observesCompactMusic)
         let compactShowsDetails = !isExpanded && resolvedCompactContent == .status &&
             (compactStatusMetrics.contains(.disk) || compactStatusMetrics.contains(.network))
         systemStatus.setActive(displaysStatus, includesStorageAndNetwork: statusIsVisible || compactShowsDetails)
         lyrics.setLyricsEnabled(lyricsEnabled)
-        if lyricsEnabled || displaysMusic {
+        if observesPlayback {
             if lyrics.connection == .off { lyrics.start() }
         } else if lyrics.connection != .off {
             lyrics.stop()
@@ -610,8 +619,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func reconnectPlayback() {
-        guard lyricsEnabled || (isExpanded && selectedTab == .music) ||
-                (!isExpanded && observesCompactMusic) else { return }
+        guard observesPlayback else { return }
         lyrics.stop()
         lyrics.start()
     }
@@ -779,11 +787,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         cameraWidth = minimumWidth
         if availablePanelWidth != availableWidth { availablePanelWidth = availableWidth }
         let preferredWidth = max(minimumWidth, automaticWidth + widthAdjustment)
-        let musicWidth = minimumWidth > 0 ? minimumWidth + 2 * Self.compactMusicSideWidth : 220
         let showsStatusSummary = resolvedCompactContent == .status
         let availableMainWidth = max(minimumWidth, availableWidth - 2 * compactDiscSpace)
         collapsedWidth = showsStatusSummary ? compactStatusWidth :
-            min(availableMainWidth, max(preferredWidth, showsCompactMusicText ? musicWidth : 0))
+            min(availableMainWidth, showsCompactMusicText ? configuredMusicPreviewWidth : preferredWidth)
         let pageWidth: CGFloat
         let pageHeight: CGFloat
         switch selectedTab {

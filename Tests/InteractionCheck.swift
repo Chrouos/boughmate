@@ -94,6 +94,9 @@ enum InteractionCheck {
         controller.toggle()
         check(controller.selectedTab == .home && controller.systemStatus.snapshot != nil &&
               controller.lyrics.connection != .off, "default Home starts sources for its cards")
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":true}"#.utf8))
+        controller.reconnectPlayback()
+        check(controller.lyrics.track == nil, "retrying playback also reconnects the Home music card")
         let homeFrame = panel.frame
         controller.isEditingHome = true
         check(panel.frame.height > homeFrame.height && panel.frame.maxY == homeFrame.maxY,
@@ -216,10 +219,15 @@ enum InteractionCheck {
                       panel.frame.height == controller.cameraInset + controller.thickness,
                       "detached record fits left of the built-in notch without increasing height")
                 controller.compactContent = .music
+                let narrowMusicFrame = panel.frame
                 check(controller.showsCompactMusicBesideCamera &&
-                      panel.frame.width >= controller.cameraWidth + 2 * NotchController.compactMusicSideWidth + recordSpace &&
+                      panel.frame.width >= controller.cameraWidth + 2 * NotchController.minimumCompactMusicSideWidth + recordSpace &&
                       panel.frame.height == max(controller.cameraInset, controller.thickness, NotchController.compactTextHeight),
                       "music preview and detached record fit in a single row")
+                controller.widthAdjustment = 0
+                check(panel.frame.width > narrowMusicFrame.width && panel.frame.maxY == narrowMusicFrame.maxY &&
+                      controller.showsCompactMusicBesideCamera,
+                      "music width adjustment changes the actual panel without moving its top edge")
                 controller.compactDiscEnabled = false
                 check(controller.showsCompactMusicBesideCamera && !controller.showsCompactDisc,
                       "music text stays beside the camera when the disc is hidden")

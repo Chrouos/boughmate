@@ -61,18 +61,26 @@ struct NotchSettingsView: View {
             }
         }
 
-        Section("收合尺寸") {
-            if controller.hasStatusPreview {
+        if controller.hasStatusPreview {
+            Section("狀態摘要尺寸") {
                 statusPreview
                 statusSizeControls
-            } else {
-                preview
+                Button("恢復自動尺寸", action: controller.resetCompactStatusSize)
+                    .disabled(controller.compactStatusSizeIsDefault)
+            }
+        }
+
+        if controller.compactContent != .status {
+            Section(controller.compactContent == .none ? "收合尺寸" : "音樂收合尺寸") {
+                if controller.compactContent != .automatic { preview }
                 LabeledContent("寬度") {
+                    let width = controller.compactContent == .none ? controller.collapsedWidth :
+                        controller.configuredMusicPreviewWidth
                     HStack {
                         Slider(value: $controller.widthAdjustment, in: NotchController.widthRange, step: 1)
                             .accessibilityLabel("收合寬度")
-                            .accessibilityValue("\(Int(controller.collapsedWidth)) 點")
-                        measurement("\(Int(controller.collapsedWidth)) 點")
+                            .accessibilityValue("\(Int(width)) 點")
+                        measurement("\(Int(width)) 點")
                     }
                 }
                 LabeledContent("厚度") {
@@ -83,6 +91,11 @@ struct NotchSettingsView: View {
                         measurement("\(Int(controller.thickness)) 點")
                     }
                 }
+                Button("恢復預設尺寸") {
+                    controller.widthAdjustment = 0
+                    controller.thickness = 28
+                }
+                .disabled(controller.widthAdjustment == 0 && controller.thickness == 28)
             }
         }
 
@@ -126,21 +139,33 @@ struct NotchSettingsView: View {
         }
     }
 
+    private static let statusSample = SystemStatus.Snapshot(
+        cpu: 0.28, memory: .init(used: 21_582_210_662, total: 34_359_738_368),
+        battery: .init(fraction: 0.86, isCharging: false), thermal: .nominal,
+        disk: .init(free: 193_430_000_000, total: 494_380_000_000),
+        network: .init(download: 68_000, upload: 12_000)
+    )
+
     private var statusPreview: some View {
         let width = controller.compactStatusWidth
         let height = controller.compactStatusHeight + controller.cameraInset
-        return GeometryReader { geometry in
-            let scale = min(1, geometry.size.width / width)
-            CompactStatusSummary(status: controller.systemStatus, metrics: controller.compactStatusMetrics,
-                                 cameraWidth: controller.compactStatusCameraGap,
-                                 contentHeight: controller.compactStatusHeight)
-                .padding(.top, controller.compactStatusCameraGap == 0 ? controller.cameraInset : 0)
-                .frame(width: width, height: height)
-                .background(.black, in: RoundedRectangle(cornerRadius: 10))
-                .scaleEffect(scale)
-                .frame(width: geometry.size.width, height: geometry.size.height)
+        return VStack(alignment: .leading, spacing: 5) {
+            GeometryReader { geometry in
+                let scale = min(1, geometry.size.width / width)
+                CompactStatusSummary(status: controller.systemStatus, metrics: controller.compactStatusMetrics,
+                                     cameraWidth: controller.compactStatusCameraGap,
+                                     contentHeight: controller.compactStatusHeight, previewSample: Self.statusSample)
+                    .padding(.top, controller.compactStatusCameraGap == 0 ? controller.cameraInset : 0)
+                    .frame(width: width, height: height)
+                    .background(.black, in: RoundedRectangle(cornerRadius: 10))
+                    .scaleEffect(scale)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+            }
+            .frame(height: height)
+            Text("版面預覽使用示範數據")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .frame(height: height)
     }
 
     private var statusSizeControls: some View {
@@ -214,16 +239,6 @@ struct NotchSettingsView: View {
 
     private var notchFooter: some View {
         HStack {
-            Button("恢復預設尺寸") {
-                if controller.hasStatusPreview {
-                    controller.resetCompactStatusSize()
-                } else {
-                    controller.widthAdjustment = 0
-                    controller.thickness = 28
-                }
-            }
-            .disabled(controller.hasStatusPreview ? controller.compactStatusSizeIsDefault :
-                (controller.widthAdjustment == 0 && controller.thickness == 28))
             Spacer()
             Button(controller.isExpanded ? "試播收合" : "試播展開", action: controller.toggle)
                 .buttonStyle(.borderedProminent)
