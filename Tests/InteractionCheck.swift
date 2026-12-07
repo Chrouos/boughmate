@@ -5,11 +5,16 @@ enum InteractionCheck {
     @MainActor
     static func main() {
         let app = NSApplication.shared
+        guard !NSScreen.screens.isEmpty else {
+            print("FAIL InteractionCheck needs access to a macOS desktop")
+            exit(1)
+        }
         app.setActivationPolicy(.accessory)
         let suite = "Boughmate.check." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let controller = NotchController(defaults: defaults)
+        controller.autoHide = false
         controller.motion = .off
         controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         guard let panel = app.windows.first(where: { $0 is NotchPanel }) else {
@@ -54,8 +59,8 @@ enum InteractionCheck {
         controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":true}"#.utf8))
         check(controller.resolvedCompactContent == .music && controller.showsCompactPlayback &&
               controller.systemStatus.snapshot == nil, "playing music takes priority in automatic mode")
-        check(panel.frame.width < summaryFrame.width && panel.frame.height < summaryFrame.height &&
-              panel.frame.maxY == summaryFrame.maxY, "preview resizes around the displayed content")
+        check(panel.frame.width != summaryFrame.width && panel.frame.maxY == summaryFrame.maxY,
+              "preview resizes around the displayed content")
         controller.compactContent = .status
         check(controller.resolvedCompactContent == .status && !controller.showsCompactPlayback &&
               controller.systemStatus.snapshot != nil, "a fixed status preview overrides automatic music priority")
@@ -66,6 +71,12 @@ enum InteractionCheck {
               controller.systemStatus.snapshot != nil && statusWithDisc.maxX == summaryFrame.maxX &&
               statusWithDisc.width == summaryFrame.width + controller.compactDiscSpace,
               "fixed status preview keeps its position while the playing disc appears on the left")
+        controller.compactStatusHeight = NotchController.compactStatusHeightRange.lowerBound
+        check(controller.compactDiscDiameter == 16 &&
+              panel.frame.height == controller.cameraInset + 16 &&
+              panel.frame.width == controller.collapsedWidth + controller.compactDiscSpace,
+              "the detached record scales to the thinnest icon strip")
+        controller.resetCompactStatusSize()
         controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":false}"#.utf8))
         check(!controller.showsCompactDisc && panel.frame == summaryFrame,
               "pausing removes the disc beside fixed status without shifting the summary")
@@ -147,6 +158,10 @@ enum InteractionCheck {
         controller.compactDiscEnabled = true
         controller.compactContent = .none
         check(controller.showsCompactDisc && !controller.showsCompactText, "record-only mode hides text")
+        controller.thickness = 12
+        check(controller.compactDiscDiameter == 12 && panel.frame.height == controller.cameraInset + 12,
+              "record-only mode scales the record to the configured twelve-point thickness")
+        controller.thickness = 28
         let recordFrame = panel.frame
         let recordSpace = NotchController.compactDiscBackgroundSize + NotchController.compactDiscGap
         check(recordFrame.width == controller.collapsedWidth + recordSpace,
@@ -194,15 +209,23 @@ enum InteractionCheck {
             check(panel.screen == screen, "selection moves panel to \(screen.localizedName)")
             check(NotchController(defaults: defaults).preferredDisplayID == id, "display selection persists")
             controller.compactContent = .status
-            check(panel.frame.width >= controller.cameraWidth + 320 && panel.frame.height >= 52 &&
-                  controller.showsStatusBesideCamera == (controller.cameraWidth > 0),
-                  "summary fits four metrics and reserves the camera cutout where present")
+            check(panel.frame.width == max(controller.cameraWidth, 320) &&
+                  panel.frame.height == controller.cameraInset + NotchController.defaultCompactStatusHeight,
+                  "summary fits one evenly spaced row below the camera inset")
             let defaultStatusFrame = panel.frame
             controller.compactStatusWidth = controller.compactStatusWidthRange.lowerBound
-            controller.compactStatusHeight = 20
+            controller.compactStatusHeight = 24
             check(panel.frame.width == controller.compactStatusWidth && panel.frame.width < defaultStatusFrame.width &&
-                  panel.frame.height == controller.cameraInset + 20 && panel.frame.maxY == defaultStatusFrame.maxY,
+                  panel.frame.height == controller.cameraInset + 24 && panel.frame.maxY == defaultStatusFrame.maxY,
                   "summary sliders shrink the actual panel without moving its top edge")
+            controller.compactStatusHeight = NotchController.compactStatusHeightRange.lowerBound
+            check(panel.frame.width == max(controller.cameraWidth, 116) &&
+                  panel.frame.height == controller.cameraInset + 16,
+                  "the narrowest, thinnest summary still fits four icons")
+            controller.setCompactStatusMetric(.network, enabled: true)
+            check(controller.compactStatusHeight == 16 && panel.frame.height == controller.cameraInset + 16,
+                  "adding a metric keeps the chosen thickness")
+            controller.setCompactStatusMetric(.network, enabled: false)
             controller.compactStatusHeight = 72
             check(panel.frame.height == controller.cameraInset + 72, "summary thickness can grow independently")
             controller.resetCompactStatusSize()
@@ -235,6 +258,31 @@ enum InteractionCheck {
                 controller.widthAdjustment = previousWidth
             }
         }
+        app.windows.filter { $0.title == "Boughmate 設定" }.forEach { $0.orderOut(nil) }
+        let revealedFrame = panel.frame
+        controller.autoHide = true
+        controller.updateAutoHide(pointer: NSPoint(x: -10_000, y: -10_000), immediate: true)
+        check(controller.isTucked && panel.frame.size == revealedFrame.size &&
+              panel.frame.minY == revealedFrame.maxY && panel.frame.minX == revealedFrame.minX,
+              "auto-hide slides the unchanged notch above the top edge")
+        check(panel.alphaValue == 0, "the tucked notch fades out")
+        controller.updateAutoHide(pointer: NSPoint(x: revealedFrame.midX, y: revealedFrame.maxY))
+        check(!controller.isTucked && panel.frame == revealedFrame && panel.alphaValue == 1,
+              "the pointer pinned to the top edge reveals the notch at its configured size")
+        controller.updateAutoHide(pointer: NSPoint(x: panel.frame.midX, y: panel.frame.minY - 4))
+        check(!controller.isTucked, "the pointer just below the revealed notch keeps it open")
+        controller.updateAutoHide(pointer: NSPoint(x: -10_000, y: -10_000), immediate: true)
+        controller.toggle()
+        check(controller.isExpanded && !controller.isTucked && panel.frame.height > revealedFrame.height,
+              "a tucked notch can still expand")
+        controller.toggle()
+        controller.updateAutoHide(pointer: NSPoint(x: -10_000, y: -10_000), immediate: true)
+        controller.thickness += 1
+        check(!controller.isTucked && panel.alphaValue == 1, "changing the size briefly shows the tucked notch")
+        controller.thickness -= 1
+        controller.autoHide = false
+        check(!controller.isTucked && panel.frame == revealedFrame, "turning off auto-hide keeps the notch visible")
+        check(NotchController(defaults: defaults).autoHide == false, "auto-hide preference persists")
         let disconnectedID = UUID().uuidString
         controller.preferredDisplayID = disconnectedID
         controller.applicationDidChangeScreenParameters(Notification(name: NSApplication.didChangeScreenParametersNotification))

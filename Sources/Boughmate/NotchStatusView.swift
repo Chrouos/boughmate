@@ -74,17 +74,9 @@ struct NotchStatusView: View {
 
     private func networkMetric(_ rate: SystemStatus.NetworkRate?) -> some View {
         card("網路", icon: "network", tone: rate == nil ? .unavailable : .normal) {
-            networkRate(rate?.download, direction: "下載", icon: "arrow.down")
-            networkRate(rate?.upload, direction: "上傳", icon: "arrow.up")
+            NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: 14)
+            NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: 14)
         }
-    }
-
-    private func networkRate(_ bytesPerSecond: Double?, direction: String, icon: String) -> some View {
-        let value = bytesPerSecond.map { "\(Self.bytes(UInt64($0.rounded())))/s" } ?? "—"
-        return Label(value, systemImage: icon)
-            .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
-            .foregroundStyle(.white)
-            .accessibilityLabel("\(direction) \(value)")
     }
 
     private func card<Content: View>(_ title: String, icon: String, tone: StatusTone,
@@ -155,12 +147,14 @@ extension StatusTone {
 }
 
 enum CompactStatusDetail: Comparable {
-    case icon, value, labeled, progress
+    case icon, inline, value, labeled, progress
 
     init(width: CGFloat, height: CGFloat) {
-        if width < 40 || height < 30 {
+        if width < 40 || height < 16 {
             self = .icon
-        } else if width < 62 || height < 44 {
+        } else if height < 30 {
+            self = .inline
+        } else if width < 56 || height < 44 {
             self = .value
         } else {
             self = height >= 62 ? .progress : .labeled
@@ -168,95 +162,129 @@ enum CompactStatusDetail: Comparable {
     }
 }
 
+struct CompactStatusRowPlacement: Layout {
+    let cameraInset: CGFloat
+
+    static func centerY(panelHeight: CGFloat, rowHeight: CGFloat, cameraInset: CGFloat) -> CGFloat {
+        let halfRow = rowHeight / 2
+        return min(panelHeight - halfRow, max(panelHeight / 2, cameraInset + halfRow))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let row = subviews.first else { return }
+        let rowHeight = row.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+        let center = Self.centerY(panelHeight: bounds.height, rowHeight: rowHeight, cameraInset: cameraInset)
+        row.place(at: CGPoint(x: bounds.midX, y: bounds.minY + center), anchor: .center,
+                  proposal: ProposedViewSize(width: bounds.width, height: rowHeight))
+    }
+}
+
 struct CompactStatusSummary: View {
     @ObservedObject var status: SystemStatus
     let metrics: [CompactStatusMetric]
-    let cameraWidth: CGFloat
-    let contentHeight: CGFloat
+    var cameraInset: CGFloat = 0
     var previewSample: SystemStatus.Snapshot?
+
+    private struct MetricLayout {
+        let detail: CompactStatusDetail
+        let scale: CGFloat
+        let iconSize: CGFloat
+
+        init(metric: CompactStatusMetric, width: CGFloat, height: CGFloat) {
+            let minimumValueWidth: CGFloat
+            switch metric {
+            case .disk: minimumValueWidth = 52
+            case .network: minimumValueWidth = 60
+            default: minimumValueWidth = 40
+            }
+            let minimumValueHeight: CGFloat = metric == .network ? 28 : 16
+            detail = width < minimumValueWidth || height < minimumValueHeight
+                ? .icon
+                : CompactStatusDetail(width: width, height: height)
+            scale = min(1.4, max(0.85, min(width / 76, height / 52)))
+            // Icon-only cells grow with the available space so the thinnest strip stays legible.
+            iconSize = min(18, max(11, height * 0.72), width * 0.72)
+        }
+    }
 
     var body: some View {
         GeometryReader { geometry in
-            if cameraWidth > 0 {
-                let sideWidth = max(0, (geometry.size.width - cameraWidth) / 2)
-                let split = (metrics.count + 1) / 2
-                HStack(spacing: 0) {
-                    metricRow(metrics.prefix(split), cellWidth: cellWidth(for: split, width: sideWidth))
-                        .frame(width: sideWidth)
-                    Color.clear.frame(width: cameraWidth).accessibilityHidden(true)
-                    metricRow(metrics.dropFirst(split), cellWidth: cellWidth(for: split, width: sideWidth))
-                        .frame(width: sideWidth)
+            let spacing: CGFloat = 4
+            let contentHeight = max(0, geometry.size.height - cameraInset)
+            let padding: CGFloat = contentHeight < 18 ? 6 : 8
+            let gaps = CGFloat(max(0, metrics.count - 1)) * spacing
+            let cellWidth = max(0, (geometry.size.width - 2 * padding - gaps) / CGFloat(max(1, metrics.count)))
+            let snapshot = previewSample ?? status.snapshot
+            CompactStatusRowPlacement(cameraInset: cameraInset) {
+                HStack(spacing: spacing) {
+                    ForEach(metrics) { metric in
+                        metricView(metric, snapshot: snapshot,
+                                   layout: MetricLayout(metric: metric, width: cellWidth, height: contentHeight))
+                            .frame(width: cellWidth)
+                    }
                 }
-                .frame(maxHeight: .infinity)
-            } else {
-                metricRow(metrics[...], cellWidth: cellWidth(for: metrics.count, width: geometry.size.width))
-                    .frame(maxHeight: .infinity)
-            }
-        }
-        .padding(.horizontal, 8)
-    }
-
-    private func cellWidth(for count: Int, width: CGFloat) -> CGFloat {
-        (width - CGFloat(max(0, count - 1)) * 4) / CGFloat(max(1, count))
-    }
-
-    private func metricRow(_ metrics: ArraySlice<CompactStatusMetric>, cellWidth: CGFloat) -> some View {
-        HStack(spacing: 4) {
-            ForEach(metrics) { metric in
-                let minimumValueWidth: CGFloat = metric == .disk || metric == .network ? 72 : 40
-                let detail: CompactStatusDetail = cellWidth < minimumValueWidth
-                    ? .icon
-                    : .init(width: cellWidth, height: contentHeight)
-                metricView(metric, snapshot: previewSample ?? status.snapshot, detail: detail)
             }
         }
     }
 
     @ViewBuilder
-    private func metricView(_ metric: CompactStatusMetric, snapshot: SystemStatus.Snapshot?, detail: CompactStatusDetail) -> some View {
+    private func metricView(_ metric: CompactStatusMetric, snapshot: SystemStatus.Snapshot?, layout: MetricLayout) -> some View {
         switch metric {
         case .cpu:
             let cpu = snapshot?.cpu
-            metricValue(metric, value: NotchStatusView.percent(cpu), tone: cpu == nil ? .unavailable : .normal, detail: detail, fraction: cpu)
+            metricValue(metric, value: NotchStatusView.percent(cpu), tone: cpu == nil ? .unavailable : .normal, layout: layout, fraction: cpu)
         case .memory:
             let usage = snapshot?.memory.map { Double($0.used) / Double($0.total) }
-            metricValue(metric, value: NotchStatusView.percent(usage), tone: usage == nil ? .unavailable : .normal, detail: detail, fraction: usage)
+            metricValue(metric, value: NotchStatusView.percent(usage), tone: usage == nil ? .unavailable : .normal, layout: layout, fraction: usage)
         case .battery:
             let battery = snapshot?.battery
             metricValue(metric, value: NotchStatusView.percent(battery?.fraction), tone: .battery(battery),
-                        detail: detail, fraction: battery?.fraction, icon: battery?.isCharging == true ? "bolt.fill" : nil)
+                        layout: layout, fraction: battery?.fraction, icon: battery?.isCharging == true ? "bolt.fill" : nil)
         case .thermal:
             metricValue(metric, value: snapshot.map { NotchStatusView.thermalLabel($0.thermal) } ?? "—",
-                        tone: .thermal(snapshot?.thermal), detail: detail)
+                        tone: .thermal(snapshot?.thermal), layout: layout)
         case .disk:
-            metricValue(metric, value: snapshot?.disk.map { NotchStatusView.bytes($0.free) } ?? "—",
-                        tone: .disk(snapshot?.disk), detail: detail, fraction: snapshot?.disk?.usedFraction)
+            metricValue(metric, value: snapshot?.disk.map { compactDiskSpace($0.free) } ?? "—",
+                        tone: .disk(snapshot?.disk), layout: layout, fraction: snapshot?.disk?.usedFraction)
         case .network:
             let rate = snapshot?.network
-            metricColumn(metric, tone: rate == nil ? .unavailable : .normal, detail: detail,
+            let fontSize = 11 * min(1, layout.scale)
+            metricColumn(metric, tone: rate == nil ? .unavailable : .normal, layout: layout,
                          showsIconWithValue: false) {
-                networkRate(rate?.download, direction: "下載", icon: "arrow.down")
-                networkRate(rate?.upload, direction: "上傳", icon: "arrow.up")
+                VStack(alignment: .leading, spacing: 2) {
+                    NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: fontSize)
+                        .fixedSize(horizontal: true, vertical: false)
+                    NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: fontSize)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
 
-    private func networkRate(_ bytesPerSecond: Double?, direction: String, icon: String) -> some View {
-        let value = bytesPerSecond.map { "\(NotchStatusView.bytes(UInt64($0.rounded())))/s" } ?? "—"
-        return Label(value, systemImage: icon)
-            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-            .foregroundStyle(.white)
-            .accessibilityLabel("\(direction) \(value)")
+    private func compactDiskSpace(_ bytes: UInt64) -> String {
+        let gigabyte: UInt64 = 1_000_000_000
+        let terabyte = 1_000 * gigabyte
+        guard bytes >= gigabyte else { return NotchStatusView.bytes(bytes) }
+        let unit = bytes >= terabyte ? terabyte : gigabyte
+        let step = bytes >= 10 * unit ? unit : unit / 10
+        return NotchStatusView.bytes(bytes - bytes % step)
     }
 
     private func metricValue(_ metric: CompactStatusMetric, value: String, tone: StatusTone,
-                             detail: CompactStatusDetail, fraction: Double? = nil, icon: String? = nil) -> some View {
-        metricColumn(metric, tone: tone, detail: detail, icon: icon) {
+                             layout: MetricLayout, fraction: Double? = nil, icon: String? = nil) -> some View {
+        let valueSize: CGFloat = layout.detail == .inline ? 12 : (layout.detail == .value ? 14 : 17)
+        return metricColumn(metric, tone: tone, layout: layout, icon: icon) {
             Text(value)
-                .font(.system(size: detail == .value ? 14 : 17, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(.system(size: valueSize * layout.scale, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(tone.valueColor)
-                .accessibilityLabel(detail == .value ? "\(metric.title) \(value)" : value)
-            if detail == .progress, let fraction {
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityLabel(layout.detail < .labeled ? "\(metric.title) \(value)" : value)
+            if layout.detail == .progress, let fraction {
                 Capsule()
                     .fill(.white.opacity(0.16))
                     .overlay(alignment: .leading) {
@@ -270,34 +298,85 @@ struct CompactStatusSummary: View {
     }
 
     private func metricColumn<Content: View>(
-        _ metric: CompactStatusMetric, tone: StatusTone, detail: CompactStatusDetail, icon: String? = nil,
+        _ metric: CompactStatusMetric, tone: StatusTone, layout: MetricLayout, icon: String? = nil,
         showsIconWithValue: Bool = true, @ViewBuilder content: () -> Content
     ) -> some View {
+        let detail = layout.detail
         let symbol = icon ?? metric.icon
-        return VStack(spacing: 2) {
-            if detail >= .labeled {
-                Label {
-                    Text(metric == .disk ? "可用空間" : metric.title)
-                        .foregroundStyle(.white.opacity(0.72))
-                } icon: {
-                    Image(systemName: symbol)
-                        .foregroundStyle(tone.tint)
+        let iconView = Image(systemName: symbol)
+            .foregroundStyle(tone.tint)
+        let fallback = iconView.font(.system(size: layout.iconSize, weight: .semibold))
+            .accessibilityLabel(metric.title)
+        let valueIcon = iconView.font(.system(size: 12 * layout.scale, weight: .semibold))
+            .accessibilityHidden(true)
+        return Group {
+            if detail == .icon {
+                fallback
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    if detail == .inline && showsIconWithValue {
+                        HStack(spacing: 4) {
+                            valueIcon
+                            content()
+                        }
+                    } else {
+                        VStack(spacing: 2) {
+                            if detail >= .labeled {
+                                Label {
+                                    Text(metric == .disk ? "可用空間" : metric.title)
+                                        .foregroundStyle(.white.opacity(0.72))
+                                } icon: {
+                                    iconView
+                                }
+                                .font(.system(size: 10 * layout.scale, weight: .semibold))
+                                .fixedSize(horizontal: true, vertical: false)
+                            } else if showsIconWithValue {
+                                valueIcon
+                            }
+                            content()
+                        }
+                    }
+                    fallback
                 }
-                .font(.system(size: 10, weight: .semibold))
-            } else if detail == .icon || showsIconWithValue {
-                Image(systemName: symbol)
-                    .font(.system(size: detail == .icon && contentHeight < 20 ? 10 : 12, weight: .semibold))
-                    .foregroundStyle(tone.tint)
-                    .accessibilityLabel(metric.title)
-                    .accessibilityHidden(detail != .icon)
-            }
-            if detail != .icon {
-                content()
             }
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.75)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct NetworkRateLabel: View {
+    enum Direction {
+        case download, upload
+
+        var title: String { self == .download ? "下載" : "上傳" }
+        var icon: String { self == .download ? "arrow.down" : "arrow.up" }
+        var color: Color {
+            switch self {
+            case .download: Color(red: 0.40, green: 0.70, blue: 1)
+            case .upload: Color(red: 1, green: 0.43, blue: 0.47)
+            }
+        }
+    }
+
+    let bytesPerSecond: Double?
+    let direction: Direction
+    let fontSize: CGFloat
+
+    var body: some View {
+        let value = bytesPerSecond.map { rate in
+            let bytes = UInt64(rate.rounded())
+            return bytes < 1_000 ? "\(bytes.formatted()) B/s" : "\(NotchStatusView.bytes(bytes))/s"
+        } ?? "—"
+        HStack(spacing: 5) {
+            Image(systemName: direction.icon)
+                .foregroundStyle(bytesPerSecond == nil ? StatusTone.unavailable.tint : direction.color)
+                .frame(width: fontSize)
+            Text(value).foregroundStyle(.white)
+        }
+        .font(.system(size: fontSize, weight: .semibold, design: .rounded).monospacedDigit())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(direction.title) \(value)")
     }
 }

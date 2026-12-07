@@ -9,6 +9,7 @@ enum PreferencesCheck {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         precondition(!NotchController(defaults: defaults).lyricsEnabled)
+        precondition(!NotchController(defaults: defaults).autoHide, "auto-hide is off by default")
         defaults.set("寬", forKey: "notch.width")
         defaults.set("滑鼠停留", forKey: "notch.trigger")
         defaults.set("平穩", forKey: "notch.motion")

@@ -5,11 +5,16 @@ enum MotionCheck {
     @MainActor
     static func main() async {
         let app = NSApplication.shared
+        guard !NSScreen.screens.isEmpty else {
+            print("FAIL MotionCheck needs access to a macOS desktop")
+            exit(1)
+        }
         app.setActivationPolicy(.accessory)
         let suite = "Boughmate.check." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let controller = NotchController(defaults: defaults)
+        controller.autoHide = false
         controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         guard let panel = app.windows.first(where: { $0 is NotchPanel }) else { exit(1) }
         let collapsed = panel.frame

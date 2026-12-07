@@ -36,6 +36,7 @@ struct NotchSettingsView: View {
         }
     }
 
+    @ViewBuilder
     private var generalSettings: some View {
         Section("一般") {
             Picker("顯示螢幕", selection: $controller.preferredDisplayID) {
@@ -48,6 +49,58 @@ struct NotchSettingsView: View {
                     Text("指定螢幕未連線").tag(Optional(preferred))
                 }
             }
+        }
+        updateSettings
+    }
+
+    private var updateSettings: some View {
+        Section("更新") {
+            LabeledContent("目前建置") {
+                HStack(spacing: 10) {
+                    Text(controller.buildRevision.map { String($0.prefix(7)) } ?? "未知")
+                        .monospaced()
+                        .foregroundStyle(.secondary)
+                    Button {
+                        Task { await controller.checkForUpdates() }
+                    } label: {
+                        Label("檢查更新", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(controller.updateCheck.isChecking)
+                }
+            }
+            switch controller.updateCheck {
+            case .idle:
+                EmptyView()
+            case .checking:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Text("正在檢查更新…")
+                }
+                .foregroundStyle(.secondary)
+            case .finished(let result):
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(result.comparison.title)
+                        .font(.callout.weight(.semibold))
+                    Text(verbatim: result.latest.title)
+                        .textSelection(.enabled)
+                    HStack {
+                        if result.latest.sha != controller.buildRevision {
+                            Text(String(result.latest.sha.prefix(7))).monospaced()
+                        }
+                        Text(result.latest.date, format: .dateTime.year().month().day())
+                        Spacer()
+                        Link("查看最新提交", destination: result.latest.webURL)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            case .failed:
+                Text("暫時無法檢查更新，請稍後再試。")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .onAppear {
+            Task { await controller.checkForUpdates(onlyIfNeeded: true) }
         }
     }
 
@@ -100,6 +153,14 @@ struct NotchSettingsView: View {
         }
 
         Section("互動") {
+            Toggle(isOn: $controller.autoHide) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("自動隱藏")
+                    Text("平常收在螢幕頂端，滑鼠移到上緣中央時滑出，移開後收回。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
             Picker("展開方式", selection: $controller.trigger) {
                 ForEach(NotchTrigger.allCases, id: \.self) { option in
                     Text(option.title).tag(option)
@@ -153,9 +214,8 @@ struct NotchSettingsView: View {
             GeometryReader { geometry in
                 let scale = min(1, geometry.size.width / width)
                 CompactStatusSummary(status: controller.systemStatus, metrics: controller.compactStatusMetrics,
-                                     cameraWidth: controller.compactStatusCameraGap,
-                                     contentHeight: controller.compactStatusHeight, previewSample: Self.statusSample)
-                    .padding(.top, controller.compactStatusCameraGap == 0 ? controller.cameraInset : 0)
+                                     cameraInset: controller.cameraInset,
+                                     previewSample: Self.statusSample)
                     .frame(width: width, height: height)
                     .background(.black, in: RoundedRectangle(cornerRadius: 10))
                     .scaleEffect(scale)
@@ -174,16 +234,21 @@ struct NotchSettingsView: View {
                 HStack {
                     Slider(value: $controller.compactStatusWidth, in: controller.compactStatusWidthRange, step: 1)
                         .accessibilityLabel("摘要寬度")
+                        .accessibilityValue("\(Int(controller.compactStatusWidth)) 點")
                     measurement("\(Int(controller.compactStatusWidth)) 點")
                 }
             }
             LabeledContent("摘要厚度") {
                 HStack {
-                    Slider(value: $controller.compactStatusHeight, in: NotchController.compactStatusHeightRange, step: 1)
+                    Slider(value: $controller.compactStatusHeight, in: controller.compactStatusHeightRange, step: 1)
                         .accessibilityLabel("摘要厚度")
+                        .accessibilityValue("\(Int(controller.compactStatusHeight)) 點")
                     measurement("\(Int(controller.compactStatusHeight)) 點")
                 }
             }
+            Text("空間較小時只顯示圖示，放大後依序加入數值、標籤與進度條。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -252,11 +317,11 @@ struct NotchSettingsView: View {
         let border = RoundedRectangle(cornerRadius: 10)
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8)
         return VStack(spacing: 0) {
-            HStack(spacing: NotchController.compactDiscGap * 0.5) {
+            HStack(spacing: controller.compactDiscGap * 0.5) {
                 if controller.compactDiscSpace > 0 {
                     Circle().fill(.black)
-                        .frame(width: NotchController.compactDiscBackgroundSize * 0.5,
-                               height: NotchController.compactDiscBackgroundSize * 0.5)
+                        .frame(width: controller.compactDiscDiameter * 0.5,
+                               height: controller.compactDiscDiameter * 0.5)
                 }
                 shape.fill(.black)
                     .overlay {

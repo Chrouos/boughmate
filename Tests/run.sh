@@ -7,9 +7,9 @@ trap 'rm -rf "$build_dir"' EXIT
 mkdir -p .build
 
 if [[ $# -eq 0 ]]; then
-    set -- PreferencesCheck LyricsCheck StatusCheck SystemMediaCheck InteractionCheck MotionCheck
+    set -- PreferencesCheck LyricsCheck StatusCheck UpdateCheck SystemMediaCheck InteractionCheck MotionCheck
 elif [[ $# -eq 1 && "$1" == "--headless" ]]; then
-    set -- PreferencesCheck LyricsCheck StatusCheck SystemMediaCheck
+    set -- PreferencesCheck LyricsCheck StatusCheck UpdateCheck SystemMediaCheck
 fi
 
 target="$(uname -m)-apple-macosx14.0"
@@ -21,12 +21,13 @@ for source in Sources/Boughmate/*.swift; do
 done
 
 for check in "$@"; do
+    executable="$build_dir/$check"
     if [[ "$check" == SystemMediaCheck ]]; then
         xcrun clang -target "$target" -fobjc-arc -framework Foundation \
-            Tests/SystemMediaCheck.m -o "$build_dir/Check"
+            Tests/SystemMediaCheck.m -o "$executable"
     else
         swiftc -target "$target" -module-cache-path .build/module-cache -parse-as-library \
-            "${app_sources[@]}" "Tests/$check.swift" -o "$build_dir/Check"
+            "${app_sources[@]}" "Tests/$check.swift" -o "$executable"
     fi
-    "$build_dir/Check"
+    "$executable"
 done

@@ -9,7 +9,7 @@ enum Boughmate {
            let icon = NSImage(contentsOf: iconURL) {
             app.applicationIconImage = icon
         }
-        let controller = NotchController()
+        let controller = NotchController(buildRevision: BuildRevision.current)
         app.delegate = controller
         app.setActivationPolicy(.accessory)
         app.run()

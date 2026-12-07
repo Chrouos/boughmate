@@ -113,14 +113,18 @@ struct NotchView: View {
         .padding(.leading, controller.compactDiscSpace)
         .overlay(alignment: .leading) {
             if controller.compactDiscSpace > 0 && !controller.isResizingForToggle {
+                let diameter = controller.compactDiscDiameter
                 Button(action: controller.toggle) {
                     compactDisc(controller.lyrics)
-                        .frame(width: NotchController.compactDiscBackgroundSize,
-                               height: NotchController.compactDiscBackgroundSize)
+                        .scaleEffect(diameter / NotchController.compactDiscBackgroundSize)
+                        .frame(width: diameter, height: diameter)
                         .background(.black, in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .offset(y: controller.resolvedCompactContent == .status
+                        ? max(0, controller.cameraInset + diameter / 2 - controller.shapeSize.height / 2)
+                        : 0)
                 .accessibilityLabel(controller.lyrics.track?.playing == true ? "播放中，展開 Boughmate" : "已暫停，展開 Boughmate")
             }
         }
@@ -285,10 +289,8 @@ struct NotchView: View {
         if controller.resolvedCompactContent == .status {
             CompactStatusSummary(status: controller.systemStatus,
                                  metrics: controller.compactStatusMetrics,
-                                 cameraWidth: controller.showsStatusBesideCamera ? controller.cameraWidth : 0,
-                                 contentHeight: controller.compactStatusHeight)
+                                 cameraInset: controller.cameraInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.top, controller.showsStatusBesideCamera ? 0 : controller.cameraInset)
                 .allowsHitTesting(false)
         } else {
             Group {

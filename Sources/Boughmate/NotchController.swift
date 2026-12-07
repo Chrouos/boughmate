@@ -175,8 +175,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let compactTextHeight: CGFloat = 34
     static let compactMusicSideWidth: CGFloat = 120
     static let minimumCompactMusicSideWidth: CGFloat = 100
-    static let defaultCompactStatusHeight: CGFloat = 52
-    static let compactStatusHeightRange: ClosedRange<CGFloat> = 12...88
+    static let defaultCompactStatusHeight: CGFloat = 30
+    static let compactStatusHeightRange: ClosedRange<CGFloat> = 16...88
+    static let compactStatusIconCellWidth: CGFloat = 22
+    private static let compactStatusIconsOnlyKey = "notch.compactStatusIconsOnly"
     private static let compactContentKey = "notch.compactContent"
     private static let compactMusicPreviewKey = "notch.compactMusicPreview"
     private static let compactStatusWidthOffsetKey = "notch.compactStatusWidthOffset"
@@ -209,8 +211,21 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         compactDiscEnabled && (resolvedCompactContent == .status ? isCompactTrackPlaying : hasCompactTrack)
     }
 
+    var compactDiscDiameter: CGFloat {
+        switch resolvedCompactContent {
+        case .status:
+            min(Self.compactDiscBackgroundSize, compactStatusHeight)
+        case .none:
+            min(Self.compactDiscBackgroundSize, thickness)
+        case .automatic, .music:
+            Self.compactDiscBackgroundSize
+        }
+    }
+
+    var compactDiscGap: CGFloat { max(4, min(Self.compactDiscGap, compactDiscDiameter / 4)) }
+
     var compactDiscSpace: CGFloat {
-        !isExpanded && showsCompactDisc ? Self.compactDiscBackgroundSize + Self.compactDiscGap : 0
+        !isExpanded && showsCompactDisc ? compactDiscDiameter + compactDiscGap : 0
     }
 
     private var showsCompactMusicText: Bool {
@@ -231,22 +246,18 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         return min(availablePanelWidth, automaticWidth + widthAdjustment)
     }
 
-    private var usesCameraGap: Bool { cameraWidth > 0 && compactStatusMetrics.count > 1 }
-
-    var compactStatusCameraGap: CGFloat {
-        usesCameraGap && compactStatusWidth >= cameraWidth + CGFloat(statusSlots) * 24 + 16 ? cameraWidth : 0
-    }
-    private var statusSlots: Int {
-        let count = compactStatusMetrics.count
-        return usesCameraGap ? ((count + 1) / 2) * 2 : count
+    /// The narrowest summary still shows every selected metric as an icon; wider summaries reveal values per metric.
+    private var minimumStatusWidth: CGFloat {
+        let count = CGFloat(compactStatusMetrics.count)
+        return max(cameraWidth, count * Self.compactStatusIconCellWidth + max(0, count - 1) * 4 + 16)
     }
 
     private var automaticStatusWidth: CGFloat {
-        max(cameraWidth, CGFloat(statusSlots) * 80 + (usesCameraGap ? cameraWidth : 0))
+        max(cameraWidth, CGFloat(compactStatusMetrics.count) * 80)
     }
 
     var compactStatusWidthRange: ClosedRange<CGFloat> {
-        let minimum = max(cameraWidth, CGFloat(statusSlots) * 24 + 16 + (usesCameraGap ? cameraWidth : 0))
+        let minimum = minimumStatusWidth
         let available = max(cameraWidth, availablePanelWidth - 2 * compactDiscSpace)
         let lower = min(available, minimum)
         return lower...max(lower, min(available, automaticStatusWidth + 220))
@@ -272,25 +283,31 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    @Published var compactStatusHeight: CGFloat {
+    var compactStatusHeightRange: ClosedRange<CGFloat> { Self.compactStatusHeightRange }
+
+    var compactStatusHeight: CGFloat {
+        get { statusHeightPreference }
+        set {
+            statusHeightPreference = min(compactStatusHeightRange.upperBound,
+                                         max(compactStatusHeightRange.lowerBound, newValue))
+        }
+    }
+
+    @Published private var statusHeightPreference: CGFloat {
         didSet {
-            guard compactStatusHeight != oldValue else { return }
-            defaults.set(compactStatusHeight, forKey: Self.compactStatusHeightKey)
+            guard statusHeightPreference != oldValue else { return }
+            defaults.set(statusHeightPreference, forKey: Self.compactStatusHeightKey)
             if !isExpanded && resolvedCompactContent == .status { updatePanelSize() }
         }
     }
 
-    var showsStatusBesideCamera: Bool {
-        resolvedCompactContent == .status && compactStatusCameraGap > 0
-    }
-
     func resetCompactStatusSize() {
         compactStatusWidthOffset = 0
-        compactStatusHeight = Self.defaultCompactStatusHeight
+        statusHeightPreference = Self.defaultCompactStatusHeight
     }
 
     var compactStatusSizeIsDefault: Bool {
-        compactStatusWidthOffset == 0 && compactStatusHeight == Self.defaultCompactStatusHeight
+        compactStatusWidthOffset == 0 && statusHeightPreference == Self.defaultCompactStatusHeight
     }
 
     func setCompactStatusMetric(_ metric: CompactStatusMetric, enabled: Bool) {
@@ -412,6 +429,23 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             hoverTask?.cancel()
         }
     }
+    /// Keeps the collapsed notch tucked against the top edge until the pointer reaches it.
+    @Published var autoHide: Bool {
+        didSet {
+            guard autoHide != oldValue else { return }
+            defaults.set(autoHide, forKey: Self.autoHideKey)
+            updateRevealMonitors()
+            updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
+        }
+    }
+    @Published private(set) var isTucked = false
+    static let tuckDelay: TimeInterval = 0.4
+    static let peekDuration: TimeInterval = 1.5
+    private static let autoHideKey = "notch.autoHide"
+    private var revealMonitors: [Any] = []
+    private var tuckTask: Task<Void, Never>?
+    private var revealedFrame: NSRect = .zero
+    private var revealHotZone: NSRect = .zero
 
     let lyrics = LyricsPlayback()
     let systemStatus = SystemStatus()
@@ -425,7 +459,26 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var toggleTransition: Task<Void, Never>?
     private var dismissalMonitors: [Any] = []
 
-    init(defaults: UserDefaults = .standard) {
+    let buildRevision: String?
+    @Published private(set) var updateCheck: UpdateChecker.State = .idle
+
+    func checkForUpdates(onlyIfNeeded: Bool = false) async {
+        if onlyIfNeeded {
+            guard case .idle = updateCheck else { return }
+        }
+        guard !updateCheck.isChecking else { return }
+        updateCheck = .checking
+        do {
+            updateCheck = .finished(try await UpdateChecker.check(currentRevision: buildRevision))
+        } catch is CancellationError {
+            updateCheck = .idle
+        } catch {
+            updateCheck = .failed
+        }
+    }
+
+    init(defaults: UserDefaults = .standard, buildRevision: String? = nil) {
+        self.buildRevision = buildRevision
         let savedApps = defaults.stringArray(forKey: Self.pinnedAppsKey)
         pinnedApps = NotchTab.apps.filter { savedApps?.contains($0.rawValue) ?? true }
         let savedHome = defaults.data(forKey: Self.homeLayoutKey).flatMap {
@@ -454,8 +507,15 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         compactStatusWidthOffset = defaults.double(forKey: Self.compactStatusWidthOffsetKey)
         let savedStatusHeight = defaults.object(forKey: Self.compactStatusHeightKey) as? Double ??
             Self.defaultCompactStatusHeight
-        compactStatusHeight = min(Self.compactStatusHeightRange.upperBound,
-                                  max(Self.compactStatusHeightRange.lowerBound, savedStatusHeight))
+        let range = Self.compactStatusHeightRange
+        if defaults.bool(forKey: Self.compactStatusIconsOnlyKey) {
+            // The former icon-only style becomes the thinnest point of the shared thickness range.
+            statusHeightPreference = range.lowerBound
+            defaults.set(Double(range.lowerBound), forKey: Self.compactStatusHeightKey)
+        } else {
+            statusHeightPreference = min(range.upperBound, max(range.lowerBound, savedStatusHeight))
+        }
+        defaults.removeObject(forKey: Self.compactStatusIconsOnlyKey)
         compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
         let oldLyricsKeys = ["notch.browserLyricsEnabled", "notch.lyricsEnabled"]
         let previousLyricsPreference = oldLyricsKeys.lazy.compactMap { defaults.object(forKey: $0) as? Bool }.first
@@ -480,6 +540,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         motion = NotchMotion(rawValue: savedMotion) ?? legacyMotion[savedMotion] ?? .standard
         lyricTransition = LyricTransition(rawValue: defaults.string(forKey: "notch.lyricTransition") ?? "") ?? .rise
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
+        autoHide = defaults.object(forKey: Self.autoHideKey) as? Bool ?? false
         super.init()
 
         if legacyMusic != nil || legacyMetric != nil {
@@ -522,6 +583,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.acceptsMouseMovedEvents = true
         let hostingView = NotchHostingView(rootView: NotchView(controller: self))
         hostingView.sizingOptions = []
         hostingView.safeAreaRegions = []
@@ -550,6 +612,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         panel.orderFrontRegardless()
         installStatusItem()
         updatePanelObservation()
+        updateRevealMonitors()
+        updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
@@ -561,7 +625,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     func applicationWillTerminate(_ notification: Notification) {
         toggleTransition?.cancel()
         hoverTask?.cancel()
+        tuckTask?.cancel()
         dismissalMonitors.forEach(NSEvent.removeMonitor)
+        revealMonitors.forEach(NSEvent.removeMonitor)
         systemStatus.setActive(false)
         lyrics.stop()
     }
@@ -644,6 +710,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func updatePanelSize() {
         hoverTask?.cancel()
         positionPanel()
+        peek()
     }
 
     private func setExpanded(_ expanded: Bool) {
@@ -653,6 +720,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             : motion.duration(expanding: expanded)
         isResizingForToggle = duration > 0
         isExpanded = expanded
+        if expanded {
+            tuckTask?.cancel()
+            tuckTask = nil
+            isTucked = false
+        }
         if !expanded { isEditingHome = false }
         updatePanelObservation()
         if expanded {
@@ -662,6 +734,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             dismissalMonitors.removeAll()
         }
         positionPanel(duration: duration)
+        if !expanded { updateAutoHide(pointer: NSEvent.mouseLocation) }
         guard duration > 0 else { return }
         toggleTransition = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
@@ -716,15 +789,85 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             content.sizingOptions = []
             window.contentView = content
             window.center()
+            // While settings is active, pointer movement reaches the app only through its key window.
+            window.acceptsMouseMovedEvents = true
             settingsWindow = window
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
+    private var keepsRevealed: Bool { !autoHide || isExpanded }
+
+    /// Briefly shows a tucked notch so size adjustments are visible on the real panel.
+    private func peek() {
+        guard autoHide, !isExpanded else { return }
+        tuckTask?.cancel()
+        tuckTask = nil
+        setTucked(false)
+        scheduleTuck(after: Self.peekDuration)
+    }
+
+    private func scheduleTuck(after delay: TimeInterval) {
+        guard tuckTask == nil else { return }
+        tuckTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.tuckTask = nil
+            self.updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
+        }
+    }
+
+    /// Reveals the tucked notch when the pointer touches its hot zone, and tucks it after the pointer leaves.
+    func updateAutoHide(pointer: NSPoint, immediate: Bool = false) {
+        let revealed = !isTucked
+        let wantsReveal = keepsRevealed ||
+            (revealed ? revealedFrame.insetBy(dx: -12, dy: -12).contains(pointer) : revealHotZone.contains(pointer))
+        if wantsReveal {
+            tuckTask?.cancel()
+            tuckTask = nil
+            setTucked(false)
+        } else if revealed {
+            if immediate {
+                tuckTask?.cancel()
+                tuckTask = nil
+                setTucked(true)
+            } else {
+                scheduleTuck(after: Self.tuckDelay)
+            }
+        }
+    }
+
+    private func setTucked(_ tucked: Bool) {
+        guard isTucked != tucked else { return }
+        if tucked { hoverTask?.cancel() }
+        isTucked = tucked
+        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            ? 0
+            : motion.duration(expanding: !tucked)
+        positionPanel(duration: duration, timing: tucked ? .easeIn : .easeOut)
+    }
+
+    private func updateRevealMonitors() {
+        revealMonitors.forEach(NSEvent.removeMonitor)
+        revealMonitors.removeAll()
+        guard autoHide, panel != nil else { return }
+        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        // AppKit delivers these monitor callbacks on the main thread.
+        let global = NSEvent.addGlobalMonitorForEvents(matching: moves) { [weak self] _ in
+            self?.updateAutoHide(pointer: NSEvent.mouseLocation)
+        }
+        let local = NSEvent.addLocalMonitorForEvents(matching: moves) { [weak self] event in
+            self?.updateAutoHide(pointer: NSEvent.mouseLocation)
+            return event
+        }
+        revealMonitors = [global, local].compactMap { $0 }
+    }
+
     func hoverChanged(_ isInside: Bool) {
         hoverTask?.cancel()
         hoverTask = nil
+        updateAutoHide(pointer: NSEvent.mouseLocation)
         guard isInside, trigger == .hover, !isExpanded else { return }
         let delay = hoverDelay
         hoverTask = Task { [weak self] in
@@ -758,7 +901,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    private func positionPanel(duration: TimeInterval = 0) {
+    private func positionPanel(duration: TimeInterval = 0,
+                               timing: CAMediaTimingFunctionName = .easeOut) {
         let screens = NSScreen.screens
         let preferredScreen = preferredDisplayID.flatMap { id in
             screens.first { persistentID(for: $0) == id }
@@ -812,7 +956,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let expandedWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))
         let expandedHeight = topInset + NotchView.headerHeight + pageHeight
         let contentHeight = showsCompactText ? Self.compactTextHeight :
-            (showsCompactDisc && minimumWidth == 0 ? Self.compactDiscBackgroundSize : 0)
+            (showsCompactDisc && minimumWidth == 0 ? compactDiscDiameter : 0)
         let compactHeight: CGFloat
         if showsCompactMusicBesideCamera {
             compactHeight = max(topInset, thickness, Self.compactTextHeight)
@@ -823,14 +967,28 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let target = CGSize(width: mainWidth + compactDiscSpace,
                             height: isExpanded ? expandedHeight : compactHeight)
         let top = screen.frame.maxY
-        let targetFrame = NSRect(x: centerX - mainWidth / 2 - compactDiscSpace, y: top - target.height,
+        var targetFrame = NSRect(x: centerX - mainWidth / 2 - compactDiscSpace, y: top - target.height,
                                  width: target.width, height: target.height)
-        shapeSize = target
+        let tucked = isTucked && !isExpanded
+        if !isExpanded {
+            revealedFrame = targetFrame
+            // A built-in display reveals from the camera housing; an external one from a thin top strip.
+            let hotWidth = minimumWidth > 0 ? minimumWidth : collapsedWidth
+            let hotHeight = max(topInset, 3)
+            // The pointer pinned to the top edge reports y == top, so the zone extends one point past it.
+            revealHotZone = NSRect(x: centerX - hotWidth / 2, y: top - hotHeight, width: hotWidth, height: hotHeight + 1)
+        }
+        if tucked {
+            // Slide the unchanged panel above the top edge: a pure translation needs no per-frame relayout.
+            targetFrame.origin.y = top
+        }
+        shapeSize = targetFrame.size
         // Use the same animator for immediate updates so they supersede any in-flight resize.
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.timingFunction = CAMediaTimingFunction(name: timing)
             panel.animator().setFrame(targetFrame, display: true)
+            panel.animator().alphaValue = tucked ? 0 : 1
         }
     }
 }

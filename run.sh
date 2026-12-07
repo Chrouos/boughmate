@@ -6,8 +6,17 @@ mkdir -p .build
 target="$(uname -m)-apple-macosx14.0"
 xcrun clang -target "$target" -dynamiclib -fobjc-arc -framework Foundation \
     Sources/SystemMedia/SystemMedia.m -o .build/libBoughmateMedia.dylib
+build_revision=""
+if [[ -e .git ]]; then
+    build_revision="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+fi
+revision_literal=nil
+if [[ "$build_revision" =~ ^[0-9a-f]{40}$ ]]; then
+    revision_literal="\"$build_revision\""
+fi
+printf 'enum BuildRevision { static let current: String? = %s }\n' "$revision_literal" > .build/BuildRevision.swift
 swiftc -target "$target" -module-cache-path .build/module-cache \
-    -parse-as-library Sources/Boughmate/*.swift -o .build/Boughmate
+    -parse-as-library Sources/Boughmate/*.swift .build/BuildRevision.swift -o .build/Boughmate
 cp Resources/AppIcon-transparent.png .build/AppIcon.png
 if [[ "${1:-}" == "--build-only" ]]; then
     exit 0
