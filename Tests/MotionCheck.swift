@@ -23,8 +23,9 @@ enum MotionCheck {
         let end = panel.frame
         let revealedContent = !controller.isResizingForToggle
         print("collapsed \(collapsed), start \(start), middle \(middle), end \(end), target \(target)")
-        let bounded = start.width <= target.width && middle.width < target.width &&
-                      middle.width > collapsed.width && end.size == target
+        let widthRange = min(collapsed.width, target.width)...max(collapsed.width, target.width)
+        let bounded = widthRange.contains(start.width) && widthRange.contains(middle.width) &&
+                      middle.height > collapsed.height && middle.height < target.height && end.size == target
         let anchored = [start, middle, end].allSatisfy {
             abs($0.midX - collapsed.midX) <= 1 && abs($0.maxY - collapsed.maxY) <= 1
         }

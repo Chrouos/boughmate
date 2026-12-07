@@ -74,7 +74,7 @@ enum PlaybackTheme: String, CaseIterable {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, notch, music
+    case general, notch, music, status
 
     var id: Self { self }
 
@@ -83,6 +83,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: "一般"
         case .notch: "瀏海"
         case .music: "音樂"
+        case .status: "Status"
         }
     }
 
@@ -91,6 +92,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .notch: "rectangle.topthird.inset.filled"
         case .music: "music.note"
+        case .status: "waveform.path"
         }
     }
 }
@@ -114,24 +116,53 @@ enum NotchTab: String, CaseIterable {
 }
 
 enum CompactContent: String, CaseIterable {
-    case lyrics, title, cpu, memory, battery, thermal, none
+    case automatic, music, status, none
 
     var title: String {
         switch self {
-        case .lyrics: "歌詞（找不到時顯示曲名）"
+        case .automatic: "自動"
+        case .music: "音樂"
+        case .status: "狀態"
+        case .none: "無"
+        }
+    }
+}
+
+enum CompactMusicPreview: String, CaseIterable {
+    case title, lyrics
+
+    var title: String {
+        switch self {
         case .title: "曲名"
+        case .lyrics: "歌詞（找不到時顯示曲名）"
+        }
+    }
+}
+
+enum CompactStatusMetric: String, CaseIterable, Identifiable {
+    case cpu, memory, battery, thermal, disk, network
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
         case .cpu: "CPU"
         case .memory: "記憶體"
         case .battery: "電池"
         case .thermal: "散熱"
-        case .none: "無"
+        case .disk: "磁碟"
+        case .network: "網路"
         }
     }
 
-    var isSystemStatus: Bool {
+    var icon: String {
         switch self {
-        case .cpu, .memory, .battery, .thermal: true
-        case .lyrics, .title, .none: false
+        case .cpu: "cpu"
+        case .memory: "memorychip"
+        case .battery: "battery.50percent"
+        case .thermal: "thermometer.medium"
+        case .disk: "internaldrive"
+        case .network: "network"
         }
     }
 }
@@ -142,7 +173,17 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let thicknessRange = 12.0...72.0
     static let hoverDelayRange = 0.1...0.8
     static let compactTextHeight: CGFloat = 34
+    static let compactMusicSideWidth: CGFloat = 120
+    static let defaultCompactStatusHeight: CGFloat = 52
+    static let compactStatusHeightRange: ClosedRange<CGFloat> = 12...88
+    private static let compactContentKey = "notch.compactContent"
+    private static let compactMusicPreviewKey = "notch.compactMusicPreview"
+    private static let compactStatusWidthOffsetKey = "notch.compactStatusWidthOffset"
+    private static let compactStatusHeightKey = "notch.compactStatusHeight"
     static let compactDiscSize: CGFloat = 22
+    static let compactDiscBackgroundSize: CGFloat = 28
+    static let compactDiscGap: CGFloat = 7
+    private static let compactStatusMetricsKey = "notch.compactStatusMetrics"
     private static let lyricsPreferenceKey = "notch.systemLyricsEnabled"
     private static let pinnedAppsKey = "notch.pinnedApps"
     private static let homeLayoutKey = "notch.homeLayout"
@@ -155,22 +196,134 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var collapsedWidth: CGFloat = 148
     @Published private(set) var displayOptions: [DisplayOption] = []
     @Published var settingsCategory: SettingsCategory? = .general
-    @Published private var hasCompactTrack = false
-    var showsCompactDisc: Bool { compactDiscEnabled && hasCompactTrack }
-    var showsCompactPlayback: Bool {
-        showsCompactDisc || (hasCompactTrack && (compactContent == .lyrics || compactContent == .title))
+    private var hasCompactTrack = false
+    private var isCompactTrackPlaying = false
+
+    var resolvedCompactContent: CompactContent {
+        guard compactContent == .automatic else { return compactContent }
+        return isCompactTrackPlaying ? .music : .status
     }
-    var showsCompactText: Bool {
-        compactContent.isSystemStatus || (hasCompactTrack && (compactContent == .lyrics || compactContent == .title))
+
+    var showsCompactDisc: Bool {
+        compactDiscEnabled && (resolvedCompactContent == .status ? isCompactTrackPlaying : hasCompactTrack)
     }
+
+    var compactDiscSpace: CGFloat {
+        !isExpanded && showsCompactDisc ? Self.compactDiscBackgroundSize + Self.compactDiscGap : 0
+    }
+
+    private var showsCompactMusicText: Bool {
+        hasCompactTrack && resolvedCompactContent == .music
+    }
+
+    var showsCompactMusicBesideCamera: Bool {
+        showsCompactMusicText && cameraWidth > 0 &&
+            collapsedWidth >= cameraWidth + 2 * Self.compactMusicSideWidth
+    }
+
+    @Published private(set) var compactStatusMetrics: [CompactStatusMetric]
+
+    var hasStatusPreview: Bool { compactContent == .automatic || compactContent == .status }
+
+    private var usesCameraGap: Bool { cameraWidth > 0 && compactStatusMetrics.count > 1 }
+
+    var compactStatusCameraGap: CGFloat {
+        usesCameraGap && compactStatusWidth >= cameraWidth + CGFloat(statusSlots) * 24 + 16 ? cameraWidth : 0
+    }
+    private var statusSlots: Int {
+        let count = compactStatusMetrics.count
+        return usesCameraGap ? ((count + 1) / 2) * 2 : count
+    }
+
+    private var automaticStatusWidth: CGFloat {
+        max(cameraWidth, CGFloat(statusSlots) * 80 + (usesCameraGap ? cameraWidth : 0))
+    }
+
+    var compactStatusWidthRange: ClosedRange<CGFloat> {
+        let minimum = max(cameraWidth, CGFloat(statusSlots) * 24 + 16 + (usesCameraGap ? cameraWidth : 0))
+        let available = max(cameraWidth, availablePanelWidth - 2 * compactDiscSpace)
+        let lower = min(available, minimum)
+        return lower...max(lower, min(available, automaticStatusWidth + 220))
+    }
+
+    var compactStatusWidth: CGFloat {
+        get {
+            let range = compactStatusWidthRange
+            return min(range.upperBound, max(range.lowerBound, automaticStatusWidth + compactStatusWidthOffset))
+        }
+        set {
+            compactStatusWidthOffset = min(compactStatusWidthRange.upperBound,
+                                           max(compactStatusWidthRange.lowerBound, newValue)) - automaticStatusWidth
+        }
+    }
+
+    @Published private var availablePanelWidth: CGFloat = 1000
+    @Published private var compactStatusWidthOffset: CGFloat {
+        didSet {
+            guard compactStatusWidthOffset != oldValue else { return }
+            defaults.set(compactStatusWidthOffset, forKey: Self.compactStatusWidthOffsetKey)
+            if !isExpanded && resolvedCompactContent == .status { updatePanelSize() }
+        }
+    }
+
+    @Published var compactStatusHeight: CGFloat {
+        didSet {
+            guard compactStatusHeight != oldValue else { return }
+            defaults.set(compactStatusHeight, forKey: Self.compactStatusHeightKey)
+            if !isExpanded && resolvedCompactContent == .status { updatePanelSize() }
+        }
+    }
+
+    var showsStatusBesideCamera: Bool {
+        resolvedCompactContent == .status && compactStatusCameraGap > 0
+    }
+
+    func resetCompactStatusSize() {
+        compactStatusWidthOffset = 0
+        compactStatusHeight = Self.defaultCompactStatusHeight
+    }
+
+    var compactStatusSizeIsDefault: Bool {
+        compactStatusWidthOffset == 0 && compactStatusHeight == Self.defaultCompactStatusHeight
+    }
+
+    func setCompactStatusMetric(_ metric: CompactStatusMetric, enabled: Bool) {
+        var selection = Set(compactStatusMetrics)
+        if enabled {
+            selection.insert(metric)
+        } else {
+            selection.remove(metric)
+        }
+        let ordered = CompactStatusMetric.allCases.filter(selection.contains)
+        guard !ordered.isEmpty, ordered != compactStatusMetrics else { return }
+        compactStatusMetrics = ordered
+        defaults.set(ordered.map(\.rawValue), forKey: Self.compactStatusMetricsKey)
+        updatePanelObservation()
+        if !isExpanded && resolvedCompactContent == .status { updatePanelSize() }
+    }
+
+    var showsCompactPlayback: Bool { showsCompactDisc || showsCompactMusicText }
+    var showsCompactText: Bool { resolvedCompactContent == .status || showsCompactMusicText }
+
+    private var observesCompactMusic: Bool {
+        compactDiscEnabled || compactContent == .automatic || compactContent == .music
+    }
+
     @Published var compactContent: CompactContent {
         didSet {
             guard compactContent != oldValue else { return }
-            defaults.set(compactContent.rawValue, forKey: "notch.compactContent")
+            defaults.set(compactContent.rawValue, forKey: Self.compactContentKey)
             updatePanelObservation()
             updatePanelSize()
         }
     }
+    @Published var compactMusicPreview: CompactMusicPreview {
+        didSet {
+            guard compactMusicPreview != oldValue else { return }
+            defaults.set(compactMusicPreview.rawValue, forKey: Self.compactMusicPreviewKey)
+        }
+    }
+
     @Published var compactDiscEnabled: Bool {
         didSet {
             guard compactDiscEnabled != oldValue else { return }
@@ -180,7 +333,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     @Published private(set) var pinnedApps: [NotchTab]
-    @Published var isEditingHome = false
+    @Published var isEditingHome = false {
+        didSet {
+            if isEditingHome != oldValue && isExpanded && selectedTab == .home { positionPanel() }
+        }
+    }
     @Published var homeLayout: HomeLayout {
         didSet {
             guard homeLayout != oldValue else { return }
@@ -188,6 +345,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 defaults.set(data, forKey: Self.homeLayoutKey)
             }
             updatePanelObservation()
+            if isExpanded && selectedTab == .home { positionPanel() }
         }
     }
     @Published var selectedTab: NotchTab = .home {
@@ -195,6 +353,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard selectedTab != oldValue else { return }
             isEditingHome = false
             updatePanelObservation()
+            if isExpanded { positionPanel() }
         }
     }
     @Published var lyricsEnabled: Bool {
@@ -203,6 +362,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             defaults.set(lyricsEnabled, forKey: Self.lyricsPreferenceKey)
             lyricsMenuItem?.state = lyricsEnabled ? .on : .off
             updatePanelObservation()
+            if isExpanded && selectedTab == .music { positionPanel() }
         }
     }
     @Published var preferredDisplayID: String? {
@@ -267,7 +427,29 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         homeLayout = savedHome.map { HomeLayout(cards: $0.cards) } ?? HomeLayout()
         self.defaults = defaults
-        compactContent = CompactContent(rawValue: defaults.string(forKey: "notch.compactContent") ?? "") ?? .lyrics
+        let storedContent = defaults.string(forKey: Self.compactContentKey) ?? ""
+        let legacyMusic = CompactMusicPreview(rawValue: storedContent)
+        let legacyMetric = CompactStatusMetric(rawValue: storedContent)
+        let savedMetrics = Set(defaults.stringArray(forKey: Self.compactStatusMetricsKey) ?? [])
+        let validMetrics = CompactStatusMetric.allCases.filter { savedMetrics.contains($0.rawValue) }
+        let defaultMetrics: [CompactStatusMetric] = [.cpu, .memory, .battery, .thermal]
+        compactStatusMetrics = legacyMetric.map { [$0] } ?? (validMetrics.isEmpty ? defaultMetrics : validMetrics)
+        let storedMusic = defaults.string(forKey: Self.compactMusicPreviewKey) ?? ""
+        compactMusicPreview = legacyMusic ?? CompactMusicPreview(rawValue: storedMusic) ?? .title
+        if let content = CompactContent(rawValue: storedContent) {
+            compactContent = content
+        } else if legacyMusic != nil {
+            compactContent = .music
+        } else if legacyMetric != nil {
+            compactContent = .status
+        } else {
+            compactContent = .automatic
+        }
+        compactStatusWidthOffset = defaults.double(forKey: Self.compactStatusWidthOffsetKey)
+        let savedStatusHeight = defaults.object(forKey: Self.compactStatusHeightKey) as? Double ??
+            Self.defaultCompactStatusHeight
+        compactStatusHeight = min(Self.compactStatusHeightRange.upperBound,
+                                  max(Self.compactStatusHeightRange.lowerBound, savedStatusHeight))
         compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
         let oldLyricsKeys = ["notch.browserLyricsEnabled", "notch.lyricsEnabled"]
         let previousLyricsPreference = oldLyricsKeys.lazy.compactMap { defaults.object(forKey: $0) as? Bool }.first
@@ -293,6 +475,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lyricTransition = LyricTransition(rawValue: defaults.string(forKey: "notch.lyricTransition") ?? "") ?? .rise
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
         super.init()
+
+        if legacyMusic != nil || legacyMetric != nil {
+            if let legacyMusic {
+                defaults.set(legacyMusic.rawValue, forKey: Self.compactMusicPreviewKey)
+            }
+            if let legacyMetric {
+                defaults.set([legacyMetric.rawValue], forKey: Self.compactStatusMetricsKey)
+            }
+            defaults.set(compactContent.rawValue, forKey: Self.compactContentKey)
+        }
 
         if previousLyricsPreference != nil {
             defaults.set(lyricsEnabled, forKey: Self.lyricsPreferenceKey)
@@ -331,10 +523,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         self.panel = panel
         lyrics.didChange = { [weak self] in
             guard let self else { return }
-            let hasPlayback = self.lyrics.track != nil
-            if self.hasCompactTrack != hasPlayback {
-                self.hasCompactTrack = hasPlayback
-                if !self.isExpanded && !self.isResizingForToggle { self.positionPanel() }
+            let track = self.lyrics.track
+            let hadTrack = self.hasCompactTrack
+            let previousPreview = self.resolvedCompactContent
+            let showedDisc = self.showsCompactDisc
+            self.hasCompactTrack = track != nil
+            self.isCompactTrackPlaying = track.map { $0.playing != false } ?? false
+            let previewChanged = self.resolvedCompactContent != previousPreview
+            let discChanged = self.showsCompactDisc != showedDisc
+            if previewChanged && !self.isExpanded { self.updatePanelObservation() }
+            if !self.isResizingForToggle &&
+                ((!self.isExpanded && (previewChanged || discChanged || hadTrack != self.hasCompactTrack)) ||
+                 (self.isExpanded && self.selectedTab == .music && hadTrack != self.hasCompactTrack)) {
+                self.positionPanel()
             }
             self.objectWillChange.send()
         }
@@ -390,13 +591,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func updatePanelObservation() {
         let homeIsVisible = isExpanded && selectedTab == .home
         let visibleHomeCards = homeIsVisible ? homeLayout.cards : []
-        let displaysStatus = (isExpanded && selectedTab == .status) ||
+        let statusIsVisible = isExpanded && selectedTab == .status
+        let displaysStatus = statusIsVisible ||
             visibleHomeCards.contains { $0.kind != .music } ||
-            (!isExpanded && compactContent.isSystemStatus)
+            (!isExpanded && resolvedCompactContent == .status)
         let displaysMusic = (isExpanded && selectedTab == .music) ||
             visibleHomeCards.contains { $0.kind == .music } ||
-            (!isExpanded && (compactDiscEnabled || compactContent == .title))
-        systemStatus.setActive(displaysStatus)
+            (!isExpanded && observesCompactMusic)
+        let compactShowsDetails = !isExpanded && resolvedCompactContent == .status &&
+            (compactStatusMetrics.contains(.disk) || compactStatusMetrics.contains(.network))
+        systemStatus.setActive(displaysStatus, includesStorageAndNetwork: statusIsVisible || compactShowsDetails)
         lyrics.setLyricsEnabled(lyricsEnabled)
         if lyricsEnabled || displaysMusic {
             if lyrics.connection == .off { lyrics.start() }
@@ -407,7 +611,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func reconnectPlayback() {
         guard lyricsEnabled || (isExpanded && selectedTab == .music) ||
-                (!isExpanded && (compactDiscEnabled || compactContent == .title)) else { return }
+                (!isExpanded && observesCompactMusic) else { return }
         lyrics.stop()
         lyrics.start()
     }
@@ -454,7 +658,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         toggleTransition = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
             guard !Task.isCancelled, let self else { return }
-            if !self.isExpanded { self.positionPanel() }
+            self.positionPanel()
             withAnimation(.easeOut(duration: 0.12)) { self.isResizingForToggle = false }
         }
     }
@@ -573,18 +777,46 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         let availableWidth = 2 * min(centerX - screen.frame.minX, screen.frame.maxX - centerX)
         cameraWidth = minimumWidth
+        if availablePanelWidth != availableWidth { availablePanelWidth = availableWidth }
         let preferredWidth = max(minimumWidth, automaticWidth + widthAdjustment)
-        let discWidth = showsCompactDisc && minimumWidth > 0 ? minimumWidth + 2 * (Self.compactDiscSize + 8) : 0
-        collapsedWidth = min(availableWidth, max(preferredWidth, discWidth))
-        let expandedWidth = min(availableWidth, max(320, preferredWidth + 72))
-        let expandedHeight = topInset + 240
+        let musicWidth = minimumWidth > 0 ? minimumWidth + 2 * Self.compactMusicSideWidth : 220
+        let showsStatusSummary = resolvedCompactContent == .status
+        let availableMainWidth = max(minimumWidth, availableWidth - 2 * compactDiscSpace)
+        collapsedWidth = showsStatusSummary ? compactStatusWidth :
+            min(availableMainWidth, max(preferredWidth, showsCompactMusicText ? musicWidth : 0))
+        let pageWidth: CGFloat
+        let pageHeight: CGFloat
+        switch selectedTab {
+        case .home:
+            pageWidth = 488
+            pageHeight = NotchHomeView.contentHeight(homeLayout, editing: isEditingHome)
+        case .appManager:
+            pageWidth = 320
+            pageHeight = NotchView.appManagerHeight
+        case .status:
+            pageWidth = 520
+            pageHeight = NotchStatusView.contentHeight
+        case .music:
+            pageWidth = 440
+            pageHeight = lyrics.track == nil
+                ? NotchView.idleMusicHeight
+                : NotchView.playbackHeight(showsLyrics: lyricsEnabled)
+        }
+        let expandedWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))
+        let expandedHeight = topInset + NotchView.headerHeight + pageHeight
         let contentHeight = showsCompactText ? Self.compactTextHeight :
-            (showsCompactDisc && minimumWidth == 0 ? Self.compactDiscSize + 4 : 0)
-        let compactHeight = topInset + max(thickness, contentHeight)
-        let target = CGSize(width: isExpanded ? expandedWidth : collapsedWidth,
+            (showsCompactDisc && minimumWidth == 0 ? Self.compactDiscBackgroundSize : 0)
+        let compactHeight: CGFloat
+        if showsCompactMusicBesideCamera {
+            compactHeight = max(topInset, thickness, Self.compactTextHeight)
+        } else {
+            compactHeight = topInset + (showsStatusSummary ? compactStatusHeight : max(thickness, contentHeight))
+        }
+        let mainWidth = isExpanded ? expandedWidth : collapsedWidth
+        let target = CGSize(width: mainWidth + compactDiscSpace,
                             height: isExpanded ? expandedHeight : compactHeight)
         let top = screen.frame.maxY
-        let targetFrame = NSRect(x: centerX - target.width / 2, y: top - target.height,
+        let targetFrame = NSRect(x: centerX - mainWidth / 2 - compactDiscSpace, y: top - target.height,
                                  width: target.width, height: target.height)
         shapeSize = target
         // Use the same animator for immediate updates so they supersede any in-flight resize.

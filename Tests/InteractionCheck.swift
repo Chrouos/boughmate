@@ -45,17 +45,65 @@ enum InteractionCheck {
                                timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                eventNumber: 1, clickCount: 1, pressure: 1)!
         }
-        check(controller.lyrics.connection != .off, "compact record observes local media without lyric lookup")
+        check(controller.compactContent == .automatic && controller.resolvedCompactContent == .status &&
+              controller.systemStatus.snapshot != nil && controller.showsCompactText,
+              "automatic mode defaults to a compact status summary")
+        let summaryFrame = panel.frame
         controller.compactDiscEnabled = false
-        check(controller.lyrics.connection == .off, "collapsed panel with record and lyrics off leaves media idle")
-        controller.compactContent = .cpu
+        check(controller.lyrics.connection != .off, "automatic mode detects music without the record")
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":true}"#.utf8))
+        check(controller.resolvedCompactContent == .music && controller.showsCompactPlayback &&
+              controller.systemStatus.snapshot == nil, "playing music takes priority in automatic mode")
+        check(panel.frame.width < summaryFrame.width && panel.frame.height < summaryFrame.height &&
+              panel.frame.maxY == summaryFrame.maxY, "preview resizes around the displayed content")
+        controller.compactContent = .status
+        check(controller.resolvedCompactContent == .status && !controller.showsCompactPlayback &&
+              controller.systemStatus.snapshot != nil, "a fixed status preview overrides automatic music priority")
+        controller.compactDiscEnabled = true
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":true}"#.utf8))
+        let statusWithDisc = panel.frame
+        check(controller.showsCompactDisc && controller.resolvedCompactContent == .status &&
+              controller.systemStatus.snapshot != nil && statusWithDisc.maxX == summaryFrame.maxX &&
+              statusWithDisc.width == summaryFrame.width + controller.compactDiscSpace,
+              "fixed status preview keeps its position while the playing disc appears on the left")
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":false}"#.utf8))
+        check(!controller.showsCompactDisc && panel.frame == summaryFrame,
+              "pausing removes the disc beside fixed status without shifting the summary")
+        controller.compactDiscEnabled = false
+        controller.compactContent = .automatic
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":true}"#.utf8))
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":false}"#.utf8))
+        check(controller.resolvedCompactContent == .status && !controller.showsCompactPlayback &&
+              controller.systemStatus.snapshot != nil, "pausing restores the compact status summary")
+        controller.setCompactStatusMetric(.disk, enabled: true)
+        controller.setCompactStatusMetric(.network, enabled: true)
+        check(panel.frame.width > summaryFrame.width && controller.systemStatus.snapshot?.disk != nil,
+              "adding disk and network fits the additional metrics and starts detailed sampling")
+        controller.setCompactStatusMetric(.disk, enabled: false)
+        controller.setCompactStatusMetric(.network, enabled: false)
+        check(panel.frame == summaryFrame && controller.systemStatus.snapshot?.disk == nil,
+              "removing detailed metrics restores the original summary size and stops disk sampling")
+        controller.compactContent = .none
+        check(controller.lyrics.connection == .off && controller.systemStatus.snapshot == nil &&
+              !controller.showsCompactText, "no preview stops background sampling when the record is off")
+        controller.compactContent = .status
         check(controller.systemStatus.snapshot != nil && controller.showsCompactText && !controller.showsCompactDisc,
-              "collapsed CPU mode samples without playback")
-        controller.compactContent = .lyrics
-        check(controller.systemStatus.snapshot == nil, "switching away from collapsed CPU stops sampling")
+              "collapsed Status mode samples without playback")
+        controller.compactContent = .none
+        check(controller.systemStatus.snapshot == nil, "switching away from collapsed Status stops sampling")
         controller.toggle()
         check(controller.selectedTab == .home && controller.systemStatus.snapshot != nil &&
               controller.lyrics.connection != .off, "default Home starts sources for its cards")
+        let homeFrame = panel.frame
+        controller.isEditingHome = true
+        check(panel.frame.height > homeFrame.height && panel.frame.maxY == homeFrame.maxY,
+              "editing shows the entire grid and keeps the panel anchored")
+        controller.isEditingHome = false
+        check(panel.frame == homeFrame, "leaving edit mode fits the visible rows again")
+        var musicCard = controller.homeLayout.cards.first { $0.kind == .music }!
+        musicCard.row = HomeLayout.rows - 1
+        check(controller.homeLayout.place(musicCard) && panel.frame.height > homeFrame.height,
+              "saved cards in the last row expand Home")
         controller.homeLayout.remove(.music)
         check(controller.lyrics.connection == .off, "removing the music card releases its source")
         controller.homeLayout.remove(.cpu)
@@ -67,6 +115,14 @@ enum InteractionCheck {
         controller.selectedTab = .music
         check(controller.systemStatus.snapshot == nil && controller.lyrics.connection != .off,
               "Music stops status sampling and restores the music helper")
+        controller.lyrics.consume(Data(#"{"type":"connection","state":"helperUnavailable"}"#.utf8))
+        let idleFrame = panel.frame
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":0}"#.utf8))
+        check(panel.frame.height > idleFrame.height && panel.frame.maxY == idleFrame.maxY,
+              "playback expands the idle music page")
+        controller.selectedTab = .appManager
+        check(panel.frame.height < homeFrame.height, "app manager fits its single row")
+        controller.selectedTab = .music
         app.sendEvent(mouseDown(in: panel))
         check(controller.isExpanded, "inside mouse-down leaves expansion to the button")
         app.sendEvent(escape)
@@ -79,6 +135,8 @@ enum InteractionCheck {
         controller.toggle()
         check(controller.systemStatus.snapshot == nil, "collapsing Status clears the sample")
         controller.selectedTab = .music
+        controller.compactContent = .music
+        controller.compactMusicPreview = .lyrics
         controller.lyricsEnabled = true
         controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track without lyrics","duration":120,"elapsed":3,"playing":true}"#.utf8))
         check(controller.lyrics.lyrics == nil && controller.showsCompactPlayback,
@@ -86,12 +144,13 @@ enum InteractionCheck {
         controller.compactDiscEnabled = true
         controller.compactContent = .none
         check(controller.showsCompactDisc && !controller.showsCompactText, "record-only mode hides text")
-        if controller.cameraWidth > 0 {
-            check(panel.frame.width >= controller.cameraWidth + 2 * NotchController.compactDiscSize,
-                  "compact panel reserves visible space beside the physical notch")
-        }
-        controller.compactContent = .lyrics
+        let recordFrame = panel.frame
+        let recordSpace = NotchController.compactDiscBackgroundSize + NotchController.compactDiscGap
+        check(recordFrame.width == controller.collapsedWidth + recordSpace,
+              "the detached record and its gap fit outside the main panel")
         controller.compactDiscEnabled = false
+        check(panel.frame.maxX == recordFrame.maxX && panel.frame.minX == recordFrame.minX + recordSpace,
+              "disabling the detached record removes space on the left without shifting the main panel")
         controller.lyricsEnabled = false
         check(!controller.showsCompactPlayback, "compact playback clears when media observation stops")
         if !controller.isExpanded { controller.toggle() }
@@ -109,6 +168,7 @@ enum InteractionCheck {
         } else {
             check(false, "menu action opens settings")
         }
+        controller.selectedTab = .appManager
         let expanded = panel.frame
         controller.widthAdjustment = 140
         let expectedWidth = max(320, controller.collapsedWidth + 72)
@@ -130,17 +190,40 @@ enum InteractionCheck {
             controller.preferredDisplayID = id
             check(panel.screen == screen, "selection moves panel to \(screen.localizedName)")
             check(NotchController(defaults: defaults).preferredDisplayID == id, "display selection persists")
+            controller.compactContent = .status
+            check(panel.frame.width >= controller.cameraWidth + 320 && panel.frame.height >= 52 &&
+                  controller.showsStatusBesideCamera == (controller.cameraWidth > 0),
+                  "summary fits four metrics and reserves the camera cutout where present")
+            let defaultStatusFrame = panel.frame
+            controller.compactStatusWidth = controller.compactStatusWidthRange.lowerBound
+            controller.compactStatusHeight = 20
+            check(panel.frame.width == controller.compactStatusWidth && panel.frame.width < defaultStatusFrame.width &&
+                  panel.frame.height == controller.cameraInset + 20 && panel.frame.maxY == defaultStatusFrame.maxY,
+                  "summary sliders shrink the actual panel without moving its top edge")
+            controller.compactStatusHeight = 72
+            check(panel.frame.height == controller.cameraInset + 72, "summary thickness can grow independently")
+            controller.resetCompactStatusSize()
+            check(panel.frame == defaultStatusFrame, "summary size reset restores automatic dimensions")
+            controller.compactContent = .none
             if controller.cameraWidth > 0 {
                 let previousWidth = controller.widthAdjustment
                 controller.widthAdjustment = NotchController.widthRange.lowerBound
                 controller.compactDiscEnabled = true
                 controller.compactContent = .none
                 controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Record","duration":60,"elapsed":3}"#.utf8))
-                check(panel.frame.width >= controller.cameraWidth + 2 * NotchController.compactDiscSize &&
+                check(panel.frame.width == controller.collapsedWidth + recordSpace &&
+                      controller.collapsedWidth >= controller.cameraWidth &&
                       panel.frame.height == controller.cameraInset + controller.thickness,
-                      "record fits next to the built-in notch without increasing height")
+                      "detached record fits left of the built-in notch without increasing height")
+                controller.compactContent = .music
+                check(controller.showsCompactMusicBesideCamera &&
+                      panel.frame.width >= controller.cameraWidth + 2 * NotchController.compactMusicSideWidth + recordSpace &&
+                      panel.frame.height == max(controller.cameraInset, controller.thickness, NotchController.compactTextHeight),
+                      "music preview and detached record fit in a single row")
                 controller.compactDiscEnabled = false
-                controller.compactContent = .lyrics
+                check(controller.showsCompactMusicBesideCamera && !controller.showsCompactDisc,
+                      "music text stays beside the camera when the disc is hidden")
+                controller.compactContent = .none
                 controller.widthAdjustment = previousWidth
             }
         }

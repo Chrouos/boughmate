@@ -11,6 +11,31 @@ enum StatusCheck {
         let wrapped = SystemStatus.CPUTicks(user: 0, system: 30, idle: 60, nice: 10)
         precondition(wrapped.usage(since: wrapping) == 0.5)
 
+        let firstNetwork = SystemStatus.NetworkSample(time: 1, counters: [
+            "en0": .init(received: UInt32.max - 99, sent: 100),
+            "en1": .init(received: 100, sent: 100)
+        ])
+        let nextNetwork = SystemStatus.NetworkSample(time: 3, counters: [
+            "en0": .init(received: 100, sent: 400),
+            "en2": .init(received: 10_000, sent: 20_000)
+        ])
+        precondition(nextNetwork.rate(since: firstNetwork) == .init(download: 100, upload: 150))
+        precondition(firstNetwork.rate(since: firstNetwork) == nil)
+
+        precondition(StatusTone.battery(.init(fraction: 0.19, isCharging: false)) == .warning)
+        precondition(StatusTone.battery(.init(fraction: 0.10, isCharging: false)) == .critical)
+        precondition(StatusTone.battery(.init(fraction: 0.10, isCharging: true)) == .normal)
+        precondition(StatusTone.disk(.init(free: 10, total: 100)) == .warning)
+        precondition(StatusTone.disk(.init(free: 5, total: 100)) == .critical)
+        precondition(StatusTone.thermal(.nominal) == .normal)
+        precondition(StatusTone.thermal(.critical) == .critical)
+        precondition(StatusTone.thermal(nil) == .unavailable)
+        precondition(CompactStatusDetail(width: 24, height: 52) == .icon)
+        precondition(CompactStatusDetail(width: 80, height: 20) == .icon)
+        precondition(CompactStatusDetail(width: 54, height: 52) == .value)
+        precondition(CompactStatusDetail(width: 80, height: 52) == .labeled)
+        precondition(CompactStatusDetail(width: 80, height: 72) == .progress)
+
         let status = SystemStatus()
         status.setActive(true)
         precondition(status.snapshot?.cpu == nil)
@@ -21,9 +46,16 @@ enum StatusCheck {
         precondition((0...1).contains(cpu))
         status.setActive(false)
         precondition(status.snapshot == nil)
+        status.setActive(true, includesStorageAndNetwork: true)
+        precondition(status.snapshot?.cpu == cpu && status.snapshot?.network == nil,
+                     "Reopening should immediately display the last CPU reading")
+        guard let disk = status.snapshot?.disk else { fatalError("Missing disk capacity") }
+        precondition(disk.total > 0 && disk.free <= disk.total)
+        try await Task.sleep(for: .milliseconds(2300))
+        precondition(status.snapshot?.network != nil)
         status.setActive(true)
-        precondition(status.snapshot?.cpu == nil)
+        precondition(status.snapshot?.disk == nil && status.snapshot?.network == nil)
         status.setActive(false)
-        print("PASS system status CPU deltas, live sampling, and lifecycle")
+        print("PASS system status CPU and network deltas, disk capacity, live sampling, and lifecycle")
     }
 }

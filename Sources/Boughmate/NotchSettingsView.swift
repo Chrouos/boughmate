@@ -21,6 +21,7 @@ struct NotchSettingsView: View {
                     case .general: generalSettings
                     case .notch: notchSettings
                     case .music: musicSettings
+                    case .status: statusSettings
                     }
                 }
                 .formStyle(.grouped)
@@ -47,11 +48,6 @@ struct NotchSettingsView: View {
                     Text("指定螢幕未連線").tag(Optional(preferred))
                 }
             }
-            Picker("播放面板主題", selection: $controller.playbackTheme) {
-                ForEach(PlaybackTheme.allCases, id: \.self) { theme in
-                    Text(theme.title).tag(theme)
-                }
-            }
         }
     }
 
@@ -63,24 +59,29 @@ struct NotchSettingsView: View {
                     Text(option.title).tag(option)
                 }
             }
-            Toggle("顯示唱片", isOn: $controller.compactDiscEnabled)
         }
 
         Section("收合尺寸") {
-            preview
-            LabeledContent("寬度") {
-                HStack {
-                    Slider(value: $controller.widthAdjustment, in: NotchController.widthRange, step: 1)
-                        .accessibilityLabel("收合寬度")
-                        .accessibilityValue("\(Int(controller.collapsedWidth)) 點")
-                    measurement("\(Int(controller.collapsedWidth)) 點")
+            if controller.hasStatusPreview {
+                statusPreview
+                statusSizeControls
+            } else {
+                preview
+                LabeledContent("寬度") {
+                    HStack {
+                        Slider(value: $controller.widthAdjustment, in: NotchController.widthRange, step: 1)
+                            .accessibilityLabel("收合寬度")
+                            .accessibilityValue("\(Int(controller.collapsedWidth)) 點")
+                        measurement("\(Int(controller.collapsedWidth)) 點")
+                    }
                 }
-            }
-            LabeledContent("厚度") {
-                HStack {
-                    Slider(value: $controller.thickness, in: NotchController.thicknessRange, step: 1)
-                        .accessibilityLabel("收合厚度")
-                    measurement("\(Int(controller.thickness)) 點")
+                LabeledContent("厚度") {
+                    HStack {
+                        Slider(value: $controller.thickness, in: NotchController.thicknessRange, step: 1)
+                            .accessibilityLabel("收合厚度")
+                            .accessibilityValue("\(Int(controller.thickness)) 點")
+                        measurement("\(Int(controller.thickness)) 點")
+                    }
                 }
             }
         }
@@ -103,7 +104,83 @@ struct NotchSettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private var statusSettings: some View {
+        Section("收合預覽") {
+            statusPreview
+        }
+
+        Section("顯示項目") {
+
+            ForEach(CompactStatusMetric.allCases) { metric in
+                let selected = controller.compactStatusMetrics.contains(metric)
+                Toggle(isOn: Binding(get: {
+                    controller.compactStatusMetrics.contains(metric)
+                }, set: {
+                    controller.setCompactStatusMetric(metric, enabled: $0)
+                })) {
+                    Label(metric.title, systemImage: metric.icon)
+                }
+                .disabled(selected && controller.compactStatusMetrics.count == 1)
+            }
+        }
+    }
+
+    private var statusPreview: some View {
+        let width = controller.compactStatusWidth
+        let height = controller.compactStatusHeight + controller.cameraInset
+        return GeometryReader { geometry in
+            let scale = min(1, geometry.size.width / width)
+            CompactStatusSummary(status: controller.systemStatus, metrics: controller.compactStatusMetrics,
+                                 cameraWidth: controller.compactStatusCameraGap,
+                                 contentHeight: controller.compactStatusHeight)
+                .padding(.top, controller.compactStatusCameraGap == 0 ? controller.cameraInset : 0)
+                .frame(width: width, height: height)
+                .background(.black, in: RoundedRectangle(cornerRadius: 10))
+                .scaleEffect(scale)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .frame(height: height)
+    }
+
+    private var statusSizeControls: some View {
+        Group {
+            LabeledContent("摘要寬度") {
+                HStack {
+                    Slider(value: $controller.compactStatusWidth, in: controller.compactStatusWidthRange, step: 1)
+                        .accessibilityLabel("摘要寬度")
+                    measurement("\(Int(controller.compactStatusWidth)) 點")
+                }
+            }
+            LabeledContent("摘要厚度") {
+                HStack {
+                    Slider(value: $controller.compactStatusHeight, in: NotchController.compactStatusHeightRange, step: 1)
+                        .accessibilityLabel("摘要厚度")
+                    measurement("\(Int(controller.compactStatusHeight)) 點")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     private var musicSettings: some View {
+        Section("收合預覽") {
+            Picker("顯示內容", selection: $controller.compactMusicPreview) {
+                ForEach(CompactMusicPreview.allCases, id: \.self) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            Toggle("在收合面板左側顯示唱片", isOn: $controller.compactDiscEnabled)
+        }
+
+        Section("播放面板") {
+            Picker("播放面板主題", selection: $controller.playbackTheme) {
+                ForEach(PlaybackTheme.allCases, id: \.self) { theme in
+                    Text(theme.title).tag(theme)
+                }
+            }
+        }
+
         Section("音樂") {
             VStack(alignment: .leading, spacing: 6) {
                 Toggle(isOn: $controller.lyricsEnabled) {
@@ -138,10 +215,15 @@ struct NotchSettingsView: View {
     private var notchFooter: some View {
         HStack {
             Button("恢復預設尺寸") {
-                controller.widthAdjustment = 0
-                controller.thickness = 28
+                if controller.hasStatusPreview {
+                    controller.resetCompactStatusSize()
+                } else {
+                    controller.widthAdjustment = 0
+                    controller.thickness = 28
+                }
             }
-            .disabled(controller.widthAdjustment == 0 && controller.thickness == 28)
+            .disabled(controller.hasStatusPreview ? controller.compactStatusSizeIsDefault :
+                (controller.widthAdjustment == 0 && controller.thickness == 28))
             Spacer()
             Button(controller.isExpanded ? "試播收合" : "試播展開", action: controller.toggle)
                 .buttonStyle(.borderedProminent)
@@ -155,13 +237,21 @@ struct NotchSettingsView: View {
         let border = RoundedRectangle(cornerRadius: 10)
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8)
         return VStack(spacing: 0) {
-            shape.fill(.black)
-                .overlay {
-                    if controller.isExpanded {
-                        shape.fill(controller.playbackTheme.panelFill)
-                    }
+            HStack(spacing: NotchController.compactDiscGap * 0.5) {
+                if controller.compactDiscSpace > 0 {
+                    Circle().fill(.black)
+                        .frame(width: NotchController.compactDiscBackgroundSize * 0.5,
+                               height: NotchController.compactDiscBackgroundSize * 0.5)
                 }
-                .frame(width: controller.shapeSize.width * 0.5, height: controller.shapeSize.height * 0.5)
+                shape.fill(.black)
+                    .overlay {
+                        if controller.isExpanded && controller.selectedTab == .music {
+                            shape.fill(controller.playbackTheme.panelFill)
+                        }
+                    }
+                    .frame(width: (controller.shapeSize.width - controller.compactDiscSpace) * 0.5,
+                           height: controller.shapeSize.height * 0.5)
+            }
         }
         .frame(maxWidth: .infinity, minHeight: 100, maxHeight: 100, alignment: .top)
         .background(.quaternary, in: border)

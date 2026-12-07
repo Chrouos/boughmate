@@ -1,4 +1,5 @@
 import Combine
+import Darwin
 import Foundation
 import IOKit.ps
 
@@ -28,21 +29,69 @@ final class SystemStatus: ObservableObject {
         let isCharging: Bool
     }
 
+    struct Disk: Equatable {
+        let free: UInt64
+        let total: UInt64
+
+        var usedFraction: Double { 1 - Double(free) / Double(total) }
+    }
+
+    struct NetworkRate: Equatable {
+        let download: Double
+        let upload: Double
+    }
+
+    struct NetworkSample {
+        struct Counters {
+            let received: UInt32
+            let sent: UInt32
+        }
+
+        let time: TimeInterval
+        let counters: [String: Counters]
+
+        func rate(since previous: Self) -> NetworkRate? {
+            let elapsed = time - previous.time
+            guard elapsed > 0 else { return nil }
+
+            var received: UInt64 = 0
+            var sent: UInt64 = 0
+            for (name, current) in counters {
+                guard let old = previous.counters[name] else { continue }
+                received += UInt64(current.received &- old.received)
+                sent += UInt64(current.sent &- old.sent)
+            }
+            return NetworkRate(download: Double(received) / elapsed, upload: Double(sent) / elapsed)
+        }
+    }
+
     struct Snapshot: Equatable {
         let cpu: Double?
         let memory: Memory?
         let battery: Battery?
         let thermal: ProcessInfo.ThermalState
+        let disk: Disk?
+        let network: NetworkRate?
     }
 
     @Published private(set) var snapshot: Snapshot?
     private var sampling: Task<Void, Never>?
     private var previousCPU: CPUTicks?
+    private var lastCPUUsage: Double?
+    private var previousNetwork: NetworkSample?
+    private var includesStorageAndNetwork = false
 
     deinit { sampling?.cancel() }
 
-    func setActive(_ active: Bool) {
-        guard active != (sampling != nil) else { return }
+    func setActive(_ active: Bool, includesStorageAndNetwork: Bool = false) {
+        let includesDetails = active && includesStorageAndNetwork
+        let detailsChanged = includesDetails != self.includesStorageAndNetwork
+        self.includesStorageAndNetwork = includesDetails
+        if detailsChanged { previousNetwork = nil }
+        guard active != (sampling != nil) else {
+            if active && detailsChanged { sample() }
+            return
+        }
         if active {
             sample()
             sampling = Task { [weak self] in
@@ -56,6 +105,7 @@ final class SystemStatus: ObservableObject {
             sampling?.cancel()
             sampling = nil
             previousCPU = nil
+            previousNetwork = nil
             snapshot = nil
         }
     }
@@ -64,10 +114,16 @@ final class SystemStatus: ObservableObject {
         let host = mach_host_self()
         defer { mach_port_deallocate(mach_task_self_, host) }
         let ticks = Self.readCPU(from: host)
-        let cpu = previousCPU.flatMap { previous in ticks?.usage(since: previous) }
+        if let ticks, let previousCPU, let usage = ticks.usage(since: previousCPU) {
+            lastCPUUsage = usage
+        }
         previousCPU = ticks
-        let next = Snapshot(cpu: cpu, memory: Self.readMemory(from: host),
-                            battery: Self.readBattery(), thermal: ProcessInfo.processInfo.thermalState)
+        let networkSample = includesStorageAndNetwork ? Self.readNetwork() : nil
+        let network = previousNetwork.flatMap { previous in networkSample?.rate(since: previous) }
+        previousNetwork = networkSample
+        let next = Snapshot(cpu: lastCPUUsage, memory: Self.readMemory(from: host),
+                            battery: Self.readBattery(), thermal: ProcessInfo.processInfo.thermalState,
+                            disk: includesStorageAndNetwork ? Self.readDisk() : nil, network: network)
         if snapshot != next { snapshot = next }
     }
 
@@ -99,6 +155,33 @@ final class SystemStatus: ObservableObject {
         return Memory(used: min(total, usedPages * UInt64(vm_kernel_page_size)), total: total)
     }
 
+    private static func readDisk() -> Disk? {
+        let path = FileManager.default.homeDirectoryForCurrentUser.path
+        guard let attributes = try? FileManager.default.attributesOfFileSystem(forPath: path),
+              let total = (attributes[.systemSize] as? NSNumber)?.uint64Value, total > 0,
+              let free = (attributes[.systemFreeSize] as? NSNumber)?.uint64Value else { return nil }
+        return Disk(free: min(free, total), total: total)
+    }
+
+    private static func readNetwork() -> NetworkSample? {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let head else { return nil }
+        defer { freeifaddrs(head) }
+
+        var counters: [String: NetworkSample.Counters] = [:]
+        for entry in sequence(first: head, next: { $0.pointee.ifa_next }) {
+            let address = entry.pointee
+            let activeFlags = UInt32(IFF_UP | IFF_RUNNING)
+            guard address.ifa_addr?.pointee.sa_family == UInt8(AF_LINK),
+                  address.ifa_flags & activeFlags == activeFlags,
+                  let data = address.ifa_data?.assumingMemoryBound(to: if_data.self).pointee else { continue }
+            // Count traffic at the link so VPN and loopback traffic isn't counted twice.
+            guard data.ifi_type == IFT_ETHER else { continue }
+            counters[String(cString: address.ifa_name)] = .init(received: data.ifi_ibytes, sent: data.ifi_obytes)
+        }
+        return NetworkSample(time: ProcessInfo.processInfo.systemUptime, counters: counters)
+    }
+
     private static func readBattery() -> Battery? {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
@@ -111,5 +194,34 @@ final class SystemStatus: ObservableObject {
                            isCharging: details[kIOPSIsChargingKey] as? Bool == true)
         }
         return nil
+    }
+}
+
+enum StatusTone {
+    case unavailable, normal, warning, critical
+
+    var isAlert: Bool { self == .warning || self == .critical }
+
+    static func battery(_ battery: SystemStatus.Battery?) -> Self {
+        guard let battery else { return .unavailable }
+        guard !battery.isCharging else { return .normal }
+        if battery.fraction <= 0.10 { return .critical }
+        return battery.fraction <= 0.20 ? .warning : .normal
+    }
+
+    static func disk(_ disk: SystemStatus.Disk?) -> Self {
+        guard let disk else { return .unavailable }
+        let freeFraction = Double(disk.free) / Double(disk.total)
+        if freeFraction <= 0.05 { return .critical }
+        return freeFraction <= 0.10 ? .warning : .normal
+    }
+
+    static func thermal(_ state: ProcessInfo.ThermalState?) -> Self {
+        switch state {
+        case .nominal: .normal
+        case .fair, .serious: .warning
+        case .critical: .critical
+        default: .unavailable
+        }
     }
 }

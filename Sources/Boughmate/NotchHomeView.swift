@@ -5,8 +5,10 @@ struct NotchHomeView: View {
     @ObservedObject var status: SystemStatus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var drag: CardDrag?
-    private let rowHeight: CGFloat = 49
-    private let gap: CGFloat = 7
+    private static let rowHeight: CGFloat = 54
+    private static let gap: CGFloat = 10
+    private static let headerHeight: CGFloat = 28
+    private static let bottomInset: CGFloat = 16
 
     private struct CardDrag {
         let target: HomeLayout.Card
@@ -14,54 +16,73 @@ struct NotchHomeView: View {
     }
 
     private var isEditing: Bool { controller.isEditingHome }
+    private var animatesHover: Bool { !reduceMotion && controller.motion != .off }
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                if isEditing {
-                    Menu {
-                        ForEach(availableCards) { kind in
-                            Button(kind.title, systemImage: kind.icon) { controller.homeLayout.add(kind) }
-                        }
-                    } label: {
-                        Label("新增", systemImage: "plus")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .disabled(availableCards.isEmpty || !controller.homeLayout.hasRoom)
-                }
-                Spacer()
-                Button(isEditing ? "完成" : "編輯", systemImage: isEditing ? "checkmark" : "slider.horizontal.3") {
-                    controller.isEditingHome.toggle()
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(controller.playbackTheme.accent)
+        VStack(spacing: Self.gap) {
+            if isEditing && !availableCards.isEmpty {
+                addCardChoices
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .frame(height: Self.headerHeight)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
 
-            if controller.homeLayout.cards.isEmpty {
-                Spacer()
-                if isEditing {
-                    Text("從「新增」選擇卡片").font(.callout).foregroundStyle(.secondary)
-                } else {
-                    Button("新增首頁卡片", systemImage: "plus.square") { controller.isEditingHome = true }
+            Group {
+                if controller.homeLayout.cards.isEmpty {
+                    if isEditing {
+                        Text("選擇上方的卡片來新增").font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        Button {
+                            controller.isEditingHome = true
+                        } label: {
+                            Label("新增首頁卡片", systemImage: "plus.square")
+                                .padding(.horizontal, 10)
+                                .frame(height: Self.headerHeight)
+                                .modifier(HomeEditHover(animates: animatesHover))
+                        }
                         .buttonStyle(.plain)
-                }
-                Spacer()
-            } else {
-                ScrollView {
+                    }
+                } else {
                     GeometryReader { geometry in
                         grid(width: geometry.size.width)
                             .coordinateSpace(name: "homeGrid")
                     }
-                    .frame(height: gridHeight)
                 }
             }
+            .frame(height: Self.gridHeight(controller.homeLayout, editing: isEditing))
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, 14)
-        .frame(height: 190)
+        .padding(.bottom, Self.bottomInset)
         .foregroundStyle(.white)
+    }
+
+    private var addCardChoices: some View {
+        let hasRoom = controller.homeLayout.hasRoom
+        return HStack(spacing: 5) {
+            Text("新增")
+                .foregroundStyle(.white.opacity(0.62))
+                .accessibilityHidden(true)
+            ForEach(availableCards) { kind in
+                Button {
+                    controller.homeLayout.add(kind)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: kind.icon)
+                            .accessibilityHidden(true)
+                        Text(kind.title)
+                    }
+                    .padding(.horizontal, 7)
+                    .frame(height: Self.headerHeight)
+                    .modifier(HomeEditHover(animates: animatesHover))
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasRoom)
+                .opacity(hasRoom ? 1 : 0.45)
+                .accessibilityLabel("新增\(kind.title)")
+                .help(hasRoom ? "新增\(kind.title)" : "首頁沒有足夠空間")
+            }
+        }
+        .lineLimit(1)
     }
 
     private var availableCards: [HomeLayout.Kind] {
@@ -70,20 +91,26 @@ struct NotchHomeView: View {
         }
     }
 
-    private var gridHeight: CGFloat {
-        let rows = isEditing ? HomeLayout.rows : controller.homeLayout.occupiedRows
-        return max(0, CGFloat(rows) * (rowHeight + gap) - gap)
+    static func contentHeight(_ layout: HomeLayout, editing: Bool) -> CGFloat {
+        let addControlsHeight = editing && layout.cards.count < HomeLayout.Kind.allCases.count ? headerHeight + gap : 0
+        return addControlsHeight + gridHeight(layout, editing: editing) + bottomInset
+    }
+
+    private static func gridHeight(_ layout: HomeLayout, editing: Bool) -> CGFloat {
+        guard !layout.cards.isEmpty else { return rowHeight }
+        let rows = editing ? HomeLayout.rows : layout.occupiedRows
+        return CGFloat(rows) * (rowHeight + gap) - gap
     }
 
     private func grid(width: CGFloat) -> some View {
-        let pitch = (width + gap) / CGFloat(HomeLayout.columns)
+        let pitch = (width + Self.gap) / CGFloat(HomeLayout.columns)
         return ZStack(alignment: .topLeading) {
             if isEditing {
                 Canvas { context, size in
                     for row in 0..<HomeLayout.rows {
                         for column in 0..<HomeLayout.columns {
-                            let rect = CGRect(x: CGFloat(column) * pitch, y: CGFloat(row) * (rowHeight + gap),
-                                              width: max(0, pitch - gap), height: rowHeight)
+                            let rect = CGRect(x: CGFloat(column) * pitch, y: CGFloat(row) * (Self.rowHeight + Self.gap),
+                                              width: max(0, pitch - Self.gap), height: Self.rowHeight)
                             context.stroke(Path(roundedRect: rect, cornerRadius: 8),
                                            with: .color(.white.opacity(0.13)), lineWidth: 1)
                         }
@@ -119,9 +146,9 @@ struct NotchHomeView: View {
     }
 
     private func frame(for card: HomeLayout.Card, pitch: CGFloat) -> CGRect {
-        let rowPitch = rowHeight + gap
+        let rowPitch = Self.rowHeight + Self.gap
         return CGRect(x: CGFloat(card.column) * pitch, y: CGFloat(card.row) * rowPitch,
-                      width: max(0, CGFloat(card.width) * pitch - gap), height: CGFloat(card.height) * rowPitch - gap)
+                      width: max(0, CGFloat(card.width) * pitch - Self.gap), height: CGFloat(card.height) * rowPitch - Self.gap)
     }
 
     private func editableCard(_ card: HomeLayout.Card, pitch: CGFloat) -> some View {
@@ -131,15 +158,16 @@ struct NotchHomeView: View {
                 editButton("minus.circle.fill", label: "移除\(card.kind.title)") {
                     controller.homeLayout.remove(card.kind)
                 }
-                .padding(3)
+                .padding(2)
             }
             .overlay(alignment: .bottomTrailing) {
                 Image(systemName: "arrow.down.right.and.arrow.up.left")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+                    .frame(width: 25, height: 25)
+                    .modifier(HomeEditHover(animates: animatesHover, restingOpacity: 0.06))
                     .gesture(cardGesture(card, pitch: pitch, resizes: true))
+                    .padding(2)
                     .help("拖曳調整大小")
                     .accessibilityHidden(true)
             }
@@ -169,17 +197,17 @@ struct NotchHomeView: View {
 
     private func dragPreview(_ card: HomeLayout.Card, pitch: CGFloat,
                              translation: CGSize, resizes: Bool) -> CardDrag {
-        let rowPitch = rowHeight + gap
+        let rowPitch = Self.rowHeight + Self.gap
         var rect = frame(for: card, pitch: pitch)
         var target = card
         if resizes {
             let maximumWidth = HomeLayout.columns - card.column
             let maximumHeight = min(HomeLayout.maximumHeight, HomeLayout.rows - card.row)
-            rect.size.width = min(max(rect.width + translation.width, CGFloat(HomeLayout.minimumWidth) * pitch - gap),
-                                  CGFloat(maximumWidth) * pitch - gap)
-            rect.size.height = min(max(rect.height + translation.height, rowHeight), CGFloat(maximumHeight) * rowPitch - gap)
-            target.width = Int(((rect.width + gap) / pitch).rounded())
-            target.height = Int(((rect.height + gap) / rowPitch).rounded())
+            rect.size.width = min(max(rect.width + translation.width, CGFloat(HomeLayout.minimumWidth) * pitch - Self.gap),
+                                  CGFloat(maximumWidth) * pitch - Self.gap)
+            rect.size.height = min(max(rect.height + translation.height, Self.rowHeight), CGFloat(maximumHeight) * rowPitch - Self.gap)
+            target.width = Int(((rect.width + Self.gap) / pitch).rounded())
+            target.height = Int(((rect.height + Self.gap) / rowPitch).rounded())
         } else {
             rect.origin.x = min(max(0, rect.minX + translation.width), CGFloat(HomeLayout.columns - card.width) * pitch)
             rect.origin.y = min(max(0, rect.minY + translation.height), CGFloat(HomeLayout.rows - card.height) * rowPitch)
@@ -213,8 +241,8 @@ struct NotchHomeView: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 10, weight: .semibold))
-                .frame(width: 20, height: 20)
-                .contentShape(Rectangle())
+                .frame(width: 25, height: 25)
+                .modifier(HomeEditHover(animates: animatesHover, restingOpacity: 0.06))
         }
         .buttonStyle(.plain)
         .help(label)
@@ -222,60 +250,126 @@ struct NotchHomeView: View {
     }
 
     private func cardContent(_ card: HomeLayout.Card) -> some View {
-        let tint = card.kind == .music ? controller.playbackTheme.accent : card.kind.statusTint
-        let artwork = card.kind == .music ? controller.lyrics.artwork : nil
-        let track = card.kind == .music ? controller.lyrics.track : nil
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 7) {
-                Group {
-                    if let artwork {
-                        Image(nsImage: artwork).resizable().scaledToFill()
-                    } else {
+        let tone = tone(for: card.kind)
+        let shape = RoundedRectangle(cornerRadius: 13)
+        return Group {
+            if card.kind == .music {
+                musicCard
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 7) {
                         Image(systemName: card.kind.icon)
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(tint)
+                            .foregroundStyle(tone.tint)
+                            .frame(width: 27, height: 27)
+                            .background(tone.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+                            .accessibilityHidden(true)
+                        cardLabels(title: card.kind.title, value: value(for: card.kind), tone: tone)
+                    }
+                    if card.height > 1, let fraction = fraction(for: card.kind) {
+                        ProgressView(value: fraction)
+                            .tint(tone.tint)
+                            .accessibilityHidden(true)
                     }
                 }
-                .frame(width: 27, height: 27)
-                .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
-                .clipShape(RoundedRectangle(cornerRadius: 9))
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track?.artist.flatMap { $0.isEmpty ? nil : $0 } ?? card.kind.title)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(tint)
-                    Text(value(for: card.kind))
-                        .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                        .minimumScaleFactor(0.72)
-                }
-                .lineLimit(1)
-                Spacer(minLength: 0)
-                if !isEditing, card.width >= 4, let track {
-                    let playing = track.playing == true
-                    Button {
-                        controller.lyrics.send(.toggle)
-                    } label: {
-                        Image(systemName: playing ? "pause.fill" : "play.fill")
-                            .frame(width: 26, height: 26)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(playing ? "暫停" : "播放")
-                    .foregroundStyle(tint)
-                }
-            }
-            if card.height > 1, let fraction = fraction(for: card.kind) {
-                ProgressView(value: fraction)
-                    .tint(tint)
-                    .accessibilityHidden(true)
+                .accessibilityElement(children: .combine)
             }
         }
         .padding(.horizontal, 8)
         .padding(.trailing, isEditing ? 14 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
-        .contentShape(RoundedRectangle(cornerRadius: 13))
-        .accessibilityElement(children: .combine)
+        .background {
+            shape.fill(tone.cardFill)
+                .overlay { shape.strokeBorder(tone.cardBorder) }
+        }
+        .contentShape(shape)
+    }
+
+    private var musicCard: some View {
+        GeometryReader { geometry in
+            let playback = controller.lyrics
+            let track = playback.track
+            let showsTransport = !isEditing && track != nil && geometry.size.height >= 106
+            let showsInlineTransport = !isEditing && track != nil && !showsTransport && geometry.size.width >= 280
+            let showsPlayButton = !isEditing && track != nil && geometry.size.width >= 115
+            let isPlaying = track?.playing == true
+            let accent = track == nil ? StatusTone.unavailable.tint : controller.playbackTheme.accent
+            let artworkSize: CGFloat = showsTransport && geometry.size.height >= 150 ? 44 : 27
+
+            VStack(spacing: 6) {
+                HStack(spacing: 7) {
+                    Group {
+                        if let artwork = playback.artwork {
+                            Image(nsImage: artwork).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(accent)
+                        }
+                    }
+                    .frame(width: artworkSize, height: artworkSize)
+                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
+                    cardLabels(title: track?.artist.flatMap { $0.isEmpty ? nil : $0 } ?? "音樂",
+                               value: track?.title ?? "未播放", tone: .unavailable)
+                    Spacer(minLength: 0)
+                    if showsInlineTransport {
+                        PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 22)
+                            .frame(width: 104)
+                    } else if showsPlayButton && !showsTransport {
+                        Button {
+                            playback.send(.toggle)
+                        } label: {
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isPlaying ? "暫停" : "播放")
+                        .foregroundStyle(accent)
+                    }
+                }
+                if (showsTransport || showsInlineTransport), let duration = track?.duration, duration > 0 {
+                    TimelineView(.animation(minimumInterval: 0.25, paused: !isPlaying)) { context in
+                        PlaybackProgress(playback: playback, accent: accent,
+                                         position: playback.position(at: context.date), duration: duration,
+                                         showsTimes: geometry.size.width >= 170,
+                                         trackHeight: showsInlineTransport ? 14 : 22)
+                    }
+                }
+                if showsTransport {
+                    PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 26)
+                }
+            }
+            .padding(.horizontal, showsTransport && geometry.size.width >= 170 ? 8 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func cardLabels(title: String, value: String, tone: StatusTone) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
+            Text(value)
+                .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(tone.valueColor)
+                .minimumScaleFactor(0.72)
+        }
+        .lineLimit(1)
+    }
+
+    private func tone(for kind: HomeLayout.Kind) -> StatusTone {
+        let snapshot = status.snapshot
+        switch kind {
+        case .cpu: return snapshot?.cpu == nil ? .unavailable : .normal
+        case .memory: return snapshot?.memory == nil ? .unavailable : .normal
+        case .battery: return .battery(snapshot?.battery)
+        case .thermal: return .thermal(snapshot?.thermal)
+        case .music: return .unavailable
+        }
     }
 
     private func fraction(for kind: HomeLayout.Kind) -> Double? {
@@ -300,14 +394,47 @@ struct NotchHomeView: View {
     }
 }
 
-private extension HomeLayout.Kind {
-    var statusTint: Color {
-        switch self {
-        case .cpu: Color(red: 0.51, green: 0.79, blue: 1)
-        case .memory: Color(red: 0.80, green: 0.68, blue: 1)
-        case .battery: Color(red: 0.53, green: 0.94, blue: 0.76)
-        case .thermal: Color(red: 1, green: 0.71, blue: 0.56)
-        case .music: .white
+struct HomeEditToggle: View {
+    @ObservedObject var controller: NotchController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let editing = controller.isEditingHome
+        let accent = controller.playbackTheme.accent
+        Button {
+            controller.isEditingHome.toggle()
+        } label: {
+            Label(editing ? "完成" : "編輯", systemImage: editing ? "checkmark" : "slider.horizontal.3")
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .foregroundStyle(accent)
+                .modifier(HomeEditHover(animates: !reduceMotion && controller.motion != .off, tint: accent))
         }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct HomeEditHover: ViewModifier {
+    let animates: Bool
+    var tint: Color = .white
+    var restingOpacity = 0.09
+
+    @Environment(\.isEnabled) private var isEnabled
+    private var hover = State(wrappedValue: false)
+
+    func body(content: Content) -> some View {
+        let highlighted = isEnabled && hover.wrappedValue
+        content
+            .background {
+                Capsule().fill(tint.opacity(restingOpacity))
+                    .overlay {
+                        Capsule().fill(tint.opacity(0.14))
+                            .opacity(highlighted ? 1 : 0)
+                            .animation(animates ? .easeOut(duration: 0.12) : nil, value: highlighted)
+                    }
+            }
+            .contentShape(Rectangle())
+            .onHover { hover.wrappedValue = $0 }
     }
 }

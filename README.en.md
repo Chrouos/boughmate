@@ -15,13 +15,25 @@
 
 ---
 
-Wondering what's playing? Click the top edge of your screen to see the track, skip ahead, or jump to a different part of the song. With synced lyrics enabled, you can read the current line beside the notch even when the panel is collapsed.
+Boughmate puts music controls and Mac status at the top of your screen. Open it to switch tracks, seek, or see the full system overview. Collapse it to keep the current song or your chosen metrics in view.
+
+<p align="center">
+  <img src="docs/images/home.png" width="488" alt="Boughmate Home with a music widget, playback controls, and memory, CPU, and thermal cards">
+</p>
 
 ## What it does
 
-- **Control your music.** Open the panel to see the track, artist, and artwork. Play, pause, switch tracks, or seek to a specific point.
-- **Follow the lyrics.** Turn on synced lyrics in the Music settings. When lyrics are available, they appear in both panel sizes. Lines can slide up, crossfade, or change without a transition.
-- **Put the panel where you want it.** Adjust the collapsed size, change the playback theme, or open the panel by hovering. External displays work too. If your chosen display disconnects, the panel moves to an available screen and returns when that display reconnects.
+- **Arrange your Home.** Add, move, and resize cards. Give the music card enough room for track controls and a seekable timeline. Use App Manager to pin the tabs you open most.
+- **Check your Mac.** Status shows CPU, memory, battery, thermal state, free disk space, and network download and upload rates. Green marks normal readings, with warning colors for low battery, low disk space, or heat.
+- **Choose what stays visible.** Automatic mode shows music during playback and system metrics the rest of the time. You can also fix the preview category and choose individual metrics in Status settings. The preview adapts from icons to values, labels, and progress bars as space allows. With the record enabled, it spins to the left of the panel during playback, including alongside a fixed Status preview.
+- **Follow the lyrics.** Enable synced lyrics in Music settings to show available lyrics in either panel size. The same settings page controls the record, playback theme, and lyric transitions.
+- **Set up your display.** Use the built-in notch or an external display. Choose click or hover to open and adjust the collapsed width and thickness in Notch settings.
+
+<p align="center">
+  <img src="docs/images/status.png" width="520" alt="Boughmate Status expanded into six system metric cards">
+  <br>
+  <img src="docs/images/compact.png" width="515" alt="Collapsed Status summary with a separate record on its left">
+</p>
 
 ## Get started
 

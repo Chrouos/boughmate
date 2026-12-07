@@ -43,9 +43,23 @@ private struct AnimatedLyricLine: View {
 struct NotchView: View {
     @ObservedObject var controller: NotchController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var scrubPosition: Double?
+    @Namespace private var tabSelection
+
+    private var tabMotion: Animation? {
+        guard !reduceMotion, controller.motion != .off else { return nil }
+        return .easeInOut(duration: controller.motion.duration(expanding: false))
+    }
 
     private var accent: Color { controller.playbackTheme.accent }
+    static let headerHeight: CGFloat = 56
+    static let appManagerHeight: CGFloat = 100
+    static let idleMusicHeight: CGFloat = 56
+    private static let lyricHeight: CGFloat = 41
+    private static let playbackSpacing: CGFloat = 10
+
+    static func playbackHeight(showsLyrics: Bool) -> CGFloat {
+        134 + (showsLyrics ? lyricHeight + playbackSpacing : 0)
+    }
     private let artworkWidth: CGFloat = 44
     private let artworkSpacing: CGFloat = 11
 
@@ -55,7 +69,7 @@ struct NotchView: View {
         Button(action: controller.toggle) {
             outline.fill(.black)
                 .overlay {
-                    if controller.isExpanded {
+                    if controller.isExpanded && controller.selectedTab == .music {
                         outline.fill(controller.playbackTheme.panelFill)
                     }
                 }
@@ -77,17 +91,39 @@ struct NotchView: View {
                     idleMusicView.transition(.opacity)
                 } else if controller.isExpanded {
                     lyricsContent.transition(.opacity)
-                } else if controller.showsCompactDisc || controller.showsCompactText {
+                } else if controller.showsCompactText {
                     compactContent.transition(.opacity)
                 }
             }
         }
         .overlay(alignment: .top) {
             if controller.isExpanded && !controller.isResizingForToggle {
-                tabSelector.padding(.top, controller.cameraInset + 8)
+                tabSelector
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .trailing) {
+                        if controller.selectedTab == .home {
+                            HomeEditToggle(controller: controller)
+                                .padding(.trailing, 16)
+                        }
+                    }
+                    .padding(.top, controller.cameraInset + 8)
             }
         }
         .clipShape(outline)
+        .padding(.leading, controller.compactDiscSpace)
+        .overlay(alignment: .leading) {
+            if controller.compactDiscSpace > 0 && !controller.isResizingForToggle {
+                Button(action: controller.toggle) {
+                    compactDisc(controller.lyrics)
+                        .frame(width: NotchController.compactDiscBackgroundSize,
+                               height: NotchController.compactDiscBackgroundSize)
+                        .background(.black, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(controller.lyrics.track?.playing == true ? "播放中，展開 Boughmate" : "已暫停，展開 Boughmate")
+            }
+        }
         .onHover(perform: controller.hoverChanged)
         .contextMenu {
             Button("設定⋯", action: controller.showSettings)
@@ -109,22 +145,31 @@ struct NotchView: View {
                             .lineLimit(1)
                     }
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(selected ? accent : .white.opacity(0.72))
+                        .foregroundStyle(selected ? .white : .white.opacity(0.68))
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
                         .frame(height: 28)
-                        .background(selected ? accent.opacity(0.15) : .clear, in: Capsule())
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(.white.opacity(0.15))
+                                    .matchedGeometryEffect(id: "selectedTab", in: tabSelection)
+                                    .transition(.identity)
+                            }
+                        }
                         .contentShape(Capsule())
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
                 }
                 .buttonStyle(.plain)
                 .help(tab.rawValue)
                 .accessibilityLabel(tab.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .transition(.opacity)
             }
         }
         .padding(3)
         .background(.white.opacity(0.07), in: Capsule())
+        .animation(tabMotion, value: controller.selectedTab)
+        .animation(tabMotion, value: controller.pinnedApps)
     }
 
     private var appManager: some View {
@@ -146,7 +191,7 @@ struct NotchView: View {
                             Text(app.rawValue)
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                         }
-                        .frame(width: 80, height: 80)
+                        .frame(width: 104, height: 84)
                         .background(tint.opacity(0.09), in: tile)
                         .overlay { tile.strokeBorder(tint.opacity(0.18)).allowsHitTesting(false) }
                         .contentShape(tile)
@@ -168,8 +213,7 @@ struct NotchView: View {
             }
         }
         .foregroundStyle(.white)
-        .padding(.top, 24)
-        .frame(height: 190, alignment: .top)
+        .frame(height: Self.appManagerHeight, alignment: .top)
     }
 
     private var idleMusicView: some View {
@@ -192,7 +236,8 @@ struct NotchView: View {
             .accessibilityLabel("設定")
         }
         .padding(.horizontal, 20)
-        .padding(.bottom, 17)
+        .frame(height: Self.idleMusicHeight - 16)
+        .padding(.bottom, 16)
         .foregroundStyle(.white)
     }
 
@@ -201,85 +246,110 @@ struct NotchView: View {
         return TimelineView(.animation(minimumInterval: 0.25, paused: playback.track?.playing != true)) { context in
             let position = playback.position(at: context.date)
             let line = playback.lyrics?.line(at: position)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Self.playbackSpacing) {
                 trackHeader(title: playback.track?.title ?? "",
                             subtitle: playback.track?.artist ?? "",
                             artwork: playback.artwork)
                     .allowsHitTesting(false)
                 if let duration = playback.track?.duration, duration > 0 {
-                    AnimatedLyricLine(
-                        line: playback.status == .ready ? line : playback.lyricsMessage,
-                        style: playback.status == .ready ? controller.lyricTransition : .off,
-                        height: 41,
-                        alignment: .leading
-                    )
+                    if controller.lyricsEnabled {
+                        AnimatedLyricLine(
+                            line: playback.status == .ready ? line : playback.lyricsMessage,
+                            style: playback.status == .ready ? controller.lyricTransition : .off,
+                            height: Self.lyricHeight,
+                            alignment: .leading
+                        )
                         .foregroundStyle(playback.status == .ready ? .white : .secondary)
                         .font(.system(size: 16, weight: .medium))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .padding(.leading, artworkWidth + artworkSpacing)
                         .allowsHitTesting(false)
-                    playbackProgress(position: position, duration: duration)
+                    }
+                    PlaybackProgress(playback: playback, accent: accent, position: position, duration: duration)
                 }
                 if playback.track?.title?.isEmpty == false {
-                    playbackControls(isPlaying: playback.track?.playing == true)
+                    PlaybackControls(playback: playback, accent: accent, isPlaying: playback.track?.playing == true)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
-            .padding(.bottom, 18)
-            .frame(height: 192)
+            .frame(height: Self.playbackHeight(showsLyrics: controller.lyricsEnabled) - 16, alignment: .top)
+            .padding(.bottom, 16)
         }
         .foregroundStyle(.white)
     }
 
+    @ViewBuilder
     private var compactContent: some View {
-        let hasCamera = controller.cameraWidth > 0
-        let discBesideCamera = hasCamera && controller.showsCompactDisc
-        return HStack(spacing: 6) {
-            if controller.showsCompactDisc && !discBesideCamera {
-                compactDisc(controller.lyrics)
+        if controller.resolvedCompactContent == .status {
+            CompactStatusSummary(status: controller.systemStatus,
+                                 metrics: controller.compactStatusMetrics,
+                                 cameraWidth: controller.showsStatusBesideCamera ? controller.cameraWidth : 0,
+                                 contentHeight: controller.compactStatusHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, controller.showsStatusBesideCamera ? 0 : controller.cameraInset)
+                .allowsHitTesting(false)
+        } else {
+            Group {
+                if controller.showsCompactMusicBesideCamera {
+                    compactMusicBesideCamera
+                } else {
+                    compactPlayback
+                }
             }
-            if controller.showsCompactText {
-                compactText.frame(maxWidth: .infinity)
-            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .allowsHitTesting(false)
         }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.top, controller.cameraInset)
-        .overlay(alignment: .topLeading) {
-            if discBesideCamera {
-                let sideWidth = max(0, (controller.shapeSize.width - controller.cameraWidth) / 2)
-                compactDisc(controller.lyrics)
-                    .frame(width: sideWidth, height: controller.cameraInset)
+    }
+
+    private var compactMusicBesideCamera: some View {
+        GeometryReader { geometry in
+            let sideWidth = max(0, (geometry.size.width - controller.cameraWidth) / 2)
+            HStack(spacing: 0) {
+                Color.clear.frame(width: sideWidth)
+                    .accessibilityHidden(true)
+                Color.clear.frame(width: controller.cameraWidth)
+                    .accessibilityHidden(true)
+                compactText
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .padding(.horizontal, 8)
+                    .frame(width: sideWidth)
             }
+            .frame(maxHeight: .infinity)
         }
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(.white)
-        .allowsHitTesting(false)
+    }
+
+    private var compactPlayback: some View {
+        compactText
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, controller.cameraInset)
     }
 
     @ViewBuilder
     private var compactText: some View {
         let playback = controller.lyrics
-        if controller.compactContent == .lyrics, let lyrics = playback.lyrics {
+        if controller.compactMusicPreview == .lyrics, let lyrics = playback.lyrics {
             TimelineView(.animation(minimumInterval: 0.25, paused: playback.track?.playing != true)) { context in
                 AnimatedLyricLine(line: lyrics.line(at: playback.position(at: context.date)) ?? playback.track?.title,
                                   style: controller.lyricTransition, height: 26)
                     .lineLimit(1)
             }
-        } else if controller.compactContent.isSystemStatus {
-            CompactStatusLabel(status: controller.systemStatus, content: controller.compactContent)
         } else if let title = playback.track?.title {
             Text(verbatim: title).lineLimit(1)
         }
     }
 
     private func compactDisc(_ playback: LyricsPlayback) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || playback.track?.playing != true)) { context in
+        let isPlaying = playback.track?.playing == true
+        let rotates = isPlaying && !reduceMotion && controller.motion != .off
+        return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !rotates)) { context in
             let position = playback.position(at: context.date)
             discArtwork(playback.artwork)
-                .rotationEffect(.degrees(reduceMotion ? 0 : position.truncatingRemainder(dividingBy: 9) * 40))
+                .rotationEffect(.degrees(rotates ? position.truncatingRemainder(dividingBy: 9) * 40 : 0))
         }
         .accessibilityHidden(true)
     }
@@ -302,92 +372,6 @@ struct NotchView: View {
         }
         .frame(width: NotchController.compactDiscSize, height: NotchController.compactDiscSize)
         .clipShape(Circle())
-    }
-
-    private func playbackControls(isPlaying: Bool) -> some View {
-        HStack(spacing: 5) {
-            playbackButton("上一首", icon: "backward.end.fill", command: .previous)
-            playbackButton(isPlaying ? "暫停" : "播放",
-                           icon: isPlaying ? "pause.fill" : "play.fill", command: .toggle, isPrimary: true)
-            playbackButton("下一首", icon: "forward.end.fill", command: .next)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func playbackButton(_ label: String, icon: String, command: PlaybackCommand, isPrimary: Bool = false) -> some View {
-        Button {
-            controller.lyrics.send(command)
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: isPrimary ? 15 : 13, weight: .semibold))
-                .foregroundStyle(isPrimary ? accent : .white.opacity(0.8))
-                .frame(width: isPrimary ? 44 : 38, height: 32)
-                .background(isPrimary ? accent.opacity(0.16) : .clear, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .help(label)
-    }
-
-    private func playbackProgress(position: Double, duration: Double) -> some View {
-        let shownPosition = scrubPosition ?? position
-        let elapsed = Duration.seconds(shownPosition.rounded(.down)).formatted(.time(pattern: .minuteSecond))
-        let remaining = Duration.seconds(max(0, duration - shownPosition).rounded(.up))
-            .formatted(.time(pattern: .minuteSecond))
-        return HStack(spacing: 9) {
-            Text(elapsed).frame(width: 34, alignment: .leading)
-            GeometryReader { geometry in
-                let width = geometry.size.width
-                let fraction = min(1, max(0, shownPosition / duration))
-                progressTicks(fraction: fraction)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .updating($scrubPosition) { event, preview, _ in
-                            preview = scrubTime(at: event.location.x, width: width, duration: duration)
-                        }
-                        .onEnded { event in
-                            controller.lyrics.seek(to: scrubTime(at: event.location.x, width: width, duration: duration))
-                        }
-                )
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("播放進度")
-                .accessibilityValue(elapsed)
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: controller.lyrics.seek(to: position + 5)
-                    case .decrement: controller.lyrics.seek(to: position - 5)
-                    @unknown default: break
-                    }
-                }
-            }
-            .frame(height: 22)
-            Text("−" + remaining).frame(width: 36, alignment: .trailing)
-        }
-        .font(.system(size: 10, weight: .medium).monospacedDigit())
-        .foregroundStyle(.white.opacity(0.66))
-    }
-
-    private func progressTicks(fraction: Double) -> some View {
-        Canvas { context, size in
-            guard size.width > 0 else { return }
-            let count = max(1, Int(size.width / 6))
-            let pitch = size.width / CGFloat(count)
-            let current = min(count - 1, Int(fraction * Double(count)))
-            for index in 0..<count {
-                let x = (CGFloat(index) + 0.5) * pitch
-                let height: CGFloat = index == current ? 12 : (index.isMultiple(of: 5) ? 7 : 4)
-                let rect = CGRect(x: x - 1.4, y: (size.height - height) / 2, width: 2.8, height: height)
-                let color = index <= current ? accent.opacity(index == current ? 1 : 0.72) : .white.opacity(0.22)
-                context.fill(Path(roundedRect: rect, cornerRadius: 1.4), with: .color(color))
-            }
-        }
-    }
-
-    private func scrubTime(at x: CGFloat, width: CGFloat, duration: Double) -> Double {
-        guard width > 0 else { return 0 }
-        return min(1, max(0, x / width)) * duration
     }
 
     private func trackHeader(title: String, subtitle: String, artwork: NSImage? = nil) -> some View {
@@ -417,5 +401,108 @@ struct NotchView: View {
                     .lineLimit(2)
             }
         }
+    }
+}
+
+struct PlaybackControls: View {
+    let playback: LyricsPlayback
+    let accent: Color
+    let isPlaying: Bool
+    var buttonHeight: CGFloat = 32
+
+    var body: some View {
+        HStack(spacing: 5) {
+            playbackButton("上一首", icon: "backward.end.fill", command: .previous)
+            playbackButton(isPlaying ? "暫停" : "播放",
+                           icon: isPlaying ? "pause.fill" : "play.fill", command: .toggle, isPrimary: true)
+            playbackButton("下一首", icon: "forward.end.fill", command: .next)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func playbackButton(_ label: String, icon: String, command: PlaybackCommand, isPrimary: Bool = false) -> some View {
+        Button {
+            playback.send(command)
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: isPrimary ? 15 : 13, weight: .semibold))
+                .foregroundStyle(isPrimary ? accent : .white.opacity(0.8))
+                .frame(width: isPrimary ? buttonHeight + 12 : buttonHeight + 6, height: buttonHeight)
+                .background(isPrimary ? accent.opacity(0.16) : .clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+}
+
+struct PlaybackProgress: View {
+    let playback: LyricsPlayback
+    let accent: Color
+    let position: Double
+    let duration: Double
+    var showsTimes = true
+    var trackHeight: CGFloat = 22
+    @GestureState private var scrubPosition: Double?
+
+    var body: some View {
+        let shownPosition = scrubPosition ?? position
+        let elapsed = Duration.seconds(shownPosition.rounded(.down)).formatted(.time(pattern: .minuteSecond))
+        let remaining = Duration.seconds(max(0, duration - shownPosition).rounded(.up))
+            .formatted(.time(pattern: .minuteSecond))
+        return HStack(spacing: 9) {
+            if showsTimes { Text(elapsed).frame(width: 34, alignment: .leading) }
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let fraction = min(1, max(0, shownPosition / duration))
+                progressTicks(fraction: fraction)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .updating($scrubPosition) { event, preview, _ in
+                            preview = scrubTime(at: event.location.x, width: width, duration: duration)
+                        }
+                        .onEnded { event in
+                            playback.seek(to: scrubTime(at: event.location.x, width: width, duration: duration))
+                        }
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("播放進度")
+                .accessibilityValue(elapsed)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: playback.seek(to: position + 5)
+                    case .decrement: playback.seek(to: position - 5)
+                    @unknown default: break
+                    }
+                }
+            }
+            .frame(height: trackHeight)
+            if showsTimes { Text("−" + remaining).frame(width: 36, alignment: .trailing) }
+        }
+        .font(.system(size: 10, weight: .medium).monospacedDigit())
+        .foregroundStyle(.white.opacity(0.66))
+    }
+
+    private func progressTicks(fraction: Double) -> some View {
+        Canvas { context, size in
+            guard size.width > 0 else { return }
+            let count = max(1, Int(size.width / 6))
+            let pitch = size.width / CGFloat(count)
+            let current = min(count - 1, Int(fraction * Double(count)))
+            for index in 0..<count {
+                let x = (CGFloat(index) + 0.5) * pitch
+                let height: CGFloat = index == current ? 12 : (index.isMultiple(of: 5) ? 7 : 4)
+                let rect = CGRect(x: x - 1.4, y: (size.height - height) / 2, width: 2.8, height: height)
+                let color = index <= current ? accent.opacity(index == current ? 1 : 0.72) : .white.opacity(0.22)
+                context.fill(Path(roundedRect: rect, cornerRadius: 1.4), with: .color(color))
+            }
+        }
+    }
+
+    private func scrubTime(at x: CGFloat, width: CGFloat, duration: Double) -> Double {
+        guard width > 0 else { return 0 }
+        return min(1, max(0, x / width)) * duration
     }
 }
