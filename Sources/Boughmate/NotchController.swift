@@ -690,6 +690,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var lyricTransition: LyricTransition {
         didSet { defaults.set(lyricTransition.rawValue, forKey: "notch.lyricTransition") }
     }
+    @Published var backgroundTheme: NotchBackgroundTheme {
+        didSet {
+            defaults.set(backgroundTheme.rawValue, forKey: "notch.backgroundTheme")
+            if backgroundTheme != oldValue { peek() }
+        }
+    }
     @Published var playbackTheme: PlaybackTheme {
         didSet { defaults.set(playbackTheme.rawValue, forKey: "notch.playbackTheme") }
     }
@@ -821,6 +827,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let legacyMotion: [String: NotchMotion] = ["標準": .standard, "平穩": .smooth, "關閉": .off]
         motion = NotchMotion(rawValue: savedMotion) ?? legacyMotion[savedMotion] ?? .standard
         lyricTransition = LyricTransition(rawValue: defaults.string(forKey: "notch.lyricTransition") ?? "") ?? .rise
+        backgroundTheme = defaults.string(forKey: "notch.backgroundTheme")
+            .flatMap(NotchBackgroundTheme.init(rawValue:)) ?? .classic
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
         codexNoticesEnabled = defaults.bool(forKey: "notifications.codex")
         claudeNoticesEnabled = defaults.bool(forKey: "notifications.claude")

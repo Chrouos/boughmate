@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 @main
 enum InteractionCheck {
@@ -55,6 +56,18 @@ enum InteractionCheck {
               "automatic mode defaults to a compact status summary")
         let summaryFrame = panel.frame
         controller.compactDiscEnabled = false
+        for theme in NotchBackgroundTheme.allCases {
+            controller.backgroundTheme = theme
+            try? await Task.sleep(for: .milliseconds(150))
+            let point = NSPoint(x: 20, y: panel.frame.height / 2)
+            let screenPoint = panel.convertPoint(toScreen: point)
+            check(NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0) == panel.windowNumber,
+                  "\(theme.rawValue) background receives mouse events")
+        }
+        controller.backgroundTheme = .classic
+        let compactSnow = snowPixels(width: 312, height: 32)
+        check(compactSnow.contains(true) && compactSnow == snowPixels(width: 488, height: 222),
+              "resizing preserves the position of visible snowflakes")
         check(controller.lyrics.connection != .off, "automatic mode detects music without the record")
         controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":true}"#.utf8))
         check(controller.resolvedCompactContent == .music && controller.showsCompactPlayback &&
@@ -268,7 +281,9 @@ enum InteractionCheck {
             if hasCamera {
                 let baseFrame = panel.frame
                 controller.hoverChanged(true)
-                try? await Task.sleep(for: .milliseconds(260))
+                for _ in 0..<40 where !controller.showsSupplementalStatus {
+                    try? await Task.sleep(for: .milliseconds(25))
+                }
                 check(controller.showsSupplementalStatus && !controller.isExpanded &&
                       panel.frame.height == baseFrame.height + controller.compactStatusRevealHeight &&
                       panel.frame.maxY == baseFrame.maxY && panel.frame.midX == baseFrame.midX,
@@ -462,5 +477,21 @@ enum InteractionCheck {
         outsideWindow.orderOut(nil)
         panel.orderOut(nil)
         if failures > 0 { exit(1) }
+    }
+
+    @MainActor
+    private static func snowPixels(width: CGFloat, height: CGFloat) -> [Bool] {
+        let outline = UnevenRoundedRectangle(bottomLeadingRadius: 18, bottomTrailingRadius: 18)
+        let renderer = ImageRenderer(content:
+            NotchBackground(theme: .snow, outline: outline)
+                .frame(width: width, height: height))
+        guard let image = renderer.cgImage else { return [] }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        let center = bitmap.pixelsWide / 2
+        return (0..<24).flatMap { y in
+            (center - 100..<center + 100).map { x in
+                (bitmap.colorAt(x: x, y: y)?.redComponent ?? 0) > 0.35
+            }
+        }
     }
 }

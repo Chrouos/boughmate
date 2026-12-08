@@ -9,6 +9,13 @@ enum PreferencesCheck {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let languageSettings = NotchController(defaults: defaults)
+        precondition(languageSettings.backgroundTheme == .classic)
+        for theme in [NotchBackgroundTheme.glass, .transparent, .snow, .classic] {
+            languageSettings.backgroundTheme = theme
+            precondition(NotchController(defaults: defaults).backgroundTheme == theme)
+        }
+        defaults.set("unsupported", forKey: "notch.backgroundTheme")
+        precondition(NotchController(defaults: defaults).backgroundTheme == .classic)
         precondition(languageSettings.settingsLanguage == .traditionalChinese)
         languageSettings.settingsLanguage = .english
         precondition(NotchController(defaults: defaults).settingsLanguage == .english)

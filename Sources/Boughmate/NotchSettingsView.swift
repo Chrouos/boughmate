@@ -166,6 +166,14 @@ struct NotchSettingsView: View {
 
     @ViewBuilder
     private var notchSettings: some View {
+        Section(tr("外觀")) {
+            Picker(tr("背景主題"), selection: $controller.backgroundTheme) {
+                ForEach(NotchBackgroundTheme.allCases, id: \.self) { theme in
+                    Text(tr(theme.title)).tag(theme)
+                }
+            }
+        }
+
         Section(tr("收合內容")) {
             Picker(tr("顯示內容"), selection: $controller.compactContent) {
                 ForEach(CompactContent.allCases, id: \.self) { option in
@@ -314,7 +322,10 @@ struct NotchSettingsView: View {
                 let scale = min(1, geometry.size.width / width)
                 preview
                     .frame(width: width, height: height)
-                    .background(.black, in: RoundedRectangle(cornerRadius: 10))
+                    .background {
+                        NotchBackground(theme: controller.backgroundTheme,
+                                        outline: RoundedRectangle(cornerRadius: 10), isPreview: true)
+                    }
                     .scaleEffect(scale)
                     .frame(width: geometry.size.width, height: geometry.size.height)
             }
@@ -450,7 +461,7 @@ struct NotchSettingsView: View {
         let height = showsMusic && besideCamera ? max(inset, rowHeight) : inset + rowHeight
         return GeometryReader { geometry in
             let scale = min(1, geometry.size.width / max(1, width))
-            shape.fill(.black)
+            NotchBackground(theme: controller.backgroundTheme, outline: shape, isPreview: true)
                 .overlay(alignment: showsMusic && besideCamera ? .leading : .bottom) {
                     if showsMusic {
                         Text(tr("範例曲目"))

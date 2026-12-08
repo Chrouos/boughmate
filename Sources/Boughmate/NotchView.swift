@@ -189,7 +189,8 @@ struct NotchView: View {
         let radius: CGFloat = 18
         let outline = UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius)
         Button(action: controller.toggle) {
-            outline.fill(.black)
+            NotchBackground(theme: controller.backgroundTheme, outline: outline,
+                            animateSnow: controller.motion != .off && !controller.isTucked)
                 .overlay {
                     outline.fill(controller.playbackTheme.panelFill)
                         .opacity(controller.isExpanded && controller.selectedTab == .music ? 1 : 0)
