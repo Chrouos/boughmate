@@ -6,43 +6,68 @@ struct NotchHomeView: View {
     @ObservedObject var status: SystemStatus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var drag: CardDrag?
+    @GestureState private var galleryDrag: GalleryDrag?
+    // Use the property wrapper with the Command Line Tools SDK.
+    private typealias WidthState = State<CGFloat>
+    @WidthState private var contentWidth: CGFloat = 0
     private static let rowHeight: CGFloat = 54
     private static let gap: CGFloat = 10
     private static let headerHeight: CGFloat = 28
     private static let bottomInset: CGFloat = 16
+    private static let galleryHeaderHeight: CGFloat = 22
+    private static let galleryItemWidth: CGFloat = 132
+    private static let galleryStripHeight: CGFloat = rowHeight + 18
 
     private struct CardDrag {
         let target: HomeLayout.Card
         let frame: CGRect
     }
 
+    private struct GalleryDrag {
+        let kind: HomeLayout.Kind
+        let location: CGPoint
+        let target: HomeLayout.Card?
+    }
+
     private var isEditing: Bool { controller.isEditingHome }
+    private var showsGallery: Bool { controller.isShowingCardGallery && !availableCards.isEmpty }
+    private var codexRefreshInterval: Int? {
+        showsGallery || controller.homeLayout.cards.contains { $0.kind == .codex }
+            ? controller.codexRefreshMinutes : nil
+    }
     private var animatesHover: Bool { !reduceMotion && controller.motion != .off }
+    private var pitch: CGFloat { (contentWidth + Self.gap) / CGFloat(HomeLayout.columns) }
+    private var gridTop: CGFloat {
+        isEditing && !availableCards.isEmpty ? Self.addAreaHeight(gallery: showsGallery) + Self.gap : 0
+    }
 
     var body: some View {
         VStack(spacing: Self.gap) {
             if isEditing && !availableCards.isEmpty {
-                addCardChoices
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .frame(height: Self.headerHeight)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    if showsGallery {
+                        cardGallery
+                    } else {
+                        openGalleryButton
+                    }
+                }
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .frame(height: Self.addAreaHeight(gallery: showsGallery), alignment: .top)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Group {
-                if controller.homeLayout.cards.isEmpty {
-                    if isEditing {
-                        Text(language.text("選擇上方的卡片來新增")).font(.callout).foregroundStyle(.secondary)
-                    } else {
-                        Button {
-                            controller.isEditingHome = true
-                        } label: {
-                            Label(language.text("新增首頁卡片"), systemImage: "plus.square")
-                                .padding(.horizontal, 10)
-                                .frame(height: Self.headerHeight)
-                                .modifier(HomeEditHover(animates: animatesHover))
-                        }
-                        .buttonStyle(.plain)
+                if controller.homeLayout.cards.isEmpty && !isEditing {
+                    Button {
+                        controller.isEditingHome = true
+                        controller.isShowingCardGallery = true
+                    } label: {
+                        Label(language.text("新增首頁卡片"), systemImage: "plus.square")
+                            .padding(.horizontal, 10)
+                            .frame(height: Self.headerHeight)
+                            .modifier(HomeEditHover(animates: animatesHover))
                     }
+                    .buttonStyle(.plain)
                 } else {
                     GeometryReader { geometry in
                         grid(width: geometry.size.width)
@@ -52,39 +77,164 @@ struct NotchHomeView: View {
             }
             .frame(height: Self.gridHeight(controller.homeLayout, editing: isEditing))
         }
+        .background {
+            GeometryReader { geometry in
+                Color.clear
+                    .onAppear { contentWidth = geometry.size.width }
+                    .onChange(of: geometry.size.width) { _, width in contentWidth = width }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let galleryDrag {
+                let size = CGSize(width: Self.galleryItemWidth, height: Self.rowHeight)
+                cardContent(HomeLayout.Card(kind: galleryDrag.kind), preview: true)
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(1.04)
+                    .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+                    .opacity(0.92)
+                    .offset(x: galleryDrag.location.x - size.width / 2, y: galleryDrag.location.y - size.height / 2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .coordinateSpace(name: "homeRoot")
         .padding(.horizontal, 16)
         .padding(.bottom, Self.bottomInset)
         .foregroundStyle(.white)
+        .task(id: codexRefreshInterval) {
+            if codexRefreshInterval != nil { await controller.monitorCodexUsage() }
+        }
     }
 
-    private var addCardChoices: some View {
-        let hasRoom = controller.homeLayout.hasRoom
-        return HStack(spacing: 5) {
-            Text(language.text("新增"))
-                .foregroundStyle(.white.opacity(0.62))
-                .accessibilityHidden(true)
-            ForEach(availableCards) { kind in
-                let addLabel = language.text("新增") + (language == .english ? " " : "") + language.text(kind.title)
+    private var openGalleryButton: some View {
+        Button {
+            withAnimation(animatesHover ? .easeOut(duration: 0.18) : nil) { controller.isShowingCardGallery = true }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus").accessibilityHidden(true)
+                Text(language.text("新增小工具"))
+                Text(verbatim: "\(availableCards.count)")
+                    .font(.system(size: 9, weight: .bold, design: .rounded).monospacedDigit())
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 16, minHeight: 16)
+                    .background(.white.opacity(0.14), in: Capsule())
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: Self.headerHeight)
+            .modifier(HomeEditHover(animates: animatesHover))
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(language.text("可新增") + " \(availableCards.count)")
+    }
+
+    // A widget gallery: live previews that can be clicked or dragged onto a cell of the grid.
+    private var cardGallery: some View {
+        let groups = HomeLayout.Kind.Group.allCases.compactMap { group in
+            let kinds = availableCards.filter { $0.group == group }
+            return kinds.isEmpty ? nil : kinds
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(language.text("小工具"))
+                Text(language.text(controller.homeLayout.hasRoom ? "點選或拖曳到下方格線" : "首頁沒有足夠空間"))
+                    .font(.system(size: 10, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.5))
+                Spacer(minLength: 0)
                 Button {
-                    controller.homeLayout.add(kind)
+                    withAnimation(animatesHover ? .easeOut(duration: 0.18) : nil) { controller.isShowingCardGallery = false }
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: kind.icon)
-                            .accessibilityHidden(true)
-                        Text(language.text(kind.title))
-                    }
-                    .padding(.horizontal, 7)
-                    .frame(height: Self.headerHeight)
-                    .modifier(HomeEditHover(animates: animatesHover))
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 9, weight: .bold))
+                        .frame(width: 22, height: 22)
+                        .modifier(HomeEditHover(animates: animatesHover))
                 }
                 .buttonStyle(.plain)
-                .disabled(!hasRoom)
-                .opacity(hasRoom ? 1 : 0.45)
-                .accessibilityLabel(addLabel)
-                .help(hasRoom ? addLabel : language.text("首頁沒有足夠空間"))
+                .help(language.text("收起小工具"))
+                .accessibilityLabel(language.text("收起小工具"))
             }
+            .frame(height: Self.galleryHeaderHeight)
+
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(groups.indices, id: \.self) { index in
+                        if index > 0 {
+                            Capsule()
+                                .fill(.white.opacity(0.14))
+                                .frame(width: 1, height: Self.rowHeight - 14)
+                                .padding(.top, 7)
+                                .accessibilityHidden(true)
+                        }
+                        ForEach(groups[index]) { kind in
+                            galleryItem(kind)
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            .frame(height: Self.galleryStripHeight)
         }
-        .lineLimit(1)
+    }
+
+    private func galleryItem(_ kind: HomeLayout.Kind) -> some View {
+        let hasRoom = controller.homeLayout.hasRoom
+        let addLabel = language.text("新增") + (language == .english ? " " : "") + language.text(kind.title)
+        let isDragging = galleryDrag?.kind == kind
+        return VStack(spacing: 4) {
+            cardContent(HomeLayout.Card(kind: kind), preview: true)
+                .frame(width: Self.galleryItemWidth, height: Self.rowHeight)
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white, .white.opacity(0.22))
+                        .padding(4)
+                        .accessibilityHidden(true)
+                }
+                .allowsHitTesting(false)
+            Text(language.text(kind.title))
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .foregroundStyle(.white.opacity(0.7))
+                .lineLimit(1)
+        }
+        .opacity(isDragging ? 0.35 : hasRoom ? 1 : 0.45)
+        .contentShape(Rectangle())
+        .onTapGesture { if hasRoom { add(kind) } }
+        .gesture(galleryGesture(kind), including: hasRoom ? .all : .none)
+        .help(hasRoom ? addLabel : language.text("首頁沒有足夠空間"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(addLabel)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { if hasRoom { add(kind) } }
+    }
+
+    private func galleryGesture(_ kind: HomeLayout.Kind) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named("homeRoot"))
+            .updating($galleryDrag) { value, state, _ in
+                state = GalleryDrag(kind: kind, location: value.location, target: dropTarget(kind, at: value.location))
+            }
+            .onEnded { value in
+                guard let target = dropTarget(kind, at: value.location) else { return }
+                withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) {
+                    _ = controller.homeLayout.insert(kind, column: target.column, row: target.row)
+                }
+            }
+    }
+
+    private func dropTarget(_ kind: HomeLayout.Kind, at location: CGPoint) -> HomeLayout.Card? {
+        let rowPitch = Self.rowHeight + Self.gap
+        let y = location.y - gridTop
+        guard pitch > 0, y > -Self.rowHeight / 2, y < CGFloat(HomeLayout.rows) * rowPitch,
+              location.x > -Self.gap, location.x < contentWidth + Self.gap else { return nil }
+        var card = HomeLayout.Card(kind: kind)
+        card.column = min(max(0, Int((location.x / pitch - CGFloat(card.width) / 2).rounded())), HomeLayout.columns - card.width)
+        card.row = min(max(0, Int(y / rowPitch)), HomeLayout.rows - card.height)
+        return card
+    }
+
+    private func add(_ kind: HomeLayout.Kind) {
+        withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) {
+            controller.homeLayout.add(kind)
+        }
     }
 
     private var availableCards: [HomeLayout.Kind] {
@@ -93,13 +243,18 @@ struct NotchHomeView: View {
         }
     }
 
-    static func contentHeight(_ layout: HomeLayout, editing: Bool) -> CGFloat {
-        let addControlsHeight = editing && layout.cards.count < HomeLayout.Kind.allCases.count ? headerHeight + gap : 0
+    private static func addAreaHeight(gallery: Bool) -> CGFloat {
+        gallery ? galleryHeaderHeight + 6 + galleryStripHeight : headerHeight
+    }
+
+    static func contentHeight(_ layout: HomeLayout, editing: Bool, gallery: Bool = false) -> CGFloat {
+        let addControlsHeight = editing && layout.cards.count < HomeLayout.Kind.allCases.count
+            ? addAreaHeight(gallery: gallery) + gap : 0
         return addControlsHeight + gridHeight(layout, editing: editing) + bottomInset
     }
 
     private static func gridHeight(_ layout: HomeLayout, editing: Bool) -> CGFloat {
-        guard !layout.cards.isEmpty else { return rowHeight }
+        guard !layout.cards.isEmpty || editing else { return rowHeight }
         let rows = editing ? HomeLayout.rows : layout.occupiedRows
         return CGFloat(rows) * (rowHeight + gap) - gap
     }
@@ -120,6 +275,22 @@ struct NotchHomeView: View {
                 }
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
+                if let target = galleryDrag?.target {
+                    let rect = frame(for: target, pitch: pitch)
+                    RoundedRectangle(cornerRadius: 13)
+                        .fill(controller.playbackTheme.accent.opacity(0.12))
+                        .strokeBorder(controller.playbackTheme.accent, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .frame(width: rect.width, height: rect.height)
+                        .offset(x: rect.minX, y: rect.minY)
+                        .allowsHitTesting(false)
+                }
+                if controller.homeLayout.cards.isEmpty && galleryDrag == nil {
+                    Text(language.text("點選上方小工具或拖曳到這裡"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                }
                 if let drag {
                     let target = frame(for: drag.target, pitch: pitch)
                     RoundedRectangle(cornerRadius: 13)
@@ -251,45 +422,22 @@ struct NotchHomeView: View {
         .accessibilityLabel(label)
     }
 
-    private func cardContent(_ card: HomeLayout.Card) -> some View {
+    private func cardContent(_ card: HomeLayout.Card, preview: Bool = false) -> some View {
         let tone = tone(for: card.kind)
         let shape = RoundedRectangle(cornerRadius: 13)
         return Group {
             if card.kind == .music {
                 musicCard
+            } else if card.kind == .codex {
+                codexCard
             } else {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 7) {
-                        Image(systemName: card.kind.icon)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(tone.tint)
-                            .frame(width: 27, height: 27)
-                            .background(tone.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
-                            .accessibilityHidden(true)
-                        if card.kind == .network {
-                            let rate = status.snapshot?.network
-                            VStack(alignment: .leading, spacing: 3) {
-                                NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: 11, language: language)
-                                NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: 11, language: language)
-                            }
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        } else {
-                            cardLabels(title: card.kind == .disk ? language.text("磁碟可用空間") : language.text(card.kind.title),
-                                       value: value(for: card.kind), tone: tone)
-                        }
-                    }
-                    if card.height > 1, let fraction = fraction(for: card.kind) {
-                        ProgressView(value: fraction)
-                            .tint(tone.tint)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .accessibilityElement(children: .combine)
+                HomeMetricCard(card: card, snapshot: status.snapshot, history: status.history, tone: tone,
+                               title: card.kind == .disk ? language.text("磁碟可用空間") : language.text(card.kind.title),
+                               value: value(for: card.kind), fraction: fraction(for: card.kind), language: language)
             }
         }
         .padding(.horizontal, 8)
-        .padding(.trailing, isEditing ? 14 : 0)
+        .padding(.trailing, isEditing && !preview ? 14 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
             shape.fill(tone.cardFill)
@@ -302,9 +450,9 @@ struct NotchHomeView: View {
         GeometryReader { geometry in
             let playback = controller.lyrics
             let track = playback.track
-            let showsTransport = !isEditing && track != nil && geometry.size.height >= 106
-            let showsInlineTransport = !isEditing && track != nil && !showsTransport && geometry.size.width >= 280
-            let showsPlayButton = !isEditing && track != nil && geometry.size.width >= 115
+            let showsTransport = track != nil && geometry.size.height >= 106
+            let showsInlineTransport = track != nil && !showsTransport && geometry.size.width >= 280
+            let showsPlayButton = track != nil && geometry.size.width >= 115
             let isPlaying = track?.playing == true
             let accent = track == nil ? StatusTone.unavailable.tint : controller.playbackTheme.accent
             let artworkSize: CGFloat = showsTransport && geometry.size.height >= 150 ? 44 : 27
@@ -358,7 +506,132 @@ struct NotchHomeView: View {
             .padding(.horizontal, showsTransport && geometry.size.width >= 170 ? 8 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
+        // Keep the real layout while editing so sizes can be judged, but leave clicks to the edit gestures.
+        .allowsHitTesting(!isEditing)
         .accessibilityElement(children: .contain)
+    }
+
+    // Small cards show the tightest limit, wide cards show every window, and taller cards add bars and reset times.
+    private var codexCard: some View {
+        GeometryReader { geometry in
+            let format = CodexUsageFormat(language: language)
+            let windows = controller.codexSnapshot?.windows ?? []
+            let tone = StatusTone.codex(controller.codexSnapshot?.mostUsed?.usedPercent)
+            let height = geometry.size.height
+            let width = geometry.size.width
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                Group {
+                    if windows.isEmpty {
+                        HStack(spacing: 7) {
+                            codexIcon(tone)
+                            cardLabels(title: "Codex", value: codexStatus, tone: .unavailable)
+                        }
+                    } else if height >= 105, width >= 100 {
+                        VStack(alignment: .leading, spacing: height >= 160 ? 10 : 7) {
+                            HStack(spacing: 7) {
+                                codexIcon(tone)
+                                Text(verbatim: "Codex")
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(.white.opacity(0.72))
+                                if width >= 180, let plan = controller.codexSnapshot?.account?.planType {
+                                    Text(verbatim: format.plan(plan))
+                                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                                        .foregroundStyle(NotchAIUsageView.tint)
+                                        .padding(.horizontal, 5)
+                                        .frame(height: 15)
+                                        .background(NotchAIUsageView.tint.opacity(0.14), in: Capsule())
+                                }
+                            }
+                            ForEach(windows.indices, id: \.self) { index in
+                                codexWindowRow(windows[index], format: format, showsReset: height >= 160, now: context.date)
+                            }
+                        }
+                        .frame(maxHeight: .infinity, alignment: .center)
+                    } else if width >= 195, height >= 44 {
+                        // One row: each window gets its reading and meter; four or more columns add the reset time.
+                        HStack(spacing: 10) {
+                            codexIcon(tone)
+                            ForEach(windows.indices, id: \.self) { index in
+                                if index > 0 {
+                                    Capsule().fill(.white.opacity(0.12)).frame(width: 1, height: 26)
+                                }
+                                codexWindowRow(windows[index], format: format, showsReset: width >= 270,
+                                               now: context.date)
+                                    .frame(maxWidth: width >= 340 && windows.count == 1 ? 220 : .infinity)
+                            }
+                            if width >= 340 && windows.count == 1 { Spacer(minLength: 0) }
+                        }
+                    } else {
+                        let window = controller.codexSnapshot?.mostUsed
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 7) {
+                                codexIcon(tone)
+                                cardLabels(title: window.map { "Codex · " + format.shortTitle($0) } ?? "Codex",
+                                           value: window.map { format.percent($0.usedPercent) } ?? "—", tone: tone)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            HStack(spacing: 7) {
+                                codexIcon(tone)
+                                Text(verbatim: window.map { format.percent($0.usedPercent) } ?? "—")
+                                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(tone.valueColor)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            codexIcon(tone)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel((["Codex"] + (windows.isEmpty ? [codexStatus]
+                    : windows.map { format.accessibilitySummary($0, now: context.date) })).joined(separator: "; "))
+            }
+        }
+    }
+
+    private func codexIcon(_ tone: StatusTone) -> some View {
+        let tint = tone == .unavailable ? NotchAIUsageView.tint : tone.tint
+        return Image(systemName: HomeLayout.Kind.codex.icon)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 27, height: 27)
+            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+            .accessibilityHidden(true)
+    }
+
+    private func codexWindowRow(_ window: CodexUsage.Window, format: CodexUsageFormat,
+                                showsReset: Bool, now: Date) -> some View {
+        let tone = StatusTone.codex(window.usedPercent)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: format.shortTitle(window))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.72))
+                Spacer(minLength: 4)
+                Text(verbatim: format.percent(window.usedPercent))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(tone.valueColor)
+            }
+            ProgressView(value: min(max(window.usedPercent, 0), 100), total: 100)
+                .tint(tone.tint)
+            if showsReset, let reset = format.reset(window, now: now) {
+                Text(verbatim: reset)
+                    .font(.system(size: 9).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+
+    private var codexStatus: String {
+        if controller.isRefreshingCodexUsage { return language.text("查詢中") }
+        return switch controller.codexUsage {
+        case .idle: language.text("查詢中")
+        case .executableNotFound: language.text("找不到 CLI")
+        case .unavailable: language.text("無法取得")
+        case .loaded: "—"
+        }
     }
 
     private func cardLabels(title: String, value: String, tone: StatusTone) -> some View {
@@ -383,6 +656,7 @@ struct NotchHomeView: View {
         case .thermal: return .thermal(snapshot?.thermal)
         case .disk: return .disk(snapshot?.disk)
         case .network: return snapshot?.network == nil ? .unavailable : .normal
+        case .codex: return .codex(controller.codexSnapshot?.mostUsed?.usedPercent)
         case .music: return .unavailable
         }
     }
@@ -394,7 +668,7 @@ struct NotchHomeView: View {
         case .memory: return snapshot?.memory.map { Double($0.used) / Double($0.total) }
         case .battery: return snapshot?.battery?.fraction
         case .disk: return snapshot?.disk?.usedFraction
-        case .music, .thermal, .network: return nil
+        case .music, .thermal, .network, .codex: return nil
         }
     }
 
@@ -408,7 +682,7 @@ struct NotchHomeView: View {
         case .thermal:
             return snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
         case .disk: return snapshot?.disk.map { NotchStatusView.bytes($0.free) } ?? "—"
-        case .network: return "—"
+        case .network, .codex: return "—"
         }
     }
 }

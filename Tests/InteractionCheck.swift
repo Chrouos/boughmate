@@ -137,6 +137,10 @@ enum InteractionCheck {
               "playback expands the idle music page")
         controller.selectedTab = .appManager
         check(panel.frame.height < homeFrame.height, "app manager fits its single row")
+        let managerFrame = panel.frame
+        controller.selectedTab = .aiUsage
+        check(panel.frame.height > managerFrame.height && panel.frame.maxY == managerFrame.maxY,
+              "AI Usage opens as a separate page and preserves the top edge")
         controller.selectedTab = .music
         app.sendEvent(mouseDown(in: panel))
         check(controller.isExpanded, "inside mouse-down leaves expansion to the button")
@@ -199,10 +203,11 @@ enum InteractionCheck {
         }
         controller.selectedTab = .appManager
         let expanded = panel.frame
-        controller.widthAdjustment = 140
-        let expectedWidth = max(320, controller.collapsedWidth + 72)
+        controller.widthAdjustment = NotchController.widthRange.upperBound
+        let expectedWidth = max(NotchView.appManagerWidth, controller.collapsedWidth + 72)
         check(controller.isExpanded && panel.frame.width == expectedWidth && panel.frame.width > expanded.width,
               "width preserves expansion")
+        controller.widthAdjustment = 140
         if !controller.isExpanded { controller.toggle() }
         let initialHeight = panel.frame.height
         controller.thickness = 40
@@ -226,10 +231,23 @@ enum InteractionCheck {
             func statusHeight(_ rowHeight: CGFloat) -> CGFloat {
                 hasCamera ? controller.cameraInset : rowHeight
             }
+            func checkCompletionFits(_ size: String) {
+                let base = panel.frame
+                controller.testNotice()
+                check(controller.showsCompletionNotice && controller.noticeBannerSpace > 0 && controller.noticeWidth == 0 &&
+                      panel.frame.midX == base.midX && panel.frame.maxY == base.maxY &&
+                      panel.frame.height == base.height + controller.noticeBannerSpace &&
+                      panel.frame.width >= min(NotchController.noticeBannerWidth, screen.frame.width) &&
+                      panel.frame.minX >= screen.frame.minX && panel.frame.maxX <= screen.frame.maxX,
+                      "completion drops below the notch inside \(screen.localizedName) at \(size) size")
+                controller.openNotice()
+                controller.openNotice()
+            }
             check(panel.frame.width == controller.compactStatusLayout.automaticWidth &&
                   panel.frame.height == statusHeight(NotchController.defaultCompactStatusHeight),
                   "status fits beside the physical camera or remains centered on an external display")
             let defaultStatusFrame = panel.frame
+            checkCompletionFits("default")
             controller.compactStatusWidth = controller.compactStatusWidthRange.lowerBound
             controller.compactStatusHeight = 24
             check(panel.frame.width == controller.compactStatusWidth && panel.frame.width < defaultStatusFrame.width &&
@@ -239,12 +257,14 @@ enum InteractionCheck {
             check(panel.frame.width == controller.compactStatusLayout.minimumWidth &&
                   panel.frame.height == statusHeight(16),
                   "the narrowest summary reserves room for its icons")
+            checkCompletionFits("minimum")
             controller.setCompactStatusMetric(.network, enabled: true)
             check(controller.compactStatusHeight == 16 && panel.frame.height == statusHeight(16),
                   "adding a metric keeps the chosen thickness")
             controller.setCompactStatusMetric(.network, enabled: false)
             controller.compactStatusHeight = 72
             check(panel.frame.height == statusHeight(72), "row thickness respects the physical notch")
+            checkCompletionFits("large")
             if hasCamera {
                 let baseFrame = panel.frame
                 controller.hoverChanged(true)
@@ -320,6 +340,125 @@ enum InteractionCheck {
         check(controller.activeDisplayName != nil, "settings identify the fallback display")
         controller.preferredDisplayID = nil
         check(NotchController(defaults: defaults).preferredDisplayID == nil, "automatic selection persists")
+        let beforeNotice = panel.frame
+        controller.testNotice(kind: .approval)
+        check(controller.lastCodexEventDates.isEmpty, "a built-in preview does not count as a Codex hook event")
+        controller.codexNoticesEnabled = true
+        NotchNotice.postCodexEvent(input: Data(
+            #"{"hook_event_name":"PermissionRequest","session_id":"interaction","turn_id":"approval"}"#.utf8
+        ))
+        for _ in 0..<40 {
+            if controller.notices.visible?.id == "interaction:approval" { break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.notices.visible?.id == "interaction:approval" && controller.noticeBannerSpace > 0 &&
+              controller.noticeWidth == 0 && controller.lastCodexEventDates[.approval] != nil,
+              "the Codex PermissionRequest event drops an approval banner below the notch")
+        let approvalBanner = controller.noticeBannerSpace
+        let stopEvent = Data(#"{"hook_event_name":"Stop","session_id":"interaction","turn_id":"1"}"#.utf8)
+        if let hookBinary = ProcessInfo.processInfo.environment["BOUGHMATE_TEST_HOOK_BINARY"] {
+            let hook = Process()
+            let input = Pipe()
+            hook.executableURL = URL(fileURLWithPath: hookBinary)
+            hook.arguments = ["--codex-notify"]
+            hook.standardInput = input
+            hook.standardOutput = FileHandle.nullDevice
+            do {
+                try hook.run()
+                try input.fileHandleForWriting.write(contentsOf: stopEvent)
+                try input.fileHandleForWriting.close()
+            } catch {
+                check(false, "the Boughmate binary accepts Stop events through stdin")
+            }
+        } else {
+            NotchNotice.postCodexEvent(input: stopEvent)
+        }
+        for _ in 0..<40 {
+            if controller.notices.visible?.kind == .reply { break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.notices.visible?.id == "interaction:1" &&
+              controller.notices.visible?.kind == .reply && controller.noticeBannerSpace > 0 &&
+              controller.lastCodexEventDates[.reply] != nil,
+              "a new Codex event immediately replaces an alert from another turn")
+        check(panel.frame.midX == beforeNotice.midX && panel.frame.maxY == beforeNotice.maxY &&
+              panel.frame.height == beforeNotice.height + controller.noticeBannerSpace,
+              "the banner drops below the notch without moving its top edge or centre")
+        check(controller.noticeBannerSpace == approvalBanner && controller.showsCompletionNotice,
+              "completion uses the same banner as approval")
+        try? await Task.sleep(for: .seconds(NotchController.noticeDisplayDuration))
+        for _ in 0..<40 where controller.notices.unread == nil {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.notices.visible == nil && controller.notices.unread?.id == "interaction:1" &&
+              controller.noticeWidth > 0 && controller.noticeBannerSpace == 0 && !controller.showsCompletionNotice &&
+              panel.frame.height == beforeNotice.height,
+              "the unread alert retracts into the compact side badge")
+        controller.openNotice()
+        check(controller.notices.isReviewing && controller.notices.unread == nil &&
+              controller.notices.visible?.id == "interaction:1" && controller.noticeBannerSpace > 0,
+              "opening the unread badge drops the previous alert again and clears unread")
+        controller.toggle()
+        check(controller.isExpanded, "the panel opens while reviewing a notice")
+        controller.testNotice()
+        check(controller.noticeWidth > 0 && controller.showsCompletionNotice,
+              "an incoming completion appears beside the expanded panel")
+        let regularNoticeWidth = controller.noticeWidth
+        let topEdgeWithNotice = panel.frame.maxY
+        controller.noticeBadgeSize = .small
+        let smallNoticeWidth = controller.noticeWidth
+        controller.noticeBadgeSize = .large
+        check(smallNoticeWidth < regularNoticeWidth && regularNoticeWidth < controller.noticeWidth &&
+              panel.frame.maxY == topEdgeWithNotice,
+              "changing notice sizes updates the displayed badge without moving the top edge")
+        controller.noticeBadgeSize = .regular
+        try? await Task.sleep(for: .seconds(NotchController.noticeDisplayDuration))
+        for _ in 0..<40 where controller.notices.unread == nil {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.notices.visible == nil && controller.notices.unread != nil && controller.noticeWidth > 0,
+              "the unread badge remains beside the expanded panel")
+        controller.toggle()
+        check(controller.noticeWidth > 0, "collapsing shows the waiting notice")
+        controller.openNotice()
+        check(controller.notices.isReviewing, "clicking the badge opens the summary")
+        controller.openNotice()
+        check(controller.noticeWidth == 0 && controller.noticeBannerSpace == 0 &&
+              controller.notices.visible == nil && controller.notices.unread == nil,
+              "clicking the summary again immediately dismisses it")
+        controller.testNotice(source: .claude)
+        check(controller.notices.visible?.source == .claude &&
+              controller.noticeBannerSpace > 0, "Claude notices use their own source")
+        controller.dismissNotice()
+        check(controller.notices.visible == nil && controller.notices.unread == nil && controller.noticeBannerSpace == 0,
+              "clicking the banner dismisses it without leaving an unread badge")
+        controller.testNotice()
+        controller.openNotice()
+        try? await Task.sleep(for: .seconds(2))
+        for _ in 0..<40 where controller.notices.visible != nil {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.noticeWidth == 0 && controller.noticeBannerSpace == 0 &&
+              controller.notices.visible == nil && controller.notices.unread == nil,
+              "a reviewed summary closes automatically after two seconds")
+        controller.motion = .standard
+        controller.testNotice()
+        controller.openNotice()
+        let reviewSpace = controller.noticeBannerSpace
+        controller.openNotice()
+        check(controller.notices.visible == nil && controller.closingNotice != nil &&
+              reviewSpace > 0 && controller.noticeBannerSpace == reviewSpace,
+              "the banner keeps its space during the exit animation")
+        try? await Task.sleep(for: .milliseconds(350))
+        check(controller.closingNotice == nil && controller.noticeBannerSpace == 0,
+              "the window releases the banner space after the exit animation")
+        controller.testNotice()
+        controller.openNotice()
+        controller.openNotice()
+        controller.testNotice(kind: .approval)
+        check(controller.closingNotice == nil && controller.notices.visible?.kind == .approval,
+              "a new notice interrupts the previous summary exit")
+        controller.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
         outsideWindow.orderOut(nil)
         panel.orderOut(nil)
         if failures > 0 { exit(1) }

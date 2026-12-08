@@ -75,15 +75,20 @@ final class SystemStatus: ObservableObject {
     }
 
     @Published private(set) var snapshot: Snapshot?
+    /// Recent samples, oldest first, for the trend charts on larger home cards.
+    private(set) var history: [Snapshot] = []
+    static let historyLimit = 40
     private var sampling: Task<Void, Never>?
     private var previousCPU: CPUTicks?
     private var lastCPUUsage: Double?
     private var previousNetwork: NetworkSample?
     private var includesStorageAndNetwork = false
+    private var showsTrends = false
 
     deinit { sampling?.cancel() }
 
-    func setActive(_ active: Bool, includesStorageAndNetwork: Bool = false) {
+    func setActive(_ active: Bool, includesStorageAndNetwork: Bool = false, showsTrends: Bool = false) {
+        self.showsTrends = showsTrends
         let includesDetails = active && includesStorageAndNetwork
         let detailsChanged = includesDetails != self.includesStorageAndNetwork
         self.includesStorageAndNetwork = includesDetails
@@ -107,6 +112,7 @@ final class SystemStatus: ObservableObject {
             previousCPU = nil
             previousNetwork = nil
             snapshot = nil
+            history = []
         }
     }
 
@@ -124,7 +130,9 @@ final class SystemStatus: ObservableObject {
         let next = Snapshot(cpu: lastCPUUsage, memory: Self.readMemory(from: host),
                             battery: Self.readBattery(), thermal: ProcessInfo.processInfo.thermalState,
                             disk: includesStorageAndNetwork ? Self.readDisk() : nil, network: network)
-        if snapshot != next { snapshot = next }
+        if history.count == Self.historyLimit { history.removeFirst() }
+        history.append(next)
+        if snapshot != next || showsTrends { snapshot = next }
     }
 
     private static func readCPU(from host: host_t) -> CPUTicks? {

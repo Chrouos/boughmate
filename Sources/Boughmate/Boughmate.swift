@@ -4,6 +4,12 @@ import AppKit
 enum Boughmate {
     @MainActor
     static func main() {
+        if CommandLine.arguments.count == 2,
+           let source = NotchNotice.Source.allCases.first(where: { $0.flag == CommandLine.arguments[1] }) {
+            NotchNotice.postEvent(from: source, input: FileHandle.standardInput.readDataToEndOfFile())
+            print("{}")
+            return
+        }
         let app = NSApplication.shared
         if let iconURL = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("AppIcon.png"),
            let icon = NSImage(contentsOf: iconURL) {

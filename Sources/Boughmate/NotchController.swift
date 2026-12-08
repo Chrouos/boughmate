@@ -74,7 +74,7 @@ enum PlaybackTheme: String, CaseIterable {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, notch, music, status
+    case general, notch, music, status, aiUsage, notifications
 
     var id: Self { self }
 
@@ -84,6 +84,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notch: "瀏海"
         case .music: "音樂"
         case .status: "Status"
+        case .aiUsage: "AI Usage"
+        case .notifications: "通知"
         }
     }
 
@@ -93,6 +95,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notch: "rectangle.topthird.inset.filled"
         case .music: "music.note"
         case .status: "waveform.path"
+        case .aiUsage: "chart.bar.xaxis"
+        case .notifications: "bell"
         }
     }
 }
@@ -101,15 +105,18 @@ enum NotchTab: String, CaseIterable {
     case home = "首頁"
     case music = "音樂"
     case status = "Status"
+    case aiUsage = "AI Usage"
     case appManager = "App 總管"
 
-    static let apps: [Self] = [.music, .status]
+    static let defaultPinnedApps: [Self] = [.music, .status]
+    static let apps: [Self] = defaultPinnedApps + [.aiUsage]
 
     var icon: String {
         switch self {
         case .home: "house"
         case .music: "music.note"
         case .status: "waveform.path"
+        case .aiUsage: "chart.bar.xaxis"
         case .appManager: "square.grid.2x2"
         }
     }
@@ -221,6 +228,189 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     var shouldRevealStatusSizeInSettings = false
+    @Published private(set) var notices = NotchNotices()
+    static let noticeGap: CGFloat = 7
+    static let expandedNoticeRowHeight: CGFloat = 34
+    static let noticeDisplayDuration: TimeInterval = 8
+    @Published private(set) var noticeWidth: CGFloat = 0
+    /// New notices drop below the collapsed notch; the side badge is kept for unread notices and the open panel.
+    static let noticeBannerHeight: CGFloat = 34
+    static let noticeBannerGap: CGFloat = 6
+    static let noticeBannerWidth: CGFloat = 260
+    @Published private(set) var noticeBannerSpace: CGFloat = 0
+    @Published private(set) var noticeBannerInset: CGFloat = 0
+    @Published var codexNoticesEnabled: Bool {
+        didSet { defaults.set(codexNoticesEnabled, forKey: "notifications.codex") }
+    }
+    @Published var claudeNoticesEnabled: Bool {
+        didSet { defaults.set(claudeNoticesEnabled, forKey: "notifications.claude") }
+    }
+    @Published var noticeBadgeSize: NoticeBadgeSize {
+        didSet {
+            defaults.set(noticeBadgeSize.rawValue, forKey: "notifications.badgeSize")
+            if noticeWidth > 0 { positionPanel() }
+        }
+    }
+    @Published var noticeStyle: NoticeStyle {
+        didSet { defaults.set(noticeStyle.rawValue, forKey: "notifications.style") }
+    }
+    @Published private(set) var lastCodexEventDates: [NotchNotice.Kind: Date] = [:]
+    @Published private(set) var codexUsage = CodexUsage.State.idle
+    @Published private(set) var isRefreshingCodexUsage = false
+    var codexSnapshot: CodexUsage.Snapshot? {
+        if case .loaded(let snapshot) = codexUsage { return snapshot }
+        return nil
+    }
+    @Published private(set) var codexUsageUpdatedAt: Date?
+    @Published var codexRefreshMinutes: Int {
+        didSet { defaults.set(codexRefreshMinutes, forKey: "codex.usage.refreshMinutes") }
+    }
+    private var lastCodexUsageAttempt: ContinuousClock.Instant?
+    private var noticeTimeout: Task<Void, Never>?
+    private var noticeExitTask: Task<Void, Never>?
+    @Published private(set) var closingNotice: NotchNotice?
+
+    var showsCompletionNotice: Bool {
+        notices.visible?.kind == .reply && !notices.isReviewing
+    }
+
+    var noticeExitDuration: TimeInterval {
+        guard motion != .off, noticeStyle != .still else { return 0 }
+        return (noticeStyle == .fade || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            ? 0.12 : motion.duration(expanding: false)
+    }
+
+    private var noticeExitRetention: TimeInterval {
+        noticeExitDuration > 0 ? noticeExitDuration + 0.02 : 0
+    }
+
+    func testNotice(kind: NotchNotice.Kind = .reply, source: NotchNotice.Source = .codex) {
+        receiveNotice(id: UUID().uuidString, kind: kind, source: source)
+    }
+
+    /// Clicking the banner reads the notice and puts it away without leaving an unread badge.
+    func dismissNotice() {
+        cancelNoticeExit()
+        notices.dismiss()
+        refreshNotice()
+    }
+
+    func refreshCodexUsage() async {
+        guard !isRefreshingCodexUsage, !Task.isCancelled else { return }
+        isRefreshingCodexUsage = true
+        defer { isRefreshingCodexUsage = false }
+        do {
+            let snapshot = try await CodexUsage.read()
+            try Task.checkCancellation()
+            codexUsage = .loaded(snapshot)
+            codexUsageUpdatedAt = .now
+        } catch CodexUsage.Failure.executableNotFound {
+            guard !Task.isCancelled else { return }
+            codexUsage = .executableNotFound
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            codexUsage = .unavailable
+        }
+        lastCodexUsageAttempt = .now
+    }
+
+    func monitorCodexUsage() async {
+        let interval = Duration.seconds(codexRefreshMinutes * 60)
+        while !Task.isCancelled {
+            do {
+                if let lastCodexUsageAttempt, lastCodexUsageAttempt + interval > .now {
+                    try await Task.sleep(until: lastCodexUsageAttempt + interval, clock: .continuous)
+                } else if isRefreshingCodexUsage {
+                    try await Task.sleep(for: .seconds(1))
+                } else {
+                    await refreshCodexUsage()
+                }
+            } catch { return }
+        }
+    }
+
+    func openNotice() {
+        if notices.isReviewing {
+            closeNoticeSummary()
+            return
+        }
+        notices.open()
+        refreshNotice()
+    }
+
+    private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source) {
+        var updated = notices
+        guard updated.receive(NotchNotice(id: id, source: source, date: .now, kind: kind)) else { return }
+        let changedVisibleNotice = notices.visible != updated.visible
+        cancelNoticeExit()
+        notices = updated
+        if changedVisibleNotice { refreshNotice() }
+    }
+
+    @objc private func receiveCodexEvent(_ event: Notification) {
+        guard let id = event.userInfo?["id"] as? String,
+              !id.isEmpty, id.utf8.count <= 256,
+              let rawKind = event.userInfo?["kind"] as? String,
+              let kind = NotchNotice.Kind(rawValue: rawKind) else { return }
+        let source = (event.userInfo?["source"] as? String).flatMap(NotchNotice.Source.init(rawValue:)) ?? .codex
+        switch source {
+        case .codex:
+            lastCodexEventDates[kind] = .now
+            guard codexNoticesEnabled else { return }
+        case .claude:
+            guard claudeNoticesEnabled else { return }
+        }
+        receiveNotice(id: id, kind: kind, source: source)
+    }
+
+    private func refreshNotice() {
+        let wasTucked = isTucked
+        updateAutoHide(pointer: NSEvent.mouseLocation)
+        if wasTucked == isTucked { positionPanel() }
+        scheduleNoticeTimeout()
+    }
+
+    private func scheduleNoticeTimeout() {
+        noticeTimeout?.cancel()
+        noticeTimeout = nil
+        guard notices.visible != nil, noticeWidth > 0 || noticeBannerSpace > 0, !isResizingForToggle else { return }
+        let duration = notices.isReviewing ? 2 - noticeExitRetention : Self.noticeDisplayDuration
+        noticeTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(duration)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            if self.notices.isReviewing {
+                self.closeNoticeSummary()
+            } else {
+                self.notices.expire()
+                self.refreshNotice()
+            }
+        }
+    }
+
+    private func closeNoticeSummary() {
+        let retention = noticeExitRetention
+        if retention > 0, noticeWidth > 0 || noticeBannerSpace > 0 {
+            closingNotice = notices.visible
+            noticeExitTask = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(retention)) } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                self.closingNotice = nil
+                self.noticeExitTask = nil
+                self.positionPanel()
+            }
+        }
+        notices.expire()
+        refreshNotice()
+    }
+
+    private func cancelNoticeExit() {
+        noticeExitTask?.cancel()
+        noticeExitTask = nil
+        if closingNotice != nil { closingNotice = nil }
+    }
+
     private var hasCompactTrack = false
     private var isCompactTrackPlaying = false
 
@@ -421,7 +611,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var pinnedApps: [NotchTab]
     @Published var isEditingHome = false {
         didSet {
-            if isEditingHome != oldValue && isExpanded && selectedTab == .home { positionPanel() }
+            guard isEditingHome != oldValue else { return }
+            if !isEditingHome { isShowingCardGallery = false }
+            if isExpanded && selectedTab == .home { positionPanel() }
+        }
+    }
+    @Published var isShowingCardGallery = false {
+        didSet {
+            guard isShowingCardGallery != oldValue, isExpanded, selectedTab == .home else { return }
+            updatePanelObservation()
+            positionPanel()
         }
     }
     @Published var homeLayout: HomeLayout {
@@ -553,7 +752,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     init(defaults: UserDefaults = .standard, buildRevision: String? = nil) {
         self.buildRevision = buildRevision
         let savedApps = defaults.stringArray(forKey: Self.pinnedAppsKey)
-        pinnedApps = NotchTab.apps.filter { savedApps?.contains($0.rawValue) ?? true }
+        pinnedApps = savedApps.map { names in NotchTab.apps.filter { names.contains($0.rawValue) } }
+            ?? NotchTab.defaultPinnedApps
+        let savedRefreshInterval = defaults.integer(forKey: "codex.usage.refreshMinutes")
+        codexRefreshMinutes = CodexUsage.refreshIntervals.contains(savedRefreshInterval)
+            ? savedRefreshInterval : CodexUsage.defaultRefreshInterval
         let savedHome = defaults.data(forKey: Self.homeLayoutKey).flatMap {
             try? JSONDecoder().decode(HomeLayout.self, from: $0)
         }
@@ -619,6 +822,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         motion = NotchMotion(rawValue: savedMotion) ?? legacyMotion[savedMotion] ?? .standard
         lyricTransition = LyricTransition(rawValue: defaults.string(forKey: "notch.lyricTransition") ?? "") ?? .rise
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
+        codexNoticesEnabled = defaults.bool(forKey: "notifications.codex")
+        claudeNoticesEnabled = defaults.bool(forKey: "notifications.claude")
+        noticeBadgeSize = defaults.string(forKey: "notifications.badgeSize").flatMap(NoticeBadgeSize.init(rawValue:)) ?? .regular
+        noticeStyle = defaults.string(forKey: "notifications.style").flatMap(NoticeStyle.init(rawValue:)) ?? .glass
         autoHide = defaults.object(forKey: Self.autoHideKey) as? Bool ?? false
         super.init()
 
@@ -696,6 +903,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         updateDisplayOptions()
         positionPanel()
         panel.orderFrontRegardless()
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(receiveCodexEvent(_:)), name: NotchNotice.agentEvent, object: nil
+        )
         installStatusItem()
         updatePanelObservation()
         updateRevealMonitors()
@@ -709,6 +919,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        DistributedNotificationCenter.default().removeObserver(self)
+        noticeTimeout?.cancel()
+        cancelNoticeExit()
         toggleTransition?.cancel()
         hoverTask?.cancel()
         tuckTask?.cancel()
@@ -754,20 +967,28 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         isExpanded && selectedTab == .home ? homeLayout.cards : []
     }
 
+    private var visibleGalleryKinds: [HomeLayout.Kind] {
+        guard isExpanded, selectedTab == .home, isEditingHome, isShowingCardGallery else { return [] }
+        return HomeLayout.Kind.allCases.filter { kind in !homeLayout.cards.contains { $0.kind == kind } }
+    }
+
     private var observesPlayback: Bool {
         lyricsEnabled || (isExpanded && selectedTab == .music) ||
-            visibleHomeCards.contains { $0.kind == .music } || (!isExpanded && observesCompactMusic)
+            visibleHomeCards.contains { $0.kind == .music } || visibleGalleryKinds.contains(.music) ||
+            (!isExpanded && observesCompactMusic)
     }
 
     private func updatePanelObservation() {
         let statusIsVisible = isExpanded && selectedTab == .status
-        let displaysStatus = statusIsVisible || visibleHomeCards.contains { $0.kind != .music } ||
+        let homeKinds = visibleHomeCards.map(\.kind) + visibleGalleryKinds
+        let displaysStatus = statusIsVisible || homeKinds.contains { $0 != .music && $0 != .codex } ||
             (!isExpanded && resolvedCompactContent == .status)
         let compactShowsDetails = !isExpanded && resolvedCompactContent == .status &&
             (compactStatusMetrics.contains(.disk) || compactStatusMetrics.contains(.network))
-        let homeShowsDetails = visibleHomeCards.contains { $0.kind == .disk || $0.kind == .network }
+        let homeShowsDetails = homeKinds.contains(.disk) || homeKinds.contains(.network)
         systemStatus.setActive(displaysStatus,
-                               includesStorageAndNetwork: statusIsVisible || compactShowsDetails || homeShowsDetails)
+                               includesStorageAndNetwork: statusIsVisible || compactShowsDetails || homeShowsDetails,
+                               showsTrends: homeKinds.contains { $0 == .cpu || $0 == .memory || $0 == .network })
         lyrics.setLyricsEnabled(lyricsEnabled)
         if observesPlayback {
             if lyrics.connection == .off { lyrics.start() }
@@ -817,6 +1038,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         showsSupplementalStatus = false
         supplementalStatusClosingUntil = nil
         if expanded {
+            cancelNoticeExit()
             tuckTask?.cancel()
             tuckTask = nil
             isTucked = false
@@ -831,12 +1053,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         positionPanel(duration: duration)
         if !expanded { updateAutoHide(pointer: NSEvent.mouseLocation) }
+        scheduleNoticeTimeout()
         guard duration > 0 else { return }
         toggleTransition = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
             guard !Task.isCancelled, let self else { return }
             withAnimation(.easeOut(duration: 0.12)) { self.isResizingForToggle = false }
             self.positionPanel()
+            self.scheduleNoticeTimeout()
         }
     }
 
@@ -893,7 +1117,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    private var keepsRevealed: Bool { !autoHide || isExpanded }
+    private var keepsRevealed: Bool { !autoHide || isExpanded || notices.visible != nil }
 
     /// Briefly shows a tucked notch so size adjustments are visible on the real panel.
     private func peek() {
@@ -1084,10 +1308,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         switch selectedTab {
         case .home:
             pageWidth = 488
-            pageHeight = NotchHomeView.contentHeight(homeLayout, editing: isEditingHome)
+            pageHeight = NotchHomeView.contentHeight(homeLayout, editing: isEditingHome, gallery: isShowingCardGallery)
         case .appManager:
-            pageWidth = 320
+            pageWidth = NotchView.appManagerWidth
             pageHeight = NotchView.appManagerHeight
+        case .aiUsage:
+            pageWidth = 488
+            pageHeight = NotchAIUsageView.contentHeight
         case .status:
             pageWidth = 520
             pageHeight = NotchStatusView.contentHeight
@@ -1110,10 +1337,27 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             compactHeight = topInset + max(thickness, contentHeight)
         }
         let mainWidth = isExpanded ? expandedWidth : collapsedWidth
-        let target = CGSize(width: mainWidth + compactDiscSpace,
-                            height: isExpanded ? expandedHeight : compactHeight)
+        let showsBanner = !isExpanded && (notices.visible != nil || closingNotice != nil)
+        let baseWidth = mainWidth + compactDiscSpace
+        let bannerSpace = showsBanner ? Self.noticeBannerHeight + Self.noticeBannerGap : 0
+        let bannerWidth = min(Self.noticeBannerWidth, availableMainWidth)
+        let bannerInset = showsBanner ? max(0, (bannerWidth - mainWidth) / 2) : 0
+        if noticeBannerSpace != bannerSpace { noticeBannerSpace = bannerSpace }
+        if noticeBannerInset != bannerInset { noticeBannerInset = bannerInset }
+        let noticeSpace: CGFloat
+        if showsBanner || (notices.visible == nil && notices.unread == nil && closingNotice == nil) {
+            noticeSpace = 0
+        } else {
+            let rowHeight = isExpanded ? Self.expandedNoticeRowHeight : (showsStatusSummary ? compactStatusBaseHeight : compactHeight)
+            let ideal = notices.isReviewing || closingNotice != nil ? CGFloat(154)
+                : min(rowHeight, noticeBadgeSize.height) + 14 + Self.noticeGap
+            noticeSpace = min(ideal, max(0, (availableWidth - mainWidth) / 2))
+        }
+        if noticeWidth != noticeSpace { noticeWidth = noticeSpace }
+        let target = CGSize(width: baseWidth + noticeSpace + bannerInset * 2,
+                            height: isExpanded ? expandedHeight : compactHeight + bannerSpace)
         let top = screen.frame.maxY
-        var targetFrame = NSRect(x: centerX - mainWidth / 2 - compactDiscSpace, y: top - target.height,
+        var targetFrame = NSRect(x: centerX - mainWidth / 2 - compactDiscSpace - bannerInset, y: top - target.height,
                                  width: target.width, height: target.height)
         let tucked = isTucked && !isExpanded
         if !isExpanded {

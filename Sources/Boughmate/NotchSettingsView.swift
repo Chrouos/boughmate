@@ -26,6 +26,8 @@ struct NotchSettingsView: View {
                         case .notch: notchSettings
                         case .music: musicSettings
                         case .status: statusSettings
+                        case .aiUsage: aiUsageSettings
+                        case .notifications: notificationSettings
                         }
                     }
                     .formStyle(.grouped)
@@ -72,6 +74,43 @@ struct NotchSettingsView: View {
             }
         }
         updateSettings
+    }
+
+    private var notificationSettings: some View {
+        Section(tr("通知")) {
+            Toggle(tr("Codex 通知"), isOn: $controller.codexNoticesEnabled)
+            Toggle(tr("Claude 通知"), isOn: $controller.claudeNoticesEnabled)
+            Picker(tr("通知大小"), selection: $controller.noticeBadgeSize) {
+                ForEach(NoticeBadgeSize.allCases, id: \.self) { size in
+                    Text(tr(size.title)).tag(size)
+                }
+            }
+            Picker(tr("通知風格"), selection: $controller.noticeStyle) {
+                ForEach(NoticeStyle.allCases, id: \.self) { style in
+                    Text(tr(style.title)).tag(style)
+                }
+            }
+            Button(tr("測試通知")) {
+                controller.testNotice(kind: Bool.random() ? .approval : .reply,
+                                      source: NotchNotice.Source.allCases.randomElement() ?? .codex)
+            }
+            .help(tr("隨機預覽批准或完成通知"))
+        }
+    }
+
+    private var aiUsageSettings: some View {
+        Section("AI Usage") {
+            Picker(tr("自動更新間隔"), selection: $controller.codexRefreshMinutes) {
+                ForEach(CodexUsage.refreshIntervals, id: \.self) { minutes in
+                    Text(Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide)
+                        .locale(controller.settingsLanguage.locale)))
+                    .tag(minutes)
+                }
+            }
+            Text(tr("開啟 AI Usage 或首頁的 Codex 卡片時自動更新用量。"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var updateSettings: some View {

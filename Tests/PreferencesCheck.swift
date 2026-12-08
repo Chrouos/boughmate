@@ -95,11 +95,31 @@ enum PreferencesCheck {
         for kind in HomeLayout.Kind.allCases {
             allStatusCards.add(kind)
         }
-        precondition(allStatusCards.cards.count == 7)
+        precondition(allStatusCards.cards.count == HomeLayout.Kind.allCases.count)
         precondition(allStatusCards.cards.contains { $0.kind == .disk })
         precondition(allStatusCards.cards.contains { $0.kind == .network })
         let savedDashboard = try! JSONEncoder().encode(allStatusCards)
         precondition(try! JSONDecoder().decode(HomeLayout.self, from: savedDashboard) == allStatusCards)
+        let priorCodexLayout = Data(#"{"cards":[{"kind":"codex","column":0,"row":2,"width":6,"height":1},{"kind":"cpu","column":0,"row":1,"width":3,"height":1}]}"#.utf8)
+        precondition(try! JSONDecoder().decode(HomeLayout.self, from: priorCodexLayout).cards == [
+            HomeLayout.Card(kind: .codex, row: 2, width: 6),
+            HomeLayout.Card(kind: .cpu, row: 1, width: 3)
+        ])
+        precondition(allStatusCards.cards.contains { $0.kind == .codex })
+        var dropped = HomeLayout()
+        precondition(dropped.insert(.codex, column: 3, row: 1))
+        precondition(dropped.cards.contains(HomeLayout.Card(kind: .codex, column: 3, row: 1)))
+        precondition(dropped.cards.count == 4 && !dropped.insert(.codex, column: 0, row: 0))
+        precondition(Set(dropped.cards.indices.flatMap { a in dropped.cards.indices.filter { $0 > a }.map { (a, $0) } }
+            .map { dropped.cards[$0.0].overlaps(dropped.cards[$0.1]) }) == [false])
+        precondition(fallback.codexRefreshMinutes == 5)
+        fallback.codexRefreshMinutes = 10
+        precondition(NotchController(defaults: defaults).codexRefreshMinutes == 10)
+        precondition(fallback.noticeBadgeSize == .regular && fallback.noticeStyle == .glass)
+        fallback.noticeBadgeSize = .large
+        fallback.noticeStyle = .fade
+        let savedNoticeAppearance = NotchController(defaults: defaults)
+        precondition(savedNoticeAppearance.noticeBadgeSize == .large && savedNoticeAppearance.noticeStyle == .fade)
         precondition(fallback.homeLayout.occupiedRows == 2)
         fallback.homeLayout.add(.battery)
         fallback.homeLayout.add(.battery)
@@ -124,6 +144,9 @@ enum PreferencesCheck {
             HomeLayout.Card(kind: .music, row: 1, width: 6)
         ])
         precondition(fallback.pinnedApps == [.music, .status])
+        fallback.togglePinnedApp(.aiUsage)
+        precondition(NotchController(defaults: defaults).pinnedApps.contains(.aiUsage))
+        fallback.togglePinnedApp(.aiUsage)
         fallback.togglePinnedApp(.music)
         fallback.togglePinnedApp(.appManager)
         let shortcuts = NotchController(defaults: defaults)

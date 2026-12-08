@@ -2,7 +2,17 @@ import Foundation
 
 struct HomeLayout: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case music, cpu, memory, battery, thermal, disk, network
+        case music, cpu, memory, battery, thermal, disk, network, codex
+
+        enum Group: CaseIterable { case media, system, ai }
+
+        var group: Group {
+            switch self {
+            case .music: .media
+            case .cpu, .memory, .battery, .thermal, .disk, .network: .system
+            case .codex: .ai
+            }
+        }
 
         var id: Self { self }
 
@@ -15,6 +25,7 @@ struct HomeLayout: Codable, Equatable {
             case .thermal: "散熱"
             case .disk: "磁碟"
             case .network: "網路"
+            case .codex: "Codex"
             }
         }
 
@@ -27,6 +38,7 @@ struct HomeLayout: Codable, Equatable {
             case .thermal: "thermometer.medium"
             case .disk: "internaldrive"
             case .network: "network"
+            case .codex: "terminal"
             }
         }
     }
@@ -110,6 +122,20 @@ struct HomeLayout: Codable, Equatable {
         guard !cards.contains(where: { $0.kind == kind }),
               let position = availablePositions(for: Card(kind: kind), among: cards).first else { return }
         cards.append(position)
+    }
+
+    /// Adds a card where it was dropped, moving overlapping cards aside, or at the first free cell if that fails.
+    @discardableResult
+    mutating func insert(_ kind: Kind, column: Int, row: Int) -> Bool {
+        guard !cards.contains(where: { $0.kind == kind }),
+              let fallback = availablePositions(for: Card(kind: kind), among: cards).first else { return false }
+        var target = Card(kind: kind)
+        target.column = min(max(0, column), Self.columns - target.width)
+        target.row = min(max(0, row), Self.rows - target.height)
+        let previous = cards
+        cards.append(fallback)
+        if !place(target) { cards = previous + [fallback] }
+        return true
     }
 
     mutating func remove(_ kind: Kind) {
