@@ -2,10 +2,13 @@
 
 ## 目前的實作
 
-- [NotchController](../Sources/Boughmate/NotchController.swift) 管面板定位、互動和偏好。[NotchView](../Sources/Boughmate/NotchView.swift) 負責播放畫面，[NotchSettingsView](../Sources/Boughmate/NotchSettingsView.swift) 負責設定側欄。
+- [NotchController](../Sources/Boughmate/NotchController.swift) 管面板定位、互動和偏好。[NotchView](../Sources/Boughmate/NotchView.swift) 組合分頁、收合內容和通知，[NotchSettingsView](../Sources/Boughmate/NotchSettingsView.swift) 負責設定側欄。[NotchBackground](../Sources/Boughmate/NotchBackground.swift) 在展開與收合時套用背景主題，沿用面板外形和定位。
 - [SystemMedia](../Sources/SystemMedia/SystemMedia.m) 在獨立程序中讀取 macOS 的 Now Playing 狀態，並用 JSON 行向主程式回報。[LyricsPlayback](../Sources/Boughmate/Lyrics.swift) 管理橋接生命週期、播放指令、歌詞查詢與對時。
-- 偏好保存在 `UserDefaults`，包含顯示器、收合尺寸、首頁配置與設定語言。[SettingsLanguage](../Sources/Boughmate/SettingsLanguage.swift) 提供設定與 Status 面板共用的字串。
+- 偏好保存在 `UserDefaults`，包含顯示器、收合尺寸、背景主題、首頁配置、通知與語言。[SettingsLanguage](../Sources/Boughmate/SettingsLanguage.swift) 提供面板、選單與設定共用的字串。
 - 媒體橋接依可見頁面、收合內容、唱片或同步歌詞的需求啟停。LRCLIB 查詢由同步歌詞開關控制。[SystemStatus](../Sources/Boughmate/SystemStatus.swift) 依可見的 Status 或首頁指標啟停採樣。行事曆仍在後續規劃。
+- [HomeLayout](../Sources/Boughmate/HomeLayout.swift) 儲存卡片的格線位置與尺寸，並讀取舊版配置。[NotchHomeView](../Sources/Boughmate/NotchHomeView.swift) 負責小工具預覽及編輯，[HomeMetricCard](../Sources/Boughmate/HomeMetricCard.swift) 依可用空間顯示指標。
+- [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI Usage 頁面或首頁 Codex 卡片顯示時，控制器按設定的間隔更新。
+- [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，透過 macOS 分散式通知交給執行中的 App。控制器依來源開關顯示提示，保留最近一則未讀。
 
 ## 參考版本
 
@@ -27,7 +30,7 @@
 
 1. **縮小中央模型。** 本機預覽版的 [IslandModel.swift](../../dynamic_ledge/Sources/NotchKit/Island/IslandModel.swift) 約 1,278 行，含視窗互動、提醒、功能導覽和服務啟停。新版本讓 panel 管展開與收合，媒體、電腦狀態與行事曆各自管理資料和生命週期。跨功能的呈現規則集中在 resolver。
 2. **讓背景工作隨畫面與功能啟停。** 歌詞以播放位置對齊，在切歌時取消舊查詢，並防止過期結果蓋掉新曲目。系統狀態在卡片可見時採樣，收合時停止，除非使用者明確釘選指標。行事曆在 EventKit 資料改變、喚醒或時區變更時重新整理。
-3. **先用固定 Home 版面。** 卡片內部的功能狀態獨立於卡片位置。確定每天會用哪些功能後，再參考預覽分支的碰撞處理、拖曳和尺寸保存。若加入版面編輯，設定檔應可讀取前一版並對缺失卡片回到合理預設。
+3. **驗證 Home 版面編輯。** 用不同尺寸的卡片驗證碰撞處理、拖曳、重啟後的位置保存，以及由舊版配置升級時的版面。
 4. **用實測確認成本。** App 可執行後記錄三組資料：閒置 60 秒的 CPU 與喚醒、連續開關 panel 是否殘留監聽、睡眠喚醒後的歌曲位置、狀態卡片與下一場活動。原專案的 [PresentationTests](../../dynamic_ledge/Tests/NotchKitTests/PresentationTests.swift) 和 [LayoutTests](../../dynamic_ledge/Tests/NotchKitTests/LayoutTests.swift) 可作為測試範圍參考。
 
 ## 三項功能的原始碼入口
@@ -40,4 +43,4 @@
 
 ## 開發路線
 
-採獨立重做。從 Dynamic Ledge 觀察瀏海視窗、同步歌詞和狀態切換的行為，為 Boughmate 自行設計程式、介面、圖示和互動。以三個明確的選項安排首頁：聽歌、看 Mac、看行程。展開顯示固定區塊，收合只顯示使用者釘選的一項。這是待實機驗證的介面提案，開源授權與第三方來源的處理見 [開源授權](open-source.md)。
+Boughmate 參考 Dynamic Ledge 的瀏海視窗、同步歌詞和狀態切換行為，自行設計程式、介面、圖示和互動。首頁目前可配置音樂、系統指標和 Codex 卡片，後續規劃加入本機行事曆。開源授權與第三方來源的處理見 [開源授權](open-source.md)。

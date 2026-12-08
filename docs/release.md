@@ -13,6 +13,8 @@ bash package-release.sh 0.1.0-preview.1 2
 
 打包完成後，從 ZIP 解壓縮並在 Finder 開啟 `Boughmate.app`，確認圖示與啟動正常。
 
+App 的 **設定 → 一般 → 檢查更新**使用 GitHub 上的原始碼提交比對目前建置。若要更新已安裝的 App，請從 Releases 下載新版 ZIP。
+
 ## 在 GitHub Releases 免費發行測試版
 
 1. 到 [Boughmate Releases](https://github.com/Chrouos/boughmate/releases)，選 **Draft a new release**。

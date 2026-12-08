@@ -21,25 +21,35 @@
 ## 嗨，我是 Boughmate！
 
 平常安靜地待在螢幕上方，需要我的時候，點一下就好
-看看正在播放的音樂、Mac 的狀態，或是打造一個屬於自己的小空間。
+看看正在播放的音樂、Mac 的狀態和 Codex 額度，也可以把常用的小工具放在首頁。
 
 <p align="center">
-  <img src="docs/images/home.png" width="488" alt="Boughmate Home">
+  <img src="docs/images/home.png" width="488" alt="Boughmate 首頁的播放控制、CPU、記憶體和 Codex 小工具">
 </p>
 
 ## 小小的空間，大大的用途
 
 - 🎧 **聽點音樂** — 切歌、調整進度、旋轉唱片，還能看看同步歌詞。
 - 🌱 **照顧你的 Mac** — CPU、記憶體、電池、散熱、磁碟與網路狀態，一眼掌握。
-- 🧩 **打造自己的首頁** — 自由新增、移動、縮放卡片，把喜歡的功能放在順手的位置。
+- 🧩 **打造自己的首頁** — 從小工具預覽點選或拖曳卡片到格線，再調整位置和尺寸。
+- **查看 Codex 額度**：在 AI Usage 查看登入帳號、方案、用量與重設時間，也能把 Codex 小工具加到首頁。
+- **接收助理通知**：接好 Codex 或 Claude Code 的 hook 後，回覆和等待批准的提醒會出現在瀏海下方。
 - 🐦 **安靜地陪著你** — 收合時也能顯示音樂與系統資訊，不佔用多餘的桌面空間。
 - ✨ **照你的習慣生活** — 自訂面板尺寸、顯示位置、互動方式與音樂主題，支援外接螢幕。
 
 <p align="center">
-  <img src="docs/images/status.png" width="520" alt="System Status">
+  <img src="docs/images/status.png" width="520" alt="展開的 Status 面板顯示六項系統指標">
   <br>
-  <img src="docs/images/compact.png" width="515" alt="Compact Mode">
+  <img src="docs/images/compact.png" width="348" alt="收合的 Status 摘要，左側顯示播放中的唱片">
 </p>
+
+<p align="center">
+  <img src="docs/images/ai-usage.png" width="488" alt="使用微雪背景的 AI Usage 頁面，顯示 Codex 範例額度">
+  <br>
+  <img src="docs/images/notification.png" width="348" alt="收合面板下方的 Codex 等待批准通知">
+</p>
+
+截圖來自原始碼建置，Codex 帳號和用量為範例資料。
 
 展開時，是你的工作空間
 收起來的時候，就是一隻安靜的小鳥
@@ -77,9 +87,17 @@ bash run.sh
 ### 調整面板
 
 - **設定 → 一般**可指定螢幕、查看面板目前所在的螢幕，也可選擇 English 或繁體中文。語言會套用到面板、選單與設定，重新啟動後會保留。
+- **設定 → 一般 → 檢查更新**會比對目前建置與 GitHub 上最新的原始碼提交。若要更新已安裝的 App，可從 Releases 下載新版。
 - **設定 → 瀏海**可選自動、音樂、狀態或不顯示收合內容。自動模式會在播放音樂時顯示音樂，其餘時間顯示狀態摘要。也可以選擇點擊或停留展開，或開啟自動隱藏，讓面板在游標移到螢幕上緣中央時出現。
+- **設定 → 瀏海 → 背景主題**提供經典黑、霧面玻璃、透明面與微雪。
 - **設定 → Status**可勾選要顯示的指標，並拖曳上方的範例預覽交換位置。按「調整摘要尺寸」可前往瀏海頁調整寬度與厚度，或恢復依螢幕和指標計算的自動尺寸。有實體瀏海時，部分指標可在游標停留後顯示於瀏海下方的補充列。
 - **設定 → 音樂**可選擇同步歌詞的位置、換行效果、收合唱片和播放面板主題。主題選單旁會顯示當前的色票。
+
+### 設定 Codex 用量與通知
+
+從 **App 總管**開啟 **AI Usage**。Boughmate 透過本機 Codex CLI 讀取已登入的 ChatGPT 帳號用量。AI Usage 或首頁 Codex 卡片顯示時，預設每 5 分鐘更新，可在 **設定 → AI Usage** 調整間隔。
+
+先到 **設定 → 通知**按「測試通知」，確認橫幅的樣式。要接收實際通知，再開啟想用的來源並設定完成與批准事件的 hook。[用量與通知設定指南](docs/module/ai.md)
 
 ## 隱私與權限
 
@@ -88,6 +106,7 @@ bash run.sh
 - 個人偏好儲存在本機
 - 音樂資訊透過 macOS Now Playing 取得
 - 同步歌詞預設關閉。開啟後，Boughmate 會把曲名與演出者送至 LRCLIB 查詢。
+- AI Usage 透過本機 Codex app server 取得帳號和額度資訊。通知 hook 透過 macOS 分散式通知傳送事件類型與識別碼。
 - 在使用其他 App 時透過 Esc 收合面板，需要 macOS 輔助使用權限。媒體橋接使用的 MediaRemote 介面可能隨 macOS 更新而變更。
 
 ## 授權

@@ -15,25 +15,35 @@
 
 ---
 
-Boughmate puts music controls and Mac status at the top of your screen. Open it to switch tracks, seek, or see the full system overview. Collapse it to keep the current song or your chosen metrics in view.
+Boughmate puts music controls, Mac status, and Codex usage at the top of your screen. Open it to switch tracks, check system metrics, or see when your Codex limits reset. Collapse it to keep the current song or your chosen metrics in view.
 
 <p align="center">
-  <img src="docs/images/home.png" width="488" alt="Boughmate Home with a music widget, playback controls, and memory, CPU, and thermal cards">
+  <img src="docs/images/home.png" width="488" alt="Boughmate Home with playback controls and CPU, memory, and Codex widgets">
 </p>
 
 ## What it does
 
-- **Arrange your Home.** Add, move, and resize cards. Give the music card enough room for track controls and a seekable timeline. Use App Manager to pin the tabs you open most.
+- **Arrange your Home.** Click or drag widgets from the gallery onto the grid, then move and resize them. Give the music card enough room for track controls and a seekable timeline. Use App Manager to pin the tabs you open most.
 - **Check your Mac.** Status shows CPU, memory, battery, thermal state, free disk space, and network download and upload rates. Green marks normal readings, with warning colors for low battery, low disk space, or heat.
 - **Choose what stays visible.** Automatic mode shows music during playback and system metrics the rest of the time. You can also fix the preview category and choose individual metrics in Status settings. The preview adapts from icons to values, labels, and progress bars as space allows. With the record enabled, it spins to the left of the panel during playback, including alongside a fixed Status preview.
 - **Follow the lyrics.** Enable synced lyrics in Music settings and choose whether they appear inside or below the notch. The same page controls the record, playback theme, and lyric transitions. The theme picker shows a swatch for the current theme.
-- **Set up your display.** Use the built-in notch or an external display. Choose click or hover to expand, or enable Auto-Hide to keep the panel out of the way until you move the pointer to the top center of the screen.
+- **Check Codex usage.** The AI Usage tab shows the signed-in account, plan, usage limits, and reset times. Add a Codex widget to Home for a quick check.
+- **See agent notifications.** Connect Codex or Claude Code hooks to show replies and approval requests below the notch. An unread marker stays visible after the banner folds away.
+- **Set up your display.** Use the built-in notch or an external display. Choose click or hover to expand, or enable Auto-Hide to reveal the panel when the pointer moves to the top center of the screen. Select Classic Black, Frosted Glass, Transparent, or Light Snow in **Settings → Notch → Background Theme**.
 
 <p align="center">
   <img src="docs/images/status.png" width="520" alt="Boughmate Status expanded into six system metric cards">
   <br>
-  <img src="docs/images/compact.png" width="515" alt="Collapsed Status summary with a separate record on its left">
+  <img src="docs/images/compact.png" width="348" alt="Collapsed Status summary with a separate record on its left">
 </p>
+
+<p align="center">
+  <img src="docs/images/ai-usage.png" width="488" alt="AI Usage showing example Codex limits with the Light Snow background">
+  <br>
+  <img src="docs/images/notification.png" width="348" alt="A Codex approval request beneath the collapsed notch">
+</p>
+
+Screenshots show the source build with sample Codex data.
 
 ## Get started
 
@@ -58,6 +68,8 @@ bash run.sh
 
 The panel appears at the top of your selected display. In automatic mode, Boughmate keeps its current display when possible. Open **Settings → General** to see the active display or switch between English and Traditional Chinese. The choice applies to the panel, menu, and settings and is saved for the next launch.
 
+Use **Settings → General → Check for Updates** to compare your build with the latest source commit on GitHub. Download packaged updates from Releases.
+
 | To do this | Use this |
 | --- | --- |
 | Open the panel | Click it, or hover if you've enabled hover to open. |
@@ -71,9 +83,17 @@ The panel appears at the top of your selected display. In automatic mode, Boughm
 2. In **Settings → Status**, turn metrics on or off and drag the sample preview to swap their positions. The list below the preview keeps a fixed order for easy selection.
 3. Use **Adjust Summary Size** to open the width and height controls in **Notch**. Restore Automatic Size returns to the dimensions calculated for your selected metrics and display. On a MacBook with a physical notch, some metrics can appear on an additional row below the camera area when you hover.
 
+### Set up Codex usage and notifications
+
+Open **AI Usage** from **App Manager**. Boughmate reads usage through the local Codex CLI with your existing ChatGPT sign-in. While the page or the Home widget is visible, usage refreshes every five minutes by default. Change the interval in **Settings → AI Usage**.
+
+In **Settings → Notifications**, use **Test Notification** to preview a banner. Enable each source you want to use and configure its completion and approval hooks. [Hook setup guide](docs/module/ai.md)
+
 ## Privacy and permissions
 
 Preferences stay on your Mac. Boughmate reads local playback information through macOS Now Playing. Synced lyrics are off by default. If you enable them, Boughmate sends the track title and artist to LRCLIB to look up lyrics.
+
+AI Usage queries the local Codex app server for account information and rate limits. Notification hooks pass the event type and identifiers to Boughmate through macOS distributed notifications.
 
 macOS requires Accessibility permission for Esc to collapse the panel while you use another app. Clicking the panel or clicking outside it works as usual. Your player needs to report track and position information to macOS. The media bridge uses the private MediaRemote interface, which can change with macOS updates.
 
