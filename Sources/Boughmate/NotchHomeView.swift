@@ -264,7 +264,18 @@ struct NotchHomeView: View {
                             .frame(width: 27, height: 27)
                             .background(tone.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
                             .accessibilityHidden(true)
-                        cardLabels(title: card.kind.title, value: value(for: card.kind), tone: tone)
+                        if card.kind == .network {
+                            let rate = status.snapshot?.network
+                            VStack(alignment: .leading, spacing: 3) {
+                                NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: 11)
+                                NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: 11)
+                            }
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        } else {
+                            cardLabels(title: card.kind == .disk ? "磁碟可用空間" : card.kind.title,
+                                       value: value(for: card.kind), tone: tone)
+                        }
                     }
                     if card.height > 1, let fraction = fraction(for: card.kind) {
                         ProgressView(value: fraction)
@@ -368,6 +379,8 @@ struct NotchHomeView: View {
         case .memory: return snapshot?.memory == nil ? .unavailable : .normal
         case .battery: return .battery(snapshot?.battery)
         case .thermal: return .thermal(snapshot?.thermal)
+        case .disk: return .disk(snapshot?.disk)
+        case .network: return snapshot?.network == nil ? .unavailable : .normal
         case .music: return .unavailable
         }
     }
@@ -378,7 +391,8 @@ struct NotchHomeView: View {
         case .cpu: return snapshot?.cpu
         case .memory: return snapshot?.memory.map { Double($0.used) / Double($0.total) }
         case .battery: return snapshot?.battery?.fraction
-        case .music, .thermal: return nil
+        case .disk: return snapshot?.disk?.usedFraction
+        case .music, .thermal, .network: return nil
         }
     }
 
@@ -390,6 +404,8 @@ struct NotchHomeView: View {
         case .memory: return snapshot?.memory.map(NotchStatusView.memoryValue) ?? "—"
         case .battery: return NotchStatusView.percent(snapshot?.battery?.fraction)
         case .thermal: return snapshot.map { NotchStatusView.thermalLabel($0.thermal) } ?? "—"
+        case .disk: return snapshot?.disk.map { NotchStatusView.bytes($0.free) } ?? "—"
+        case .network: return "—"
         }
     }
 }

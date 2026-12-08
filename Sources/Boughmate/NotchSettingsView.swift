@@ -261,10 +261,21 @@ struct NotchSettingsView: View {
     @ViewBuilder
     private var musicSettings: some View {
         Section("收合預覽") {
-            Picker("顯示內容", selection: $controller.compactMusicPreview) {
-                ForEach(CompactMusicPreview.allCases, id: \.self) { option in
-                    Text(option.title).tag(option)
+            Picker("歌詞位置", selection: $controller.compactLyricsPlacement) {
+                ForEach(CompactLyricsPlacement.allCases, id: \.self) { placement in
+                    Text(placement.title).tag(placement)
                 }
+            }
+            if controller.compactLyricsPlacement == .inNotch {
+                Picker("顯示內容", selection: $controller.compactMusicPreview) {
+                    ForEach(CompactMusicPreview.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+            } else {
+                Text("開啟同步歌詞後，即使瀏海顯示其他內容，也會在下方顯示歌詞。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Toggle("在收合面板左側顯示唱片", isOn: $controller.compactDiscEnabled)
         }

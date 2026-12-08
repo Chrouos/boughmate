@@ -9,6 +9,16 @@ enum PreferencesCheck {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         precondition(!NotchController(defaults: defaults).lyricsEnabled)
+        precondition(NotchController(defaults: defaults).compactLyricsPlacement == .inNotch)
+        let lyricsSettings = NotchController(defaults: defaults)
+        lyricsSettings.compactMusicPreview = .lyrics
+        lyricsSettings.compactLyricsPlacement = .belowNotch
+        let savedLyricsSettings = NotchController(defaults: defaults)
+        precondition(savedLyricsSettings.compactLyricsPlacement == .belowNotch)
+        precondition(savedLyricsSettings.compactMusicPreview == .lyrics)
+        precondition(!savedLyricsSettings.showsLyricsBelowNotch)
+        savedLyricsSettings.compactLyricsPlacement = .inNotch
+        savedLyricsSettings.compactMusicPreview = .title
         precondition(!NotchController(defaults: defaults).autoHide, "auto-hide is off by default")
         defaults.set("寬", forKey: "notch.width")
         defaults.set("滑鼠停留", forKey: "notch.trigger")
@@ -72,6 +82,15 @@ enum PreferencesCheck {
         compact.setCompactStatusMetric(.cpu, enabled: true)
         let reordered = NotchController(defaults: defaults)
         precondition(reordered.compactStatusMetrics == [.network, .battery, .thermal, .memory, .cpu])
+        var allStatusCards = HomeLayout(cards: [])
+        for kind in HomeLayout.Kind.allCases {
+            allStatusCards.add(kind)
+        }
+        precondition(allStatusCards.cards.count == 7)
+        precondition(allStatusCards.cards.contains { $0.kind == .disk })
+        precondition(allStatusCards.cards.contains { $0.kind == .network })
+        let savedDashboard = try! JSONEncoder().encode(allStatusCards)
+        precondition(try! JSONDecoder().decode(HomeLayout.self, from: savedDashboard) == allStatusCards)
         precondition(fallback.homeLayout.occupiedRows == 2)
         fallback.homeLayout.add(.battery)
         fallback.homeLayout.add(.battery)

@@ -105,7 +105,7 @@ struct NotchStatusView: View {
         .accessibilityElement(children: .combine)
     }
 
-    fileprivate static func bytes<T: BinaryInteger>(_ bytes: T) -> String {
+    static func bytes<T: BinaryInteger>(_ bytes: T) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .decimal)
     }
 
@@ -567,7 +567,7 @@ struct CompactStatusSummary: View {
     }
 }
 
-private struct NetworkRateLabel: View {
+struct NetworkRateLabel: View {
     enum Direction {
         case download, upload
 

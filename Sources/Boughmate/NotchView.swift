@@ -40,6 +40,28 @@ private struct AnimatedLyricLine: View {
     }
 }
 
+struct BelowNotchLyricsView: View {
+    @ObservedObject var controller: NotchController
+
+    var body: some View {
+        if controller.showsLyricsBelowNotch {
+            let playback = controller.lyrics
+            TimelineView(.animation(minimumInterval: 0.25, paused: playback.track?.playing == false)) { context in
+                AnimatedLyricLine(line: playback.lyrics?.line(at: playback.position(at: context.date)),
+                                  style: controller.lyricTransition, height: 26)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 12)
+                    .shadow(color: .black, radius: 2, y: 1)
+                    .shadow(color: .black.opacity(0.85), radius: 4, y: 1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
 struct NotchView: View {
     @ObservedObject var controller: NotchController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -351,7 +373,8 @@ struct NotchView: View {
     @ViewBuilder
     private var compactText: some View {
         let playback = controller.lyrics
-        if controller.compactMusicPreview == .lyrics, let lyrics = playback.lyrics {
+        if controller.compactLyricsPlacement == .inNotch,
+           controller.compactMusicPreview == .lyrics, let lyrics = playback.lyrics {
             TimelineView(.animation(minimumInterval: 0.25, paused: playback.track?.playing != true)) { context in
                 AnimatedLyricLine(line: lyrics.line(at: playback.position(at: context.date)) ?? playback.track?.title,
                                   style: controller.lyricTransition, height: 26)

@@ -139,6 +139,17 @@ enum CompactMusicPreview: String, CaseIterable {
     }
 }
 
+enum CompactLyricsPlacement: String, CaseIterable {
+    case inNotch, belowNotch
+
+    var title: String {
+        switch self {
+        case .inNotch: "瀏海內"
+        case .belowNotch: "瀏海下方"
+        }
+    }
+}
+
 enum CompactStatusMetric: String, CaseIterable, Identifiable {
     case cpu, memory, battery, thermal, disk, network
 
@@ -180,6 +191,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private static let compactStatusIconsOnlyKey = "notch.compactStatusIconsOnly"
     private static let compactContentKey = "notch.compactContent"
     private static let compactMusicPreviewKey = "notch.compactMusicPreview"
+    private static let compactLyricsPlacementKey = "notch.compactLyricsPlacement"
     private static let compactStatusWidthOffsetKey = "notch.compactStatusWidthOffset"
     private static let compactStatusHeightKey = "notch.compactStatusHeight"
     static let compactDiscSize: CGFloat = 22
@@ -374,6 +386,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    @Published var compactLyricsPlacement: CompactLyricsPlacement {
+        didSet {
+            guard compactLyricsPlacement != oldValue else { return }
+            defaults.set(compactLyricsPlacement.rawValue, forKey: Self.compactLyricsPlacementKey)
+            if !isResizingForToggle { positionPanel() }
+        }
+    }
+
+    var showsLyricsBelowNotch: Bool {
+        compactLyricsPlacement == .belowNotch && lyricsEnabled && !isExpanded &&
+            !isTucked && !isResizingForToggle && isCompactTrackPlaying && lyrics.lyrics != nil
+    }
+
     @Published var compactDiscEnabled: Bool {
         didSet {
             guard compactDiscEnabled != oldValue else { return }
@@ -412,7 +437,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             defaults.set(lyricsEnabled, forKey: Self.lyricsPreferenceKey)
             lyricsMenuItem?.state = lyricsEnabled ? .on : .off
             updatePanelObservation()
-            if isExpanded && selectedTab == .music { positionPanel() }
+            if !isResizingForToggle && ((isExpanded && selectedTab == .music) || compactLyricsPlacement == .belowNotch) {
+                positionPanel()
+            }
         }
     }
     @Published var preferredDisplayID: String? {
@@ -478,6 +505,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     let systemStatus = SystemStatus()
     private let defaults: UserDefaults
     private var panel: NotchPanel?
+    private var belowNotchLyricsPanel: NSPanel?
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var lyricsMenuItem: NSMenuItem?
@@ -524,6 +552,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         compactStatusMetrics = legacyMetric.map { [$0] } ?? (validMetrics.isEmpty ? defaultMetrics : validMetrics)
         let storedMusic = defaults.string(forKey: Self.compactMusicPreviewKey) ?? ""
         compactMusicPreview = legacyMusic ?? CompactMusicPreview(rawValue: storedMusic) ?? .title
+        let storedPlacement = defaults.string(forKey: Self.compactLyricsPlacementKey) ?? ""
+        compactLyricsPlacement = CompactLyricsPlacement(rawValue: storedPlacement) ?? .inNotch
         if let content = CompactContent(rawValue: storedContent) {
             compactContent = content
         } else if legacyMusic != nil {
@@ -634,8 +664,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 self.supplementalStatusClosingUntil = nil
                 self.updatePanelObservation()
             }
+            let lyricsVisibilityChanged = self.showsLyricsBelowNotch != (self.belowNotchLyricsPanel?.isVisible ?? false)
             if !self.isResizingForToggle &&
-                ((!self.isExpanded && (previewChanged || discChanged || hadTrack != self.hasCompactTrack)) ||
+                (lyricsVisibilityChanged ||
+                 (!self.isExpanded && (previewChanged || discChanged || hadTrack != self.hasCompactTrack)) ||
                  (self.isExpanded && self.selectedTab == .music && hadTrack != self.hasCompactTrack)) {
                 self.positionPanel()
             }
@@ -709,7 +741,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             (!isExpanded && resolvedCompactContent == .status)
         let compactShowsDetails = !isExpanded && resolvedCompactContent == .status &&
             (compactStatusMetrics.contains(.disk) || compactStatusMetrics.contains(.network))
-        systemStatus.setActive(displaysStatus, includesStorageAndNetwork: statusIsVisible || compactShowsDetails)
+        let homeShowsDetails = visibleHomeCards.contains { $0.kind == .disk || $0.kind == .network }
+        systemStatus.setActive(displaysStatus,
+                               includesStorageAndNetwork: statusIsVisible || compactShowsDetails || homeShowsDetails)
         lyrics.setLyricsEnabled(lyricsEnabled)
         if observesPlayback {
             if lyrics.connection == .off { lyrics.start() }
@@ -777,8 +811,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         toggleTransition = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
             guard !Task.isCancelled, let self else { return }
-            self.positionPanel()
             withAnimation(.easeOut(duration: 0.12)) { self.isResizingForToggle = false }
+            self.positionPanel()
         }
     }
 
@@ -1055,13 +1089,52 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             targetFrame.origin.y = top
         }
         shapeSize = targetFrame.size
+        let caption = prepareLyricsPanel(below: targetFrame.minY, centerX: centerX,
+                                         mainWidth: mainWidth, availableWidth: availableWidth, level: panel.level)
         // Use the same animator for immediate updates so they supersede any in-flight resize.
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             context.timingFunction = CAMediaTimingFunction(name: timing)
             panel.animator().setFrame(targetFrame, display: true)
             panel.animator().alphaValue = tucked ? 0 : 1
+            if let caption {
+                caption.panel.animator().setFrame(caption.frame, display: true)
+            }
         }
+    }
+
+    private func prepareLyricsPanel(below top: CGFloat, centerX: CGFloat, mainWidth: CGFloat,
+                                    availableWidth: CGFloat, level: NSWindow.Level) -> (panel: NSPanel, frame: NSRect)? {
+        guard showsLyricsBelowNotch else {
+            if let caption = belowNotchLyricsPanel, caption.isVisible { caption.orderOut(nil) }
+            return nil
+        }
+        let width = min(availableWidth, max(360, mainWidth))
+        let height: CGFloat = 36
+        let frame = NSRect(x: centerX - width / 2, y: top - height, width: width, height: height)
+        let caption: NSPanel
+        if let existing = belowNotchLyricsPanel {
+            caption = existing
+        } else {
+            caption = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
+            caption.isOpaque = false
+            caption.backgroundColor = .clear
+            caption.hasShadow = false
+            caption.ignoresMouseEvents = true
+            caption.hidesOnDeactivate = false
+            caption.level = level
+            caption.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            let content = NSHostingView(rootView: BelowNotchLyricsView(controller: self))
+            content.sizingOptions = []
+            caption.contentView = content
+            belowNotchLyricsPanel = caption
+        }
+        if !caption.isVisible {
+            caption.setFrame(frame, display: true)
+            caption.orderFrontRegardless()
+        }
+        return (caption, frame)
     }
 }
 

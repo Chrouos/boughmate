@@ -2,7 +2,7 @@ import Foundation
 
 struct HomeLayout: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case music, cpu, memory, battery, thermal
+        case music, cpu, memory, battery, thermal, disk, network
 
         var id: Self { self }
 
@@ -13,6 +13,8 @@ struct HomeLayout: Codable, Equatable {
             case .memory: "記憶體"
             case .battery: "電池"
             case .thermal: "散熱"
+            case .disk: "磁碟"
+            case .network: "網路"
             }
         }
 
@@ -23,6 +25,8 @@ struct HomeLayout: Codable, Equatable {
             case .memory: "memorychip"
             case .battery: "battery.50percent"
             case .thermal: "thermometer.medium"
+            case .disk: "internaldrive"
+            case .network: "network"
             }
         }
     }
