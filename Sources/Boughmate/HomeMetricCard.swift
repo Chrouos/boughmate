@@ -17,7 +17,7 @@ struct HomeMetricCard: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let readingWidth: CGFloat = kind == .disk || kind == .network ? 130 : 90
+            let readingWidth: CGFloat = kind == .disk || kind == .network ? 110 : 90
             Group {
                 if size.width >= readingWidth, size.height >= 96, card.height >= 2 {
                     if card.width >= 3, size.width >= readingWidth + 50 {
@@ -102,34 +102,53 @@ struct HomeMetricCard: View {
         .padding(.vertical, 9)
     }
 
+    // The reading sits beside the title when both fit; otherwise it moves under it so neither is cut off.
     private var large: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                icon
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
-                    if let detail {
-                        Text(detail).font(.system(size: 9)).foregroundStyle(.secondary)
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    largeTitle
+                    Spacer(minLength: 6)
+                    largeValue(size: 22)
                 }
-                .lineLimit(1)
-                Spacer(minLength: 6)
-                if kind == .network {
-                    networkReadings(fontSize: 12)
-                } else {
-                    Text(value)
-                        .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(tone.valueColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
+                VStack(alignment: .leading, spacing: 4) {
+                    largeTitle
+                    largeValue(size: 18)
                 }
             }
             accessory
                 .frame(maxHeight: .infinity)
         }
         .padding(.vertical, 9)
+    }
+
+    private var largeTitle: some View {
+        HStack(spacing: 8) {
+            icon
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
+                if let detail {
+                    Text(detail).font(.system(size: 9)).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            .fixedSize()
+        }
+    }
+
+    @ViewBuilder
+    private func largeValue(size: CGFloat) -> some View {
+        if kind == .network {
+            networkReadings(fontSize: 12).fixedSize()
+        } else {
+            Text(value)
+                .font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(tone.valueColor)
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 
     // MARK: Pieces
@@ -189,8 +208,8 @@ struct HomeMetricCard: View {
             Sparkline(series: [.init(values: trend(kind), color: tone.tint)], fixedMaximum: 1)
         case .network:
             Sparkline(series: [
-                .init(values: history.map { $0.network?.download ?? 0 }, color: NetworkRateLabel.Direction.download.color),
-                .init(values: history.map { $0.network?.upload ?? 0 }, color: NetworkRateLabel.Direction.upload.color)
+                .init(values: history.compactMap { $0.network?.download }, color: NetworkRateLabel.Direction.download.color),
+                .init(values: history.compactMap { $0.network?.upload }, color: NetworkRateLabel.Direction.upload.color)
             ], fixedMaximum: nil)
         case .battery, .disk:
             VStack(alignment: .trailing, spacing: 4) {
@@ -331,8 +350,9 @@ struct Sparkline: View {
         let points = points(values, maximum: maximum, size: size)
         return Path { path in
             guard let first = points.first, let last = points.last else { return }
+            // addLines would start a new subpath; keep one outline from the baseline through every sample.
             path.move(to: CGPoint(x: first.x, y: size.height))
-            path.addLines(points)
+            points.forEach { path.addLine(to: $0) }
             path.addLine(to: CGPoint(x: last.x, y: size.height))
             path.closeSubpath()
         }

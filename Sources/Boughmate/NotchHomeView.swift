@@ -263,9 +263,15 @@ struct NotchHomeView: View {
         let pitch = (width + Self.gap) / CGFloat(HomeLayout.columns)
         return ZStack(alignment: .topLeading) {
             if isEditing {
+                // Outline only the free cells, so empty slots read as drop targets and cards stay clean.
+                let covered = Set(controller.homeLayout.cards.filter { $0.kind != drag?.target.kind }.flatMap { card in
+                    (card.row..<card.row + card.height).flatMap { row in
+                        (card.column..<card.column + card.width).map { row * HomeLayout.columns + $0 }
+                    }
+                })
                 Canvas { context, size in
                     for row in 0..<HomeLayout.rows {
-                        for column in 0..<HomeLayout.columns {
+                        for column in 0..<HomeLayout.columns where !covered.contains(row * HomeLayout.columns + column) {
                             let rect = CGRect(x: CGFloat(column) * pitch, y: CGFloat(row) * (Self.rowHeight + Self.gap),
                                               width: max(0, pitch - Self.gap), height: Self.rowHeight)
                             context.stroke(Path(roundedRect: rect, cornerRadius: 8),
@@ -437,10 +443,13 @@ struct NotchHomeView: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.trailing, isEditing && !preview ? 14 : 0)
+        // Leave the column under the remove and resize buttons free while editing.
+        .padding(.trailing, isEditing && !preview ? 22 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
-            shape.fill(tone.cardFill)
+            // An opaque base keeps the edit grid from showing through the tinted card.
+            shape.fill(.black)
+                .overlay { shape.fill(tone.cardFill) }
                 .overlay { shape.strokeBorder(tone.cardBorder) }
         }
         .contentShape(shape)
@@ -457,54 +466,75 @@ struct NotchHomeView: View {
             let accent = track == nil ? StatusTone.unavailable.tint : controller.playbackTheme.accent
             let artworkSize: CGFloat = showsTransport && geometry.size.height >= 150 ? 44 : 27
 
-            VStack(spacing: 6) {
-                HStack(spacing: 7) {
-                    Group {
-                        if let artwork = playback.artwork {
-                            Image(nsImage: artwork).resizable().scaledToFill()
-                        } else {
-                            Image(systemName: "music.note")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(accent)
-                        }
-                    }
-                    .frame(width: artworkSize, height: artworkSize)
-                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
-                    .accessibilityHidden(true)
-                    cardLabels(title: track?.artist.flatMap { $0.isEmpty ? nil : $0 } ?? language.text("音樂"),
-                               value: track?.title ?? language.text("未播放"), tone: .unavailable)
-                    Spacer(minLength: 0)
-                    if showsInlineTransport {
-                        PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 22, language: language)
-                            .frame(width: 104)
-                    } else if showsPlayButton && !showsTransport {
-                        Button {
-                            playback.send(.toggle)
-                        } label: {
-                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                                .frame(width: 26, height: 26)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isPlaying ? language.text("暫停") : language.text("播放"))
+            if track == nil && geometry.size.height >= 100 {
+                // Nothing playing on a tall card: a centred placeholder instead of one small line.
+                VStack(spacing: 6) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: geometry.size.height >= 160 ? 26 : 20, weight: .semibold))
                         .foregroundStyle(accent)
+                        .frame(width: geometry.size.height >= 160 ? 54 : 42, height: geometry.size.height >= 160 ? 54 : 42)
+                        .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+                        .accessibilityHidden(true)
+                    Text(language.text("未播放"))
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    if geometry.size.width >= 170 {
+                        Text(language.text("在音樂 App 開始播放"))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
                     }
                 }
-                if (showsTransport || showsInlineTransport), let duration = track?.duration, duration > 0 {
-                    TimelineView(.animation(minimumInterval: 0.25, paused: !isPlaying)) { context in
-                        PlaybackProgress(playback: playback, accent: accent,
-                                         position: playback.position(at: context.date), duration: duration,
-                                         showsTimes: geometry.size.width >= 170,
-                                         trackHeight: showsInlineTransport ? 14 : 22, language: language)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 6) {
+                    HStack(spacing: 7) {
+                        Group {
+                            if let artwork = playback.artwork {
+                                Image(nsImage: artwork).resizable().scaledToFill()
+                            } else {
+                                Image(systemName: "music.note")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(accent)
+                            }
+                        }
+                        .frame(width: artworkSize, height: artworkSize)
+                        .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                        .accessibilityHidden(true)
+                        cardLabels(title: track?.artist.flatMap { $0.isEmpty ? nil : $0 } ?? language.text("音樂"),
+                                   value: track?.title ?? language.text("未播放"), tone: .unavailable)
+                        Spacer(minLength: 0)
+                        if showsInlineTransport {
+                            PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 22, language: language)
+                                .frame(width: 104)
+                        } else if showsPlayButton && !showsTransport {
+                            Button {
+                                playback.send(.toggle)
+                            } label: {
+                                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                    .frame(width: 26, height: 26)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(isPlaying ? language.text("暫停") : language.text("播放"))
+                            .foregroundStyle(accent)
+                        }
+                    }
+                    if (showsTransport || showsInlineTransport), let duration = track?.duration, duration > 0 {
+                        TimelineView(.animation(minimumInterval: 0.25, paused: !isPlaying)) { context in
+                            PlaybackProgress(playback: playback, accent: accent,
+                                             position: playback.position(at: context.date), duration: duration,
+                                             showsTimes: geometry.size.width >= 170,
+                                             trackHeight: showsInlineTransport ? 14 : 22, language: language)
+                        }
+                    }
+                    if showsTransport {
+                        PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 26, language: language)
                     }
                 }
-                if showsTransport {
-                    PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 26, language: language)
-                }
+                .padding(.horizontal, showsTransport && geometry.size.width >= 170 ? 8 : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, showsTransport && geometry.size.width >= 170 ? 8 : 0)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         // Keep the real layout while editing so sizes can be judged, but leave clicks to the edit gestures.
         .allowsHitTesting(!isEditing)
@@ -542,11 +572,35 @@ struct NotchHomeView: View {
                                         .background(NotchAIUsageView.tint.opacity(0.14), in: Capsule())
                                 }
                             }
-                            ForEach(windows.indices, id: \.self) { index in
-                                codexWindowRow(windows[index], format: format, showsReset: height >= 160, now: context.date)
+                            if windows.count == 1, let window = windows.first {
+                                // One limit on a tall card: lead with the percentage, then the meter and reset time.
+                                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                    Text(verbatim: format.percent(window.usedPercent))
+                                        .font(.system(size: height >= 160 ? 30 : 24, weight: .semibold, design: .rounded)
+                                            .monospacedDigit())
+                                        .foregroundStyle(StatusTone.codex(window.usedPercent).valueColor)
+                                    Text(verbatim: format.shortTitle(window) + " · " + language.text("已使用"))
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.6))
+                                }
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                codexMeter(window)
+                                if let reset = format.reset(window, now: context.date) {
+                                    Text(verbatim: reset)
+                                        .font(.system(size: 9).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            } else {
+                                ForEach(windows.indices, id: \.self) { index in
+                                    codexWindowRow(windows[index], format: format, showsReset: height >= 160,
+                                                   now: context.date)
+                                }
                             }
                         }
-                        .frame(maxHeight: .infinity, alignment: .center)
+                        .padding(.vertical, 9)
+                        .frame(maxHeight: .infinity, alignment: .top)
                     } else if width >= 195, height >= 44 {
                         // One row: each window gets its reading and meter; four or more columns add the reset time.
                         HStack(spacing: 10) {
@@ -557,9 +611,7 @@ struct NotchHomeView: View {
                                 }
                                 codexWindowRow(windows[index], format: format, showsReset: width >= 270,
                                                now: context.date)
-                                    .frame(maxWidth: width >= 340 && windows.count == 1 ? 220 : .infinity)
                             }
-                            if width >= 340 && windows.count == 1 { Spacer(minLength: 0) }
                         }
                     } else {
                         let window = controller.codexSnapshot?.mostUsed
@@ -612,8 +664,7 @@ struct NotchHomeView: View {
                     .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(tone.valueColor)
             }
-            ProgressView(value: min(max(window.usedPercent, 0), 100), total: 100)
-                .tint(tone.tint)
+            codexMeter(window)
             if showsReset, let reset = format.reset(window, now: now) {
                 Text(verbatim: reset)
                     .font(.system(size: 9).monospacedDigit())
@@ -622,6 +673,19 @@ struct NotchHomeView: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)
+    }
+
+    private func codexMeter(_ window: CodexUsage.Window) -> some View {
+        let tone = StatusTone.codex(window.usedPercent)
+        return GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.1))
+                Capsule().fill(tone.tint.gradient)
+                    .frame(width: geometry.size.width * min(max(window.usedPercent / 100, 0), 1))
+            }
+        }
+        .frame(height: 5)
+        .accessibilityHidden(true)
     }
 
     private var codexStatus: String {

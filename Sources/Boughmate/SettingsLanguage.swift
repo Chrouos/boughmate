@@ -50,6 +50,7 @@ enum SettingsLanguage: String, CaseIterable, Identifiable {
         "重設時間": "Resets",
         "已使用": "Used",
         "剩餘": "Left",
+        "在音樂 App 開始播放": "Start playing in a music app",
         "已回覆": "replied",
         "等待批准": "needs approval",
         "Claude 通知": "Claude notifications",
