@@ -28,6 +28,9 @@ BOUGHMATE_BUILD_DIR="$build_dir" bash run.sh --build-only
 
 app="$staging_dir/Boughmate.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/Resources/docs"
+cp LICENSE "$app/Contents/Resources/"
+cp docs/open-source.md "$app/Contents/Resources/docs/"
 cp "$build_dir/Boughmate" "$build_dir/libBoughmateMedia.dylib" \
     "$build_dir/AppIcon.png" "$app/Contents/MacOS/"
 

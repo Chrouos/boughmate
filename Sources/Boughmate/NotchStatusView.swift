@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NotchStatusView: View {
     @ObservedObject var status: SystemStatus
+    var language: SettingsLanguage = .traditionalChinese
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let cardHeight: CGFloat = 104
@@ -28,16 +29,18 @@ struct NotchStatusView: View {
                        detail: memory.map(Self.memoryValue))
                 metric("磁碟", icon: "internaldrive", value: disk.map { Self.bytes($0.free) } ?? "—",
                        tone: diskTone, fraction: disk?.usedFraction,
-                       detail: disk.map { diskTone.isAlert ? "空間不足" : "可用 · 共 \(Self.bytes($0.total))" })
+                       detail: disk.map { diskTone.isAlert ? language.text("空間不足") :
+                           language.text("可用 · 共 ") + Self.bytes($0.total) })
             }
             GridRow {
                 networkMetric(snapshot?.network)
                 metric("電池", icon: battery?.isCharging == true ? "bolt.fill" : "battery.50percent",
                        value: Self.percent(battery?.fraction), tone: batteryTone,
                        fraction: battery?.fraction,
-                       detail: battery?.isCharging == true ? "充電中" : (batteryTone.isAlert ? "電量偏低" : nil))
+                       detail: battery?.isCharging == true ? language.text("充電中") :
+                           (batteryTone.isAlert ? language.text("電量偏低") : nil))
                 metric("散熱", icon: "thermometer.medium",
-                       value: thermal.map(Self.thermalLabel) ?? "—", tone: .thermal(thermal))
+                       value: thermal.map { language.text(Self.thermalLabel($0)) } ?? "—", tone: .thermal(thermal))
             }
         }
         .padding(.horizontal, 16)
@@ -74,8 +77,8 @@ struct NotchStatusView: View {
 
     private func networkMetric(_ rate: SystemStatus.NetworkRate?) -> some View {
         card("網路", icon: "network", tone: rate == nil ? .unavailable : .normal) {
-            NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: 14)
-            NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: 14)
+            NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: 14, language: language)
+            NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: 14, language: language)
         }
     }
 
@@ -84,7 +87,7 @@ struct NotchStatusView: View {
         let shape = RoundedRectangle(cornerRadius: 15)
         return VStack(alignment: .leading, spacing: 5) {
             Label {
-                Text(title)
+                Text(language.text(title))
                     .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
             } icon: {
                 Image(systemName: icon)
@@ -217,6 +220,7 @@ struct CompactStatusPreview: View {
     let showsSupplemental: Bool
     var supplementalAnimation: Animation?
     var previewSample: SystemStatus.Snapshot?
+    var language: SettingsLanguage = .traditionalChinese
     var swapMetrics: ((CompactStatusMetric, CompactStatusMetric) -> Bool)?
 
     @GestureState private var drag: MetricDrag?
@@ -341,7 +345,7 @@ struct CompactStatusPreview: View {
 
     private func row(_ metrics: [CompactStatusMetric], besideCamera: Bool = false, lifted: Bool = false) -> some View {
         CompactStatusSummary(status: status, metrics: metrics, previewSample: previewSample,
-                             besideCamera: besideCamera, editableOrder: layout.metrics,
+                             language: language, besideCamera: besideCamera, editableOrder: layout.metrics,
                              swapMetrics: lifted ? nil : swapMetrics,
                              draggedMetric: lifted ? nil : drag?.source.metric,
                              highlightedMetric: lifted ? nil : drag?.target)
@@ -353,6 +357,7 @@ struct CompactStatusSummary: View {
     let metrics: [CompactStatusMetric]
     var cameraInset: CGFloat = 0
     var previewSample: SystemStatus.Snapshot?
+    var language: SettingsLanguage = .traditionalChinese
     var besideCamera = false
     var editableOrder: [CompactStatusMetric] = []
     var swapMetrics: ((CompactStatusMetric, CompactStatusMetric) -> Bool)?
@@ -433,7 +438,7 @@ struct CompactStatusSummary: View {
             metricValue(metric, value: NotchStatusView.percent(battery?.fraction), tone: .battery(battery),
                         layout: layout, fraction: battery?.fraction, icon: battery?.isCharging == true ? "bolt.fill" : nil)
         case .thermal:
-            metricValue(metric, value: snapshot.map { NotchStatusView.thermalLabel($0.thermal) } ?? "—",
+            metricValue(metric, value: snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—",
                         tone: .thermal(snapshot?.thermal), layout: layout)
         case .disk:
             metricValue(metric, value: snapshot?.disk.map { compactDiskSpace($0.free) } ?? "—",
@@ -444,9 +449,9 @@ struct CompactStatusSummary: View {
             metricColumn(metric, tone: rate == nil ? .unavailable : .normal, layout: layout,
                          showsIconWithValue: false) {
                 VStack(alignment: .leading, spacing: 2) {
-                    NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: fontSize)
+                    NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: fontSize, language: language)
                         .fixedSize(horizontal: true, vertical: false)
-                    NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: fontSize)
+                    NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: fontSize, language: language)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -477,7 +482,7 @@ struct CompactStatusSummary: View {
                 VStack(spacing: 1) {
                     HStack(spacing: 3) {
                         smallSymbol
-                        Text(metric.title)
+                        Text(language.text(metric.title))
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.68))
                     }
@@ -494,7 +499,7 @@ struct CompactStatusSummary: View {
             }
             .lineLimit(1)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(metric.title)
+            .accessibilityLabel(language.text(metric.title))
             .accessibilityValue(value)
         } else {
             let valueSize: CGFloat = layout.detail == .inline ? 12 : (layout.detail == .value ? 14 : 17)
@@ -503,7 +508,7 @@ struct CompactStatusSummary: View {
                     .font(.system(size: valueSize * layout.scale, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(tone.valueColor)
                     .fixedSize(horizontal: true, vertical: false)
-                    .accessibilityLabel(layout.detail < .labeled ? "\(metric.title) \(value)" : value)
+                    .accessibilityLabel(layout.detail < .labeled ? "\(language.text(metric.title)) \(value)" : value)
                 if layout.detail == .progress, let fraction {
                     Capsule()
                         .fill(.white.opacity(0.16))
@@ -527,7 +532,7 @@ struct CompactStatusSummary: View {
         let iconView = Image(systemName: symbol)
             .foregroundStyle(tone.tint)
         let fallback = iconView.font(.system(size: layout.iconSize, weight: .semibold))
-            .accessibilityLabel(metric.title)
+            .accessibilityLabel(language.text(metric.title))
         let valueIcon = iconView.font(.system(size: 12 * layout.scale, weight: .semibold))
             .accessibilityHidden(true)
         return Group {
@@ -544,7 +549,7 @@ struct CompactStatusSummary: View {
                         VStack(spacing: 2) {
                             if detail >= .labeled {
                                 Label {
-                                    Text(metric == .disk ? "可用空間" : metric.title)
+                                    Text(language.text(metric == .disk ? "可用空間" : metric.title))
                                         .foregroundStyle(.white.opacity(0.72))
                                 } icon: {
                                     iconView
@@ -584,6 +589,7 @@ struct NetworkRateLabel: View {
     let bytesPerSecond: Double?
     let direction: Direction
     let fontSize: CGFloat
+    var language: SettingsLanguage = .traditionalChinese
 
     var body: some View {
         let value = bytesPerSecond.map { rate in
@@ -598,6 +604,6 @@ struct NetworkRateLabel: View {
         }
         .font(.system(size: fontSize, weight: .semibold, design: .rounded).monospacedDigit())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(direction.title) \(value)")
+        .accessibilityLabel("\(language.text(direction.title)) \(value)")
     }
 }

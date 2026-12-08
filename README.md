@@ -1,63 +1,54 @@
 <p align="center">
-  <img src="Resources/AppIcon-transparent.png" width="144" alt="Boughmate">
+  <img src="Resources/AppIcon-transparent.png" width="144" alt="Boughmate icon, a small white bird on a pale blue tile">
 </p>
 
 <h1 align="center">Boughmate</h1>
 
-<p align="center">
-  住在 MacBook 瀏海旁的小夥伴<br>
-  陪你工作、聽歌，順便照顧你的 Mac
-</p>
+<p align="center">A little companion for your MacBook notch.</p>
 
 <p align="center">
   macOS 14+ · Early Preview<br>
-  <a href="#開始使用">開始使用</a> ·
-  <a href="#隱私與權限">隱私與權限</a> ·
-  <a href="README.en.md">English</a>
+  <a href="#get-started">Get started</a> ·
+  <a href="#privacy-and-permissions">Privacy</a> ·
+  <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
 ---
 
-## 嗨，我是 Boughmate！
-
-平常安靜地待在螢幕上方，需要我的時候，點一下就好
-看看正在播放的音樂、Mac 的狀態，或是打造一個屬於自己的小空間。
+Boughmate puts music controls and Mac status at the top of your screen. Open it to switch tracks, seek, or see the full system overview. Collapse it to keep the current song or your chosen metrics in view.
 
 <p align="center">
-  <img src="docs/images/home.png" width="488" alt="Boughmate Home">
+  <img src="docs/images/home.png" width="488" alt="Boughmate Home with a music widget, playback controls, and memory, CPU, and thermal cards">
 </p>
 
-## 小小的空間，大大的用途
+## What it does
 
-- 🎧 **聽點音樂** — 切歌、調整進度、旋轉唱片，還能看看同步歌詞。
-- 🌱 **照顧你的 Mac** — CPU、記憶體、電池、散熱、磁碟與網路狀態，一眼掌握。
-- 🧩 **打造自己的首頁** — 自由新增、移動、縮放卡片，把喜歡的功能放在順手的位置。
-- 🐦 **安靜地陪著你** — 收合時也能顯示音樂與系統資訊，不佔用多餘的桌面空間。
-- ✨ **照你的習慣生活** — 自訂面板尺寸、顯示位置、互動方式與音樂主題，支援外接螢幕。
+- **Arrange your Home.** Add, move, and resize cards. Give the music card enough room for track controls and a seekable timeline. Use App Manager to pin the tabs you open most.
+- **Check your Mac.** Status shows CPU, memory, battery, thermal state, free disk space, and network download and upload rates. Green marks normal readings, with warning colors for low battery, low disk space, or heat.
+- **Choose what stays visible.** Automatic mode shows music during playback and system metrics the rest of the time. You can also fix the preview category and choose individual metrics in Status settings. The preview adapts from icons to values, labels, and progress bars as space allows. With the record enabled, it spins to the left of the panel during playback, including alongside a fixed Status preview.
+- **Follow the lyrics.** Enable synced lyrics in Music settings and choose whether they appear inside or below the notch. The same page controls the record, playback theme, and lyric transitions. The theme picker shows a swatch for the current theme.
+- **Set up your display.** Use the built-in notch or an external display. Choose click or hover to expand, or enable Auto-Hide to keep the panel out of the way until you move the pointer to the top center of the screen.
 
 <p align="center">
-  <img src="docs/images/status.png" width="520" alt="System Status">
+  <img src="docs/images/status.png" width="520" alt="Boughmate Status expanded into six system metric cards">
   <br>
-  <img src="docs/images/compact.png" width="515" alt="Compact Mode">
+  <img src="docs/images/compact.png" width="515" alt="Collapsed Status summary with a separate record on its left">
 </p>
 
-展開時，是你的工作空間
-收起來得時候，就是一隻安靜的小鳥
+## Get started
 
-## 開始使用
+### Download the preview
 
-### 下載測試版
+The current preview supports Apple Silicon Macs running macOS 14 or later.
 
-目前的測試版支援 macOS 14 以上的 Apple Silicon Mac。
+1. Open [GitHub Releases](https://github.com/Chrouos/boughmate/releases) and download `Boughmate-…-macOS-arm64.zip` under **Assets**.
+2. Unzip the download, drag `Boughmate.app` into Applications, and open it in Finder.
 
-1. 到 [GitHub Releases](https://github.com/Chrouos/boughmate/releases)，在測試版的 **Assets** 下載 `Boughmate-…-macOS-arm64.zip`。
-2. 解壓縮，把 `Boughmate.app` 拖到「應用程式」，再從 Finder 開啟。
+Apple has not notarized the preview. macOS may display a warning or block it the first time you open it. [Apple Support](https://support.apple.com/en-us/102445)
 
-測試版尚未經 Apple 公證，首次開啟時 macOS 可能會顯示警告或阻擋。 [Apple 支援](https://support.apple.com/zh-hk/102445)
+### Run from source
 
-### 從原始碼啟動
-
-需要 macOS 14 以上與 Xcode Command Line Tools。
+You'll need macOS 14 or later and the Xcode Command Line Tools.
 
 ```bash
 git clone https://github.com/Chrouos/boughmate.git
@@ -65,18 +56,40 @@ cd boughmate
 bash run.sh
 ```
 
-啟動後，就能在螢幕上方找到我了！
+The panel appears at the top of your selected display. In automatic mode, Boughmate keeps its current display when possible. Open **Settings → General** to see the active display or switch between English and Traditional Chinese. The language choice applies to Settings and the Status panel and is saved for the next launch.
 
-| 想做什麼？ | 怎麼做？ |
+| To do this | Use this |
 | --- | --- |
-| 打聲招呼 | 點擊面板，或將滑鼠停在上方（需啟用） |
-| 讓我安靜一下 | 再點一下、按 Esc 或點擊外部 |
-| 調整我的樣子 | 右鍵面板或從選單列開啟設定 |
-| 今天先到這裡 | 選擇結束 Boughmate。如果是從終端機啟動，也可以按 Control-C。 |
+| Open the panel | Click it, or hover if you've enabled hover to open. |
+| Collapse it | Click again, press Esc, or click outside the panel and settings window. |
+| Open settings | Click the menu bar icon or right-click the panel, then choose **設定⋯**. |
+| Quit | Choose **結束 Boughmate** from either menu, or press Control-C in the terminal that launched it. |
 
-## 隱私與權限
+### Customize the collapsed panel
 
-小鳥沒有偷看你生活的習慣
+1. In **Settings → Notch**, choose **Automatic**, **Music**, **Status**, or **None**. Automatic shows music during playback and the system summary otherwise.
+2. In **Settings → Status**, turn metrics on or off and drag the sample preview to swap their positions. The list below the preview keeps a fixed order for easy selection.
+3. Use **Adjust Summary Size** to open the width and height controls in **Notch**. Restore Automatic Size returns to the dimensions calculated for your selected metrics and display. On a MacBook with a physical notch, some metrics can appear on an additional row below the camera area when you hover.
 
-- 個人偏好儲存在本機
-- 音樂資訊透過 macOS Now Playing 取得
+## Privacy and permissions
+
+Preferences stay on your Mac. Boughmate reads local playback information through macOS Now Playing. Synced lyrics are off by default. If you enable them, Boughmate sends the track title and artist to LRCLIB to look up lyrics.
+
+macOS requires Accessibility permission for Esc to collapse the panel while you use another app. Clicking the panel or clicking outside it works as usual. Your player needs to report track and position information to macOS. The media bridge uses the private MediaRemote interface, which can change with macOS updates.
+
+## Development
+
+```bash
+bash run.sh --build-only
+bash Tests/run.sh --headless
+```
+
+Build output lives in `.build/`. Run `./.build/Boughmate` to launch the last build. From a logged-in macOS desktop, run `bash Tests/run.sh` to include window interaction and animation checks.
+
+[Roadmap](docs/handoff.md) · [Architecture](docs/architecture.md) · [Licensing and third-party sources](docs/open-source.md) (Traditional Chinese) · [Commit conventions](docs/commit-conventions.md)
+
+Thanks to [Dynamic Ledge](https://github.com/shandilyaswagat/dynamic_ledge) for inspiring the notch interactions and README layout.
+
+## License
+
+Boughmate's original core is licensed under the [MIT License](LICENSE). The lyrics implementation is excluded from this grant while its provenance and licensing are under review. See the [licensing scope](docs/open-source.md) for details.

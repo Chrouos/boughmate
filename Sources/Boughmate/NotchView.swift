@@ -172,7 +172,7 @@ struct NotchView: View {
         case .appManager:
             appManager
         case .status:
-            NotchStatusView(status: controller.systemStatus)
+            NotchStatusView(status: controller.systemStatus, language: controller.settingsLanguage)
         case .music:
             if controller.lyrics.track == nil {
                 idleMusicView
@@ -328,7 +328,8 @@ struct NotchView: View {
                                  cameraInset: controller.cameraInset,
                                  rowHeight: controller.compactStatusHeight,
                                  showsSupplemental: controller.showsSupplementalStatus,
-                                 supplementalAnimation: tabMotion == nil ? nil : .easeOut(duration: 0.12))
+                                 supplementalAnimation: tabMotion == nil ? nil : .easeOut(duration: 0.12),
+                                 language: controller.settingsLanguage)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
         } else {

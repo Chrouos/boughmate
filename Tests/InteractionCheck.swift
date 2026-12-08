@@ -181,6 +181,11 @@ enum InteractionCheck {
         }
         if let settings = app.windows.first(where: { $0.title == "Boughmate 設定" }) {
             check(settings.isVisible, "menu action opens settings")
+            controller.settingsLanguage = .english
+            check(settings.title == "Boughmate Settings" && settings.isVisible,
+                  "switching to English updates the open settings window")
+            controller.settingsLanguage = .traditionalChinese
+            check(settings.title == "Boughmate 設定", "switching back restores the Traditional Chinese title")
             app.sendEvent(mouseDown(in: settings))
             check(controller.isExpanded, "settings click preserves expansion")
             settings.orderOut(nil)
@@ -208,6 +213,8 @@ enum InteractionCheck {
             let id = CFUUIDCreateString(nil, uuid) as String
             controller.preferredDisplayID = id
             check(panel.screen == screen, "selection moves panel to \(screen.localizedName)")
+            let displayName = controller.displayOptions.first { $0.id == id }?.name ?? screen.localizedName
+            check(controller.activeDisplayName == displayName, "settings identify the selected display")
             check(NotchController(defaults: defaults).preferredDisplayID == id, "display selection persists")
             controller.compactContent = .status
             let hasCamera = controller.cameraWidth > 0
@@ -305,6 +312,7 @@ enum InteractionCheck {
         controller.applicationDidChangeScreenParameters(Notification(name: NSApplication.didChangeScreenParametersNotification))
         check(panel.screen != nil && controller.preferredDisplayID == disconnectedID,
               "missing display has a fallback and retains its selection")
+        check(controller.activeDisplayName != nil, "settings identify the fallback display")
         controller.preferredDisplayID = nil
         check(NotchController(defaults: defaults).preferredDisplayID == nil, "automatic selection persists")
         outsideWindow.orderOut(nil)

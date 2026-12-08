@@ -209,7 +209,17 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var cameraWidth: CGFloat = 0
     @Published private(set) var collapsedWidth: CGFloat = 148
     @Published private(set) var displayOptions: [DisplayOption] = []
+    @Published private(set) var activeDisplayName: String?
     @Published var settingsCategory: SettingsCategory? = .general
+    @Published var settingsLanguage: SettingsLanguage {
+        didSet {
+            guard settingsLanguage != oldValue else { return }
+            defaults.set(settingsLanguage.rawValue, forKey: "notch.settingsLanguage")
+            settingsWindow?.title = settingsLanguage.text("Boughmate 設定")
+            updateDisplayOptions()
+        }
+    }
+    var shouldRevealStatusSizeInSettings = false
     private var hasCompactTrack = false
     private var isCompactTrackPlaying = false
 
@@ -516,6 +526,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var statusItem: NSStatusItem?
     private var lyricsMenuItem: NSMenuItem?
     private var displayID: NSNumber?
+    private var displayOptionsByNumber: [NSNumber: DisplayOption] = [:]
     private var hoverTask: Task<Void, Never>?
     private var toggleTransition: Task<Void, Never>?
     private var dismissalMonitors: [Any] = []
@@ -547,6 +558,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         homeLayout = savedHome.map { HomeLayout(cards: $0.cards) } ?? HomeLayout()
         self.defaults = defaults
+        settingsLanguage = defaults.string(forKey: "notch.settingsLanguage")
+            .flatMap(SettingsLanguage.init(rawValue:)) ?? .traditionalChinese
         let storedContent = defaults.string(forKey: Self.compactContentKey) ?? ""
         let legacyMusic = CompactMusicPreview(rawValue: storedContent)
         let legacyMetric = CompactStatusMetric(rawValue: storedContent)
@@ -860,7 +873,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "Boughmate 設定"
+            window.title = settingsLanguage.text("Boughmate 設定")
             window.isReleasedWhenClosed = false
             window.contentMinSize = NSSize(width: 540, height: 360)
             let content = NSHostingView(rootView: NotchSettingsView(controller: self))
@@ -990,20 +1003,28 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private static let screenNumber = NSDeviceDescriptionKey("NSScreenNumber")
 
-    private func persistentID(for screen: NSScreen) -> String? {
-        guard let id = screen.deviceDescription[Self.screenNumber] as? NSNumber,
-              let uuid = CGDisplayCreateUUIDFromDisplayID(id.uint32Value)?.takeRetainedValue() else { return nil }
+    private func persistentID(for displayNumber: NSNumber) -> String? {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayNumber.uint32Value)?.takeRetainedValue() else { return nil }
         return CFUUIDCreateString(nil, uuid) as String
     }
 
     private func updateDisplayOptions() {
         let screens = NSScreen.screens
         let nameCounts = Dictionary(grouping: screens, by: \.localizedName)
-        displayOptions = screens.enumerated().compactMap { index, screen in
-            guard let id = persistentID(for: screen) else { return nil }
+        displayOptionsByNumber.removeAll(keepingCapacity: true)
+        let options: [DisplayOption] = screens.enumerated().compactMap { index, screen in
+            guard let number = screen.deviceDescription[Self.screenNumber] as? NSNumber,
+                  let id = persistentID(for: number) else { return nil }
             let name = screen.localizedName
-            let title = nameCounts[name, default: []].count > 1 ? "\(name)（螢幕 \(index + 1)）" : name
-            return DisplayOption(id: id, name: title)
+            let suffix = settingsLanguage == .english ? " (Display \(index + 1))" : "（螢幕 \(index + 1)）"
+            let title = nameCounts[name, default: []].count > 1 ? name + suffix : name
+            let option = DisplayOption(id: id, name: title)
+            displayOptionsByNumber[number] = option
+            return option
+        }
+        displayOptions = options
+        if let displayID, let name = displayOptionsByNumber[displayID]?.name, activeDisplayName != name {
+            activeDisplayName = name
         }
     }
 
@@ -1011,15 +1032,22 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                timing: CAMediaTimingFunctionName = .easeOut) {
         let screens = NSScreen.screens
         let preferredScreen = preferredDisplayID.flatMap { id in
-            screens.first { persistentID(for: $0) == id }
+            screens.first { screen in
+                guard let number = screen.deviceDescription[Self.screenNumber] as? NSNumber else { return false }
+                return displayOptionsByNumber[number]?.id == id
+            }
         }
         let currentScreen = screens.first { screen in
             guard let displayID else { return false }
             return screen.deviceDescription[Self.screenNumber] as? NSNumber == displayID
         }
-        let pointerScreen = screens.first { $0.frame.contains(NSEvent.mouseLocation) }
-        guard let panel, let screen = preferredScreen ?? currentScreen ?? pointerScreen ?? screens.first else { return }
-        displayID = screen.deviceDescription[Self.screenNumber] as? NSNumber
+        guard let panel, let screen = preferredScreen ?? currentScreen ??
+            screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? screens.first else { return }
+        let screenNumber = screen.deviceDescription[Self.screenNumber] as? NSNumber
+        displayID = screenNumber
+        let displayName = screenNumber.flatMap { displayOptionsByNumber[$0]?.name }
+            ?? screen.localizedName
+        if activeDisplayName != displayName { activeDisplayName = displayName }
         let topInset = screen.safeAreaInsets.top
         if cameraInset != topInset { cameraInset = topInset }
         var centerX = screen.frame.midX

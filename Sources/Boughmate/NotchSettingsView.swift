@@ -2,30 +2,42 @@ import SwiftUI
 
 struct NotchSettingsView: View {
     @ObservedObject var controller: NotchController
+    private enum SettingsAnchor {
+        case statusSize
+    }
 
     var body: some View {
         let category = controller.settingsCategory ?? .general
         HStack(spacing: 0) {
             List(SettingsCategory.allCases, selection: $controller.settingsCategory) { item in
-                Label(item.title, systemImage: item.icon)
+                Label(tr(item.title), systemImage: item.icon)
                     .tag(item)
             }
             .listStyle(.sidebar)
             .frame(width: 162)
-            .accessibilityLabel("設定分類")
+            .accessibilityLabel(tr("設定分類"))
 
             Divider()
             VStack(spacing: 0) {
-                Form {
-                    switch category {
-                    case .general: generalSettings
-                    case .notch: notchSettings
-                    case .music: musicSettings
-                    case .status: statusSettings
+                ScrollViewReader { scroll in
+                    Form {
+                        switch category {
+                        case .general: generalSettings
+                        case .notch: notchSettings
+                        case .music: musicSettings
+                        case .status: statusSettings
+                        }
+                    }
+                    .formStyle(.grouped)
+                    .id(category)
+                    .task(id: category) {
+                        guard category == .notch, controller.shouldRevealStatusSizeInSettings else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        scroll.scrollTo(SettingsAnchor.statusSize, anchor: .top)
+                        controller.shouldRevealStatusSizeInSettings = false
                     }
                 }
-                .formStyle(.grouped)
-                .id(category)
 
                 if category == .notch {
                     Divider()
@@ -34,36 +46,45 @@ struct NotchSettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .environment(\.locale, controller.settingsLanguage.locale)
     }
 
     @ViewBuilder
     private var generalSettings: some View {
-        Section("一般") {
-            Picker("顯示螢幕", selection: $controller.preferredDisplayID) {
-                Text("自動").tag(nil as String?)
+        Section(tr("一般")) {
+            Picker(tr("語言"), selection: $controller.settingsLanguage) {
+                ForEach(SettingsLanguage.allCases) { language in
+                    Text(verbatim: language.name).tag(language)
+                }
+            }
+            Picker(tr("顯示螢幕"), selection: $controller.preferredDisplayID) {
+                Text(tr("自動")).tag(nil as String?)
                 ForEach(controller.displayOptions) { display in
                     Text(display.name).tag(Optional(display.id))
                 }
                 if let preferred = controller.preferredDisplayID,
                    !controller.displayOptions.contains(where: { $0.id == preferred }) {
-                    Text("指定螢幕未連線").tag(Optional(preferred))
+                    Text(tr("指定螢幕未連線")).tag(Optional(preferred))
                 }
+            }
+            if let current = controller.activeDisplayName {
+                LabeledContent(tr("目前使用"), value: current)
             }
         }
         updateSettings
     }
 
     private var updateSettings: some View {
-        Section("更新") {
-            LabeledContent("目前建置") {
+        Section(tr("更新")) {
+            LabeledContent(tr("目前建置")) {
                 HStack(spacing: 10) {
-                    Text(controller.buildRevision.map { String($0.prefix(7)) } ?? "未知")
+                    Text(controller.buildRevision.map { String($0.prefix(7)) } ?? tr("未知"))
                         .monospaced()
                         .foregroundStyle(.secondary)
                     Button {
                         Task { await controller.checkForUpdates() }
                     } label: {
-                        Label("檢查更新", systemImage: "arrow.clockwise")
+                        Label(tr("檢查更新"), systemImage: "arrow.clockwise")
                     }
                     .disabled(controller.updateCheck.isChecking)
                 }
@@ -74,12 +95,12 @@ struct NotchSettingsView: View {
             case .checking:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
-                    Text("正在檢查更新…")
+                    Text(tr("正在檢查更新…"))
                 }
                 .foregroundStyle(.secondary)
             case .finished(let result):
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(result.comparison.title)
+                    Text(tr(result.comparison.title))
                         .font(.callout.weight(.semibold))
                     Text(verbatim: result.latest.title)
                         .textSelection(.enabled)
@@ -89,13 +110,13 @@ struct NotchSettingsView: View {
                         }
                         Text(result.latest.date, format: .dateTime.year().month().day())
                         Spacer()
-                        Link("查看最新提交", destination: result.latest.webURL)
+                        Link(tr("查看最新提交"), destination: result.latest.webURL)
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
             case .failed:
-                Text("暫時無法檢查更新，請稍後再試。")
+                Text(tr("暫時無法檢查更新，請稍後再試。"))
                     .foregroundStyle(.secondary)
             }
         }
@@ -106,45 +127,64 @@ struct NotchSettingsView: View {
 
     @ViewBuilder
     private var notchSettings: some View {
-        Section("收合內容") {
-            Picker("顯示內容", selection: $controller.compactContent) {
+        Section(tr("收合內容")) {
+            Picker(tr("顯示內容"), selection: $controller.compactContent) {
                 ForEach(CompactContent.allCases, id: \.self) { option in
-                    Text(option.title).tag(option)
+                    Text(tr(option.title)).tag(option)
+                }
+            }
+            if controller.compactContent == .automatic {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("目前顯示：") + tr(controller.resolvedCompactContent.title))
+                        .font(.callout)
+                    Text(tr("播放音樂時顯示音樂，其餘時間顯示狀態摘要。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
 
         if controller.hasStatusPreview {
-            Section("狀態摘要尺寸") {
-                statusPreview
+            Section(tr("狀態摘要尺寸")) {
+                statusPreview(allowsReordering: false)
+                if controller.resolvedCompactContent != .status {
+                    Text(tr("切換到狀態摘要時會套用這組尺寸。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 statusSizeControls
-                Button("恢復自動尺寸", action: controller.resetCompactStatusSize)
-                    .disabled(controller.compactStatusSizeIsDefault)
+                if controller.compactStatusSizeIsDefault {
+                    Label(tr("目前使用自動尺寸"), systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Button(tr("恢復自動尺寸"), action: controller.resetCompactStatusSize)
+                }
             }
+            .id(SettingsAnchor.statusSize)
         }
 
         if controller.compactContent != .status {
-            Section(controller.compactContent == .none ? "收合尺寸" : "音樂收合尺寸") {
-                if controller.compactContent != .automatic { preview }
-                LabeledContent("寬度") {
+            Section(controller.compactContent == .none ? tr("收合尺寸") : tr("音樂收合尺寸")) {
+                compactSizePreview
+                LabeledContent(tr("寬度")) {
                     let width = controller.compactContent == .none ? controller.collapsedWidth :
                         controller.configuredMusicPreviewWidth
                     HStack {
                         Slider(value: $controller.widthAdjustment, in: NotchController.widthRange, step: 1)
-                            .accessibilityLabel("收合寬度")
-                            .accessibilityValue("\(Int(width)) 點")
-                        measurement("\(Int(width)) 點")
+                            .accessibilityLabel(tr("收合寬度"))
+                            .accessibilityValue(points(width))
+                        measurement(points(width))
                     }
                 }
-                LabeledContent("厚度") {
+                LabeledContent(tr("厚度")) {
                     HStack {
                         Slider(value: $controller.thickness, in: NotchController.thicknessRange, step: 1)
-                            .accessibilityLabel("收合厚度")
-                            .accessibilityValue("\(Int(controller.thickness)) 點")
-                        measurement("\(Int(controller.thickness)) 點")
+                            .accessibilityLabel(tr("收合厚度"))
+                            .accessibilityValue(points(controller.thickness))
+                        measurement(points(controller.thickness))
                     }
                 }
-                Button("恢復預設尺寸") {
+                Button(tr("恢復預設尺寸")) {
                     controller.widthAdjustment = 0
                     controller.thickness = 28
                 }
@@ -152,26 +192,27 @@ struct NotchSettingsView: View {
             }
         }
 
-        Section("互動") {
+        Section(tr("互動")) {
             Toggle(isOn: $controller.autoHide) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("自動隱藏")
-                    Text("平常收在螢幕頂端，滑鼠移到上緣中央時滑出，移開後收回。")
+                    Text(tr("自動隱藏"))
+                    Text(tr("平常收在螢幕頂端，滑鼠移到上緣中央時滑出，移開後收回。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            Picker("展開方式", selection: $controller.trigger) {
+            Picker(tr("展開方式"), selection: $controller.trigger) {
                 ForEach(NotchTrigger.allCases, id: \.self) { option in
-                    Text(option.title).tag(option)
+                    Text(tr(option.title)).tag(option)
                 }
             }
             if controller.trigger == .hover {
-                LabeledContent("停留延遲") {
+                LabeledContent(tr("停留延遲")) {
                     HStack {
                         Slider(value: $controller.hoverDelay, in: NotchController.hoverDelayRange, step: 0.05)
-                            .accessibilityLabel("停留延遲")
-                        measurement("\(controller.hoverDelay.formatted(.number.precision(.fractionLength(2)))) 秒")
+                            .accessibilityLabel(tr("停留延遲"))
+                            .accessibilityValue(hoverDelayReading)
+                        measurement(hoverDelayReading)
                     }
                 }
             }
@@ -180,20 +221,32 @@ struct NotchSettingsView: View {
 
     @ViewBuilder
     private var statusSettings: some View {
-        Section("收合預覽") {
-            statusPreview
+        Section(tr("收合預覽")) {
+            statusPreview(allowsReordering: true)
+            if controller.hasStatusPreview {
+                Button(tr("調整摘要尺寸")) {
+                    controller.shouldRevealStatusSizeInSettings = true
+                    controller.settingsCategory = .notch
+                }
+            }
         }
 
-        Section("顯示項目") {
+        Section(tr("顯示項目")) {
+            let selected = controller.compactStatusMetrics
             ForEach(CompactStatusMetric.allCases) { metric in
                 Toggle(isOn: Binding(get: {
                     controller.compactStatusMetrics.contains(metric)
                 }, set: {
                     controller.setCompactStatusMetric(metric, enabled: $0)
                 })) {
-                    Label(metric.title, systemImage: metric.icon)
+                    Label(tr(metric.title), systemImage: metric.icon)
                 }
-                .disabled(controller.compactStatusMetrics == [metric])
+                .disabled(selected == [metric])
+            }
+            if selected.count == 1 {
+                Text(tr("至少保留一項指標。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -205,15 +258,18 @@ struct NotchSettingsView: View {
         network: .init(download: 68_000, upload: 12_000)
     )
 
-    private var statusPreview: some View {
+    private func statusPreview(allowsReordering: Bool) -> some View {
         let width = controller.compactStatusWidth
         let layout = controller.compactStatusLayout
         let showsSupplemental = layout.hasCamera && !layout.supplemental.isEmpty
         let height = controller.compactStatusBaseHeight + (showsSupplemental ? controller.compactStatusRevealHeight : 0)
-        let preview = CompactStatusPreview(status: controller.systemStatus, layout: layout,
+        var preview = CompactStatusPreview(status: controller.systemStatus, layout: layout,
                                            cameraInset: controller.cameraInset, rowHeight: controller.compactStatusHeight,
                                            showsSupplemental: showsSupplemental, previewSample: Self.statusSample,
-                                           swapMetrics: { controller.swapCompactStatusMetrics($0, $1) })
+                                           language: controller.settingsLanguage)
+        if allowsReordering {
+            preview.swapMetrics = { controller.swapCompactStatusMetrics($0, $1) }
+        }
         return VStack(alignment: .leading, spacing: 5) {
             GeometryReader { geometry in
                 let scale = min(1, geometry.size.width / width)
@@ -224,7 +280,9 @@ struct NotchSettingsView: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
             }
             .frame(height: height)
-            Text(layout.metrics.count > 1 ? "拖曳上方指標交換位置 · 示範數據" : "版面預覽使用示範數據")
+            Text(allowsReordering && layout.metrics.count > 1
+                 ? tr("範例資料 · 拖曳指標可交換位置")
+                 : tr("範例資料 · 預覽會依視窗寬度縮放"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -232,27 +290,27 @@ struct NotchSettingsView: View {
 
     private var statusSizeControls: some View {
         Group {
-            LabeledContent("摘要寬度") {
+            LabeledContent(tr("摘要寬度")) {
                 HStack {
                     Slider(value: $controller.compactStatusWidth, in: controller.compactStatusWidthRange, step: 1)
-                        .accessibilityLabel("摘要寬度")
-                        .accessibilityValue("\(Int(controller.compactStatusWidth)) 點")
-                    measurement("\(Int(controller.compactStatusWidth)) 點")
+                        .accessibilityLabel(tr("摘要寬度"))
+                        .accessibilityValue(points(controller.compactStatusWidth))
+                    measurement(points(controller.compactStatusWidth))
                 }
             }
             let layout = controller.compactStatusLayout
             if !layout.supplemental.isEmpty {
-                let thicknessLabel = layout.hasCamera ? "補充列厚度" : "摘要厚度"
+                let thicknessLabel = layout.hasCamera ? tr("補充列厚度") : tr("摘要厚度")
                 LabeledContent(thicknessLabel) {
                     HStack {
                         Slider(value: $controller.compactStatusHeight, in: controller.compactStatusHeightRange, step: 1)
                             .accessibilityLabel(thicknessLabel)
-                            .accessibilityValue("\(Int(controller.compactStatusHeight)) 點")
-                        measurement("\(Int(controller.compactStatusHeight)) 點")
+                            .accessibilityValue(points(controller.compactStatusHeight))
+                        measurement(points(controller.compactStatusHeight))
                     }
                 }
             }
-            Text("空間較小時只顯示圖示，放大後依序加入數值、標籤與進度條。")
+            Text(tr("空間較小時只顯示圖示，放大後依序加入數值、標籤與進度條。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -260,60 +318,71 @@ struct NotchSettingsView: View {
 
     @ViewBuilder
     private var musicSettings: some View {
-        Section("收合預覽") {
-            Picker("歌詞位置", selection: $controller.compactLyricsPlacement) {
+        Section(tr("收合預覽")) {
+            Picker(tr("歌詞位置"), selection: $controller.compactLyricsPlacement) {
                 ForEach(CompactLyricsPlacement.allCases, id: \.self) { placement in
-                    Text(placement.title).tag(placement)
+                    Text(tr(placement.title)).tag(placement)
                 }
             }
             if controller.compactLyricsPlacement == .inNotch {
-                Picker("顯示內容", selection: $controller.compactMusicPreview) {
+                Picker(tr("顯示內容"), selection: $controller.compactMusicPreview) {
                     ForEach(CompactMusicPreview.allCases, id: \.self) { option in
-                        Text(option.title).tag(option)
+                        Text(tr(option.title)).tag(option)
                     }
                 }
             } else {
-                Text("開啟同步歌詞後，即使瀏海顯示其他內容，也會在下方顯示歌詞。")
+                Text(tr("開啟同步歌詞後，即使瀏海顯示其他內容，也會在下方顯示歌詞。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Toggle("在收合面板左側顯示唱片", isOn: $controller.compactDiscEnabled)
+            Toggle(tr("在收合面板左側顯示唱片"), isOn: $controller.compactDiscEnabled)
         }
 
-        Section("播放面板") {
-            Picker("播放面板主題", selection: $controller.playbackTheme) {
-                ForEach(PlaybackTheme.allCases, id: \.self) { theme in
-                    Text(theme.title).tag(theme)
+        Section(tr("播放面板")) {
+            LabeledContent(tr("播放面板主題")) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(controller.playbackTheme.accent)
+                        .overlay { Circle().strokeBorder(.primary.opacity(0.2)) }
+                        .frame(width: 14, height: 14)
+                        .accessibilityHidden(true)
+
+                    Picker(tr("播放面板主題"), selection: $controller.playbackTheme) {
+                        ForEach(PlaybackTheme.allCases, id: \.self) { theme in
+                            Text(tr(theme.title)).tag(theme)
+                        }
+                    }
+                    .labelsHidden()
                 }
             }
         }
 
-        Section("音樂") {
+        Section(tr("音樂")) {
             VStack(alignment: .leading, spacing: 6) {
                 Toggle(isOn: $controller.lyricsEnabled) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("同步歌詞")
-                        Text("開啟後，曲名與演出者會送至 LRCLIB 查詢。")
+                        Text(tr("同步歌詞"))
+                        Text(tr("開啟後，曲名與演出者會送至 LRCLIB 查詢。"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 if let message = controller.lyrics.lyricsMessage {
                     HStack {
-                        Text(message)
+                        Text(tr(message))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         if controller.lyrics.connection.canReconnect {
-                            Button("重新偵測", action: controller.reconnectPlayback)
+                            Button(tr("重新偵測"), action: controller.reconnectPlayback)
                         } else if controller.lyrics.status == .offline {
-                            Button("重試歌詞", action: controller.lyrics.retryLyrics)
+                            Button(tr("重試歌詞"), action: controller.lyrics.retryLyrics)
                         }
                     }
                 }
             }
-            Picker("歌詞換行", selection: $controller.lyricTransition) {
+            Picker(tr("歌詞換行"), selection: $controller.lyricTransition) {
                 ForEach(LyricTransition.allCases, id: \.self) { option in
-                    Text(option.title).tag(option)
+                    Text(tr(option.title)).tag(option)
                 }
             }
         }
@@ -322,39 +391,62 @@ struct NotchSettingsView: View {
     private var notchFooter: some View {
         HStack {
             Spacer()
-            Button(controller.isExpanded ? "試播收合" : "試播展開", action: controller.toggle)
-                .buttonStyle(.borderedProminent)
+            Button(controller.isExpanded ? tr("收合面板") : tr("展開面板"), action: controller.toggle)
+                .buttonStyle(.bordered)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.bar)
     }
 
-    private var preview: some View {
+    private var compactSizePreview: some View {
         let border = RoundedRectangle(cornerRadius: 10)
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8)
-        return VStack(spacing: 0) {
-            HStack(spacing: controller.compactDiscGap * 0.5) {
-                if controller.compactDiscSpace > 0 {
-                    Circle().fill(.black)
-                        .frame(width: controller.compactDiscDiameter * 0.5,
-                               height: controller.compactDiscDiameter * 0.5)
-                }
-                shape.fill(.black)
-                    .overlay {
-                        if controller.isExpanded && controller.selectedTab == .music {
-                            shape.fill(controller.playbackTheme.panelFill)
-                        }
+        let showsMusic = controller.compactContent != .none
+        let width = showsMusic ? controller.configuredMusicPreviewWidth : controller.collapsedWidth
+        let inset = controller.cameraInset
+        let besideCamera = controller.cameraWidth > 0 &&
+            width >= controller.cameraWidth + 2 * NotchController.minimumCompactMusicSideWidth
+        let rowHeight = max(controller.thickness, showsMusic ? NotchController.compactTextHeight : 0)
+        let height = showsMusic && besideCamera ? max(inset, rowHeight) : inset + rowHeight
+        return GeometryReader { geometry in
+            let scale = min(1, geometry.size.width / max(1, width))
+            shape.fill(.black)
+                .overlay(alignment: showsMusic && besideCamera ? .leading : .bottom) {
+                    if showsMusic {
+                        Text(tr("範例曲目"))
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .frame(height: NotchController.compactTextHeight)
                     }
-                    .frame(width: (controller.shapeSize.width - controller.compactDiscSpace) * 0.5,
-                           height: controller.shapeSize.height * 0.5)
-            }
+                }
+                .frame(width: width, height: height)
+                .clipShape(shape)
+                .scaleEffect(scale, anchor: .top)
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
         }
-        .frame(maxWidth: .infinity, minHeight: 100, maxHeight: 100, alignment: .top)
+        .frame(height: height + 8)
         .background(.quaternary, in: border)
         .clipShape(border)
         .overlay { border.strokeBorder(.quaternary) }
         .accessibilityHidden(true)
+    }
+
+    private func tr(_ text: String) -> String {
+        controller.settingsLanguage.text(text)
+    }
+
+    private func points(_ value: CGFloat) -> String {
+        "\(Int(value)) " + (controller.settingsLanguage == .english ? "pt" : "點")
+    }
+
+    private var hoverDelayReading: String {
+        let value = controller.hoverDelay.formatted(
+            .number.precision(.fractionLength(2)).locale(controller.settingsLanguage.locale)
+        )
+        return value + (controller.settingsLanguage == .english ? " s" : " 秒")
     }
 
     private func measurement(_ value: String) -> some View {

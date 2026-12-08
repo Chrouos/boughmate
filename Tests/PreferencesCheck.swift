@@ -8,6 +8,15 @@ enum PreferencesCheck {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
+        let languageSettings = NotchController(defaults: defaults)
+        precondition(languageSettings.settingsLanguage == .traditionalChinese)
+        languageSettings.settingsLanguage = .english
+        precondition(NotchController(defaults: defaults).settingsLanguage == .english)
+        languageSettings.settingsLanguage = .traditionalChinese
+        precondition(NotchController(defaults: defaults).settingsLanguage == .traditionalChinese)
+        defaults.set("unsupported", forKey: "notch.settingsLanguage")
+        precondition(NotchController(defaults: defaults).settingsLanguage == .traditionalChinese)
+
         precondition(!NotchController(defaults: defaults).lyricsEnabled)
         precondition(NotchController(defaults: defaults).compactLyricsPlacement == .inNotch)
         let lyricsSettings = NotchController(defaults: defaults)

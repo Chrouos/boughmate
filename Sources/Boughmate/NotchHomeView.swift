@@ -403,7 +403,8 @@ struct NotchHomeView: View {
         case .cpu: return NotchStatusView.percent(snapshot?.cpu)
         case .memory: return snapshot?.memory.map(NotchStatusView.memoryValue) ?? "—"
         case .battery: return NotchStatusView.percent(snapshot?.battery?.fraction)
-        case .thermal: return snapshot.map { NotchStatusView.thermalLabel($0.thermal) } ?? "—"
+        case .thermal:
+            return snapshot.map { controller.settingsLanguage.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
         case .disk: return snapshot?.disk.map { NotchStatusView.bytes($0.free) } ?? "—"
         case .network: return "—"
         }

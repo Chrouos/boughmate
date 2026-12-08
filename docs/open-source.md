@@ -1,8 +1,10 @@
-# 開源授權提案
+# 開源授權
 
 ## 專案授權
 
-建議用 **GPL-3.0-only**。你可以持有自己原創程式碼的著作權、使用自己的品牌，再用標準 GPL 授權大家使用、修改及散布。GPL 的重點是有人分發受 GPL 涵蓋的修改版時，收件人也能依 GPL 取得對應原始碼並享有相同自由。私人修改沒有公開義務。若希望收件人未來可自行選用新版 GPL，才選 `GPL-3.0-or-later`。本文件記錄暫定選擇，正式授權以發布前加入的 `LICENSE` 與檔案聲明為準。[GPL v3 條文](https://opensource.org/license/gpl-3.0)
+Boughmate 的原創核心程式碼採用 [MIT 授權](../LICENSE)，範圍為 `Sources/Boughmate/` 中除 `Lyrics.swift` 外的現有原創程式碼，以及原創的媒體橋接 `Sources/SystemMedia/SystemMedia.m`。
+
+[`Sources/Boughmate/Lyrics.swift`](../Sources/Boughmate/Lyrics.swift) 的實作曾參考 Dynamic Ledge，來源與授權仍待確認，因此整個檔案暫時排除於這次 MIT 授權範圍。第三方程式碼與素材依各自的授權條款處理。
 
 ## 參考與來源
 
@@ -12,4 +14,4 @@
 
 ## 首次發布
 
-確認授權版本及著作權標示名稱後，把完整 GPL v3 條文放入 repo 根目錄的 `LICENSE`，並在 README 與原創程式碼使用一致的授權聲明。若發布 DMG，讓收件人可從該版本的發布頁依 GPL 條款取得對應原始碼及必要的建置腳本。第三方程式碼與素材照各自條款保留聲明。
+在發行含歌詞實作的版本前，確認歌詞模組的程式碼來源與適用條款，並據此決定整個發行版本的授權方式。散布 MIT 核心時，附上著作權聲明與 MIT 授權全文。第三方程式碼與素材照各自條款保留聲明。
