@@ -56,14 +56,14 @@ cd boughmate
 bash run.sh
 ```
 
-The panel appears at the top of your selected display. In automatic mode, Boughmate keeps its current display when possible. Open **Settings → General** to see the active display or switch between English and Traditional Chinese. The language choice applies to Settings and the Status panel and is saved for the next launch.
+The panel appears at the top of your selected display. In automatic mode, Boughmate keeps its current display when possible. Open **Settings → General** to see the active display or switch between English and Traditional Chinese. The choice applies to the panel, menu, and settings and is saved for the next launch.
 
 | To do this | Use this |
 | --- | --- |
 | Open the panel | Click it, or hover if you've enabled hover to open. |
 | Collapse it | Click again, press Esc, or click outside the panel and settings window. |
-| Open settings | Click the menu bar icon or right-click the panel, then choose **設定⋯**. |
-| Quit | Choose **結束 Boughmate** from either menu, or press Control-C in the terminal that launched it. |
+| Open settings | Click the menu bar icon or right-click the panel, then choose **Settings…** (**設定⋯** in Traditional Chinese). |
+| Quit | Choose **Quit Boughmate** from either menu, or press Control-C in the terminal that launched it. |
 
 ### Customize the collapsed panel
 

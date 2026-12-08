@@ -216,6 +216,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard settingsLanguage != oldValue else { return }
             defaults.set(settingsLanguage.rawValue, forKey: "notch.settingsLanguage")
             settingsWindow?.title = settingsLanguage.text("Boughmate 設定")
+            if let statusItem { updateStatusMenu(for: statusItem) }
             updateDisplayOptions()
         }
     }
@@ -722,23 +723,27 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         item.button?.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled",
                                      accessibilityDescription: "Boughmate")
         item.button?.toolTip = "Boughmate"
+        statusItem = item
+        updateStatusMenu(for: item)
+    }
 
+    private func updateStatusMenu(for item: NSStatusItem) {
         let menu = NSMenu()
-        let settings = NSMenuItem(title: "設定⋯", action: #selector(showSettings), keyEquivalent: ",")
+        let settings = NSMenuItem(title: settingsLanguage.text("設定⋯"), action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
-        let lyricsItem = NSMenuItem(title: "同步歌詞（LRCLIB）", action: #selector(toggleLyrics), keyEquivalent: "")
+        let lyricsItem = NSMenuItem(title: settingsLanguage.text("同步歌詞（LRCLIB）"),
+                                    action: #selector(toggleLyrics), keyEquivalent: "")
         lyricsItem.target = self
         lyricsItem.state = lyricsEnabled ? .on : .off
         menu.addItem(lyricsItem)
         lyricsMenuItem = lyricsItem
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "結束 Boughmate", action: #selector(NSApplication.terminate(_:)),
+        let quit = NSMenuItem(title: settingsLanguage.text("結束 Boughmate"), action: #selector(NSApplication.terminate(_:)),
                               keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
         item.menu = menu
-        statusItem = item
     }
 
     @objc private func toggleLyrics() {

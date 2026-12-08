@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NotchHomeView: View {
     @ObservedObject var controller: NotchController
+    private var language: SettingsLanguage { controller.settingsLanguage }
     @ObservedObject var status: SystemStatus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var drag: CardDrag?
@@ -30,12 +31,12 @@ struct NotchHomeView: View {
             Group {
                 if controller.homeLayout.cards.isEmpty {
                     if isEditing {
-                        Text("選擇上方的卡片來新增").font(.callout).foregroundStyle(.secondary)
+                        Text(language.text("選擇上方的卡片來新增")).font(.callout).foregroundStyle(.secondary)
                     } else {
                         Button {
                             controller.isEditingHome = true
                         } label: {
-                            Label("新增首頁卡片", systemImage: "plus.square")
+                            Label(language.text("新增首頁卡片"), systemImage: "plus.square")
                                 .padding(.horizontal, 10)
                                 .frame(height: Self.headerHeight)
                                 .modifier(HomeEditHover(animates: animatesHover))
@@ -59,17 +60,18 @@ struct NotchHomeView: View {
     private var addCardChoices: some View {
         let hasRoom = controller.homeLayout.hasRoom
         return HStack(spacing: 5) {
-            Text("新增")
+            Text(language.text("新增"))
                 .foregroundStyle(.white.opacity(0.62))
                 .accessibilityHidden(true)
             ForEach(availableCards) { kind in
+                let addLabel = language.text("新增") + (language == .english ? " " : "") + language.text(kind.title)
                 Button {
                     controller.homeLayout.add(kind)
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: kind.icon)
                             .accessibilityHidden(true)
-                        Text(kind.title)
+                        Text(language.text(kind.title))
                     }
                     .padding(.horizontal, 7)
                     .frame(height: Self.headerHeight)
@@ -78,8 +80,8 @@ struct NotchHomeView: View {
                 .buttonStyle(.plain)
                 .disabled(!hasRoom)
                 .opacity(hasRoom ? 1 : 0.45)
-                .accessibilityLabel("新增\(kind.title)")
-                .help(hasRoom ? "新增\(kind.title)" : "首頁沒有足夠空間")
+                .accessibilityLabel(addLabel)
+                .help(hasRoom ? addLabel : language.text("首頁沒有足夠空間"))
             }
         }
         .lineLimit(1)
@@ -155,7 +157,7 @@ struct NotchHomeView: View {
         cardContent(card)
             .gesture(cardGesture(card, pitch: pitch, resizes: false))
             .overlay(alignment: .topTrailing) {
-                editButton("minus.circle.fill", label: "移除\(card.kind.title)") {
+                editButton("minus.circle.fill", label: language.text("移除") + language.text(card.kind.title)) {
                     controller.homeLayout.remove(card.kind)
                 }
                 .padding(2)
@@ -168,19 +170,19 @@ struct NotchHomeView: View {
                     .modifier(HomeEditHover(animates: animatesHover, restingOpacity: 0.06))
                     .gesture(cardGesture(card, pitch: pitch, resizes: true))
                     .padding(2)
-                    .help("拖曳調整大小")
+                    .help(language.text("拖曳調整大小"))
                     .accessibilityHidden(true)
             }
             .contextMenu {
-                Button("往左移") { shift(card, columns: -1) }.disabled(card.column == 0)
-                Button("往右移") { shift(card, columns: 1) }.disabled(card.column + card.width == HomeLayout.columns)
-                Button("往上移") { shift(card, rows: -1) }.disabled(card.row == 0)
-                Button("往下移") { shift(card, rows: 1) }.disabled(card.row + card.height == HomeLayout.rows)
-                Button("加寬") { resize(card, columns: 1) }.disabled(card.column + card.width == HomeLayout.columns)
-                Button("縮窄") { resize(card, columns: -1) }.disabled(card.width == HomeLayout.minimumWidth)
-                Button("加高") { resize(card, rows: 1) }
+                Button(language.text("往左移")) { shift(card, columns: -1) }.disabled(card.column == 0)
+                Button(language.text("往右移")) { shift(card, columns: 1) }.disabled(card.column + card.width == HomeLayout.columns)
+                Button(language.text("往上移")) { shift(card, rows: -1) }.disabled(card.row == 0)
+                Button(language.text("往下移")) { shift(card, rows: 1) }.disabled(card.row + card.height == HomeLayout.rows)
+                Button(language.text("加寬")) { resize(card, columns: 1) }.disabled(card.column + card.width == HomeLayout.columns)
+                Button(language.text("縮窄")) { resize(card, columns: -1) }.disabled(card.width == HomeLayout.minimumWidth)
+                Button(language.text("加高")) { resize(card, rows: 1) }
                     .disabled(card.height == HomeLayout.maximumHeight || card.row + card.height == HomeLayout.rows)
-                Button("縮短") { resize(card, rows: -1) }.disabled(card.height == 1)
+                Button(language.text("縮短")) { resize(card, rows: -1) }.disabled(card.height == 1)
             }
     }
 
@@ -267,13 +269,13 @@ struct NotchHomeView: View {
                         if card.kind == .network {
                             let rate = status.snapshot?.network
                             VStack(alignment: .leading, spacing: 3) {
-                                NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: 11)
-                                NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: 11)
+                                NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: 11, language: language)
+                                NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: 11, language: language)
                             }
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                         } else {
-                            cardLabels(title: card.kind == .disk ? "磁碟可用空間" : card.kind.title,
+                            cardLabels(title: card.kind == .disk ? language.text("磁碟可用空間") : language.text(card.kind.title),
                                        value: value(for: card.kind), tone: tone)
                         }
                     }
@@ -322,11 +324,11 @@ struct NotchHomeView: View {
                     .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
                     .clipShape(RoundedRectangle(cornerRadius: 9))
                     .accessibilityHidden(true)
-                    cardLabels(title: track?.artist.flatMap { $0.isEmpty ? nil : $0 } ?? "音樂",
-                               value: track?.title ?? "未播放", tone: .unavailable)
+                    cardLabels(title: track?.artist.flatMap { $0.isEmpty ? nil : $0 } ?? language.text("音樂"),
+                               value: track?.title ?? language.text("未播放"), tone: .unavailable)
                     Spacer(minLength: 0)
                     if showsInlineTransport {
-                        PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 22)
+                        PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 22, language: language)
                             .frame(width: 104)
                     } else if showsPlayButton && !showsTransport {
                         Button {
@@ -337,7 +339,7 @@ struct NotchHomeView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(isPlaying ? "暫停" : "播放")
+                        .accessibilityLabel(isPlaying ? language.text("暫停") : language.text("播放"))
                         .foregroundStyle(accent)
                     }
                 }
@@ -346,11 +348,11 @@ struct NotchHomeView: View {
                         PlaybackProgress(playback: playback, accent: accent,
                                          position: playback.position(at: context.date), duration: duration,
                                          showsTimes: geometry.size.width >= 170,
-                                         trackHeight: showsInlineTransport ? 14 : 22)
+                                         trackHeight: showsInlineTransport ? 14 : 22, language: language)
                     }
                 }
                 if showsTransport {
-                    PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 26)
+                    PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 26, language: language)
                 }
             }
             .padding(.horizontal, showsTransport && geometry.size.width >= 170 ? 8 : 0)
@@ -399,12 +401,12 @@ struct NotchHomeView: View {
     private func value(for kind: HomeLayout.Kind) -> String {
         let snapshot = status.snapshot
         switch kind {
-        case .music: return controller.lyrics.track?.title ?? "未播放"
+        case .music: return controller.lyrics.track?.title ?? language.text("未播放")
         case .cpu: return NotchStatusView.percent(snapshot?.cpu)
         case .memory: return snapshot?.memory.map(NotchStatusView.memoryValue) ?? "—"
         case .battery: return NotchStatusView.percent(snapshot?.battery?.fraction)
         case .thermal:
-            return snapshot.map { controller.settingsLanguage.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
+            return snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
         case .disk: return snapshot?.disk.map { NotchStatusView.bytes($0.free) } ?? "—"
         case .network: return "—"
         }
@@ -413,6 +415,7 @@ struct NotchHomeView: View {
 
 struct HomeEditToggle: View {
     @ObservedObject var controller: NotchController
+    private var language: SettingsLanguage { controller.settingsLanguage }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -421,7 +424,7 @@ struct HomeEditToggle: View {
         Button {
             controller.isEditingHome.toggle()
         } label: {
-            Label(editing ? "完成" : "編輯", systemImage: editing ? "checkmark" : "slider.horizontal.3")
+            Label(editing ? language.text("完成") : language.text("編輯"), systemImage: editing ? "checkmark" : "slider.horizontal.3")
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .padding(.horizontal, 9)
                 .frame(height: 28)

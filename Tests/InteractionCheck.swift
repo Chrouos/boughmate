@@ -184,8 +184,13 @@ enum InteractionCheck {
             controller.settingsLanguage = .english
             check(settings.title == "Boughmate Settings" && settings.isVisible,
                   "switching to English updates the open settings window")
+            check(statusItem?.menu?.item(at: 0)?.title == "Settings…" &&
+                  statusItem?.menu?.items.last?.title == "Quit Boughmate",
+                  "switching to English updates the menu bar")
             controller.settingsLanguage = .traditionalChinese
             check(settings.title == "Boughmate 設定", "switching back restores the Traditional Chinese title")
+            check(statusItem?.menu?.item(at: 0)?.title == "設定⋯",
+                  "switching back restores the Traditional Chinese menu bar")
             app.sendEvent(mouseDown(in: settings))
             check(controller.isExpanded, "settings click preserves expansion")
             settings.orderOut(nil)

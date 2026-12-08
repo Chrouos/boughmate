@@ -72,6 +72,8 @@ struct NotchView: View {
         return duration > 0 ? .easeInOut(duration: duration) : nil
     }
 
+    private var language: SettingsLanguage { controller.settingsLanguage }
+
     private var accent: Color { controller.playbackTheme.accent }
     static let headerHeight: CGFloat = 56
     static let appManagerHeight: CGFloat = 100
@@ -98,7 +100,7 @@ struct NotchView: View {
                 .contentShape(outline)
         }
         .buttonStyle(NotchButtonStyle())
-        .accessibilityLabel(controller.isExpanded ? "收合 Boughmate" : "展開 Boughmate")
+        .accessibilityLabel(controller.isExpanded ? language.text("收合 Boughmate") : language.text("展開 Boughmate"))
         .overlay(alignment: .bottom) {
             if !controller.isExpanded && !controller.isResizingForToggle && controller.showsCompactText {
                 compactContent.transition(.opacity)
@@ -130,8 +132,8 @@ struct NotchView: View {
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
-                        .help("設定")
-                        .accessibilityLabel("設定")
+                        .help(language.text("設定"))
+                        .accessibilityLabel(language.text("設定"))
                     }
                     .padding(.horizontal, 12)
                     .padding(.top, controller.cameraInset + 8)
@@ -153,13 +155,13 @@ struct NotchView: View {
                 .padding(.top, controller.resolvedCompactContent == .status
                          ? (controller.compactStatusBaseHeight - diameter) / 2
                          : 0)
-                .accessibilityLabel(controller.lyrics.track?.playing == true ? "播放中，展開 Boughmate" : "已暫停，展開 Boughmate")
+                .accessibilityLabel(controller.lyrics.track?.playing == true ? language.text("播放中，展開 Boughmate") : language.text("已暫停，展開 Boughmate"))
             }
         }
         .onHover(perform: controller.hoverChanged)
         .contextMenu {
-            Button("設定⋯", action: controller.showSettings)
-            Button("結束 Boughmate") { NSApp.terminate(nil) }
+            Button(language.text("設定⋯"), action: controller.showSettings)
+            Button(language.text("結束 Boughmate")) { NSApp.terminate(nil) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -191,7 +193,7 @@ struct NotchView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: tab.icon)
-                        Text(tab == .appManager ? "總管" : tab.rawValue)
+                        Text(tab == .appManager ? language.text("總管") : language.text(tab.rawValue))
                             .lineLimit(1)
                     }
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -203,8 +205,8 @@ struct NotchView: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help(tab.rawValue)
-                .accessibilityLabel(tab.rawValue)
+                .help(language.text(tab.rawValue))
+                .accessibilityLabel(language.text(tab.rawValue))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -216,7 +218,7 @@ struct NotchView: View {
         HStack(spacing: 12) {
             ForEach(NotchTab.apps, id: \.self) { app in
                 let pinned = controller.pinnedApps.contains(app)
-                let pinLabel = pinned ? "取消釘選\(app.rawValue)" : "釘選\(app.rawValue)"
+                let pinLabel = language.text(pinned ? "取消釘選" : "釘選") + language.text(app.rawValue)
                 let tint = app == .music ? accent : Color(red: 0.51, green: 0.79, blue: 1)
                 let tile = RoundedRectangle(cornerRadius: 18)
                 ZStack(alignment: .topTrailing) {
@@ -228,7 +230,7 @@ struct NotchView: View {
                                 .font(.system(size: 21, weight: .semibold))
                                 .foregroundStyle(tint)
                                 .accessibilityHidden(true)
-                            Text(app.rawValue)
+                            Text(language.text(app.rawValue))
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                         }
                         .frame(width: 104, height: 84)
@@ -236,7 +238,7 @@ struct NotchView: View {
                         .overlay { tile.strokeBorder(tint.opacity(0.18)).allowsHitTesting(false) }
                         .contentShape(tile)
                     }
-                    .help(app.rawValue)
+                    .help(language.text(app.rawValue))
                     Button {
                         controller.togglePinnedApp(app)
                     } label: {
@@ -259,11 +261,11 @@ struct NotchView: View {
     private var idleMusicView: some View {
         HStack(spacing: 10) {
             Image(systemName: "waveform").foregroundStyle(accent)
-            Text(controller.lyrics.connection.title)
+            Text(language.text(controller.lyrics.connection.title))
                 .font(.system(size: 14, weight: .medium))
             Spacer()
             if controller.lyrics.connection.canReconnect {
-                Button("重新偵測", action: controller.reconnectPlayback)
+                Button(language.text("重新偵測"), action: controller.reconnectPlayback)
                     .buttonStyle(.plain)
                     .foregroundStyle(accent)
             }
@@ -273,7 +275,7 @@ struct NotchView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("設定")
+            .accessibilityLabel(language.text("設定"))
         }
         .padding(.horizontal, 20)
         .frame(height: Self.idleMusicHeight - 16)
@@ -294,7 +296,7 @@ struct NotchView: View {
                 if let duration = playback.track?.duration, duration > 0 {
                     if controller.lyricsEnabled {
                         AnimatedLyricLine(
-                            line: playback.status == .ready ? line : playback.lyricsMessage,
+                            line: playback.status == .ready ? line : playback.lyricsMessage.map(language.text),
                             style: playback.status == .ready ? controller.lyricTransition : .off,
                             height: Self.lyricHeight,
                             alignment: .leading
@@ -306,10 +308,10 @@ struct NotchView: View {
                         .padding(.leading, artworkWidth + artworkSpacing)
                         .allowsHitTesting(false)
                     }
-                    PlaybackProgress(playback: playback, accent: accent, position: position, duration: duration)
+                    PlaybackProgress(playback: playback, accent: accent, position: position, duration: duration, language: language)
                 }
                 if playback.track?.title?.isEmpty == false {
-                    PlaybackControls(playback: playback, accent: accent, isPlaying: playback.track?.playing == true)
+                    PlaybackControls(playback: playback, accent: accent, isPlaying: playback.track?.playing == true, language: language)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -452,6 +454,7 @@ struct PlaybackControls: View {
     let accent: Color
     let isPlaying: Bool
     var buttonHeight: CGFloat = 32
+    var language: SettingsLanguage = .traditionalChinese
 
     var body: some View {
         HStack(spacing: 5) {
@@ -475,8 +478,8 @@ struct PlaybackControls: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .help(label)
+        .accessibilityLabel(language.text(label))
+        .help(language.text(label))
     }
 }
 
@@ -487,6 +490,7 @@ struct PlaybackProgress: View {
     let duration: Double
     var showsTimes = true
     var trackHeight: CGFloat = 22
+    var language: SettingsLanguage = .traditionalChinese
     @GestureState private var scrubPosition: Double?
 
     var body: some View {
@@ -511,7 +515,7 @@ struct PlaybackProgress: View {
                         }
                 )
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("播放進度")
+                .accessibilityLabel(language.text("播放進度"))
                 .accessibilityValue(elapsed)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
