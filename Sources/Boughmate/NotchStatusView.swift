@@ -183,11 +183,181 @@ struct CompactStatusRowPlacement: Layout {
     }
 }
 
+struct CompactStatusLayout {
+    let metrics: [CompactStatusMetric]
+    let cameraWidth: CGFloat
+
+    var hasCamera: Bool { cameraWidth > 0 }
+    var leading: CompactStatusMetric? { hasCamera ? metrics.first : nil }
+    var trailing: CompactStatusMetric? { hasCamera ? metrics.dropFirst().first : nil }
+    var supplemental: [CompactStatusMetric] { hasCamera ? Array(metrics.dropFirst(2)) : metrics }
+
+    private var rowCount: CGFloat {
+        CGFloat(hasCamera ? max(0, metrics.count - 2) : metrics.count)
+    }
+
+    var minimumWidth: CGFloat {
+        let count = rowCount
+        let rowWidth = count * 22 + max(0, count - 1) * 4 + 16
+        return max(hasCamera ? cameraWidth + 2 * (22 + 16) : 0, rowWidth)
+    }
+
+    var automaticWidth: CGFloat {
+        max(hasCamera ? cameraWidth + 2 * 64 : 0, rowCount * 80)
+    }
+}
+
+struct CompactStatusPreview: View {
+    static let supplementalPadding: CGFloat = 5
+
+    let status: SystemStatus
+    let layout: CompactStatusLayout
+    let cameraInset: CGFloat
+    let rowHeight: CGFloat
+    let showsSupplemental: Bool
+    var supplementalAnimation: Animation?
+    var previewSample: SystemStatus.Snapshot?
+    var swapMetrics: ((CompactStatusMetric, CompactStatusMetric) -> Bool)?
+
+    @GestureState private var drag: MetricDrag?
+
+    private struct MetricSlot {
+        let metric: CompactStatusMetric
+        let bounds: CGRect
+        let besideCamera: Bool
+    }
+
+    private struct MetricDrag {
+        let source: MetricSlot
+        let target: CompactStatusMetric?
+        let translation: CGSize
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            if let swapMetrics, layout.metrics.count > 1 {
+                let slots = metricSlots(in: geometry.size)
+                panelContent(width: geometry.size.width)
+                    .clipped()
+                    .contentShape(Rectangle())
+                    .gesture(reorderGesture(slots: slots, swapMetrics: swapMetrics))
+                    .overlay {
+                        if let drag {
+                            row([drag.source.metric], besideCamera: drag.source.besideCamera, lifted: true)
+                                .frame(width: drag.source.bounds.width, height: drag.source.bounds.height)
+                                .background(.black, in: RoundedRectangle(cornerRadius: 7))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.3))
+                                }
+                                .position(x: drag.source.bounds.midX + drag.translation.width,
+                                          y: drag.source.bounds.midY + drag.translation.height)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+            } else {
+                panelContent(width: geometry.size.width)
+                    .clipped()
+            }
+        }
+    }
+
+    private func metricSlots(in size: CGSize) -> [MetricSlot] {
+        var slots: [MetricSlot] = []
+        if layout.hasCamera {
+            let sideWidth = max(0, (size.width - layout.cameraWidth) / 2)
+            if let metric = layout.leading {
+                slots.append(.init(metric: metric, bounds: CGRect(x: 0, y: 0, width: sideWidth, height: cameraInset),
+                                   besideCamera: true))
+            }
+            if let metric = layout.trailing {
+                slots.append(.init(metric: metric, bounds: CGRect(x: size.width - sideWidth, y: 0,
+                                                                width: sideWidth, height: cameraInset),
+                                   besideCamera: true))
+            }
+            guard showsSupplemental else { return slots }
+        }
+        let metrics = layout.supplemental
+        guard !metrics.isEmpty else { return slots }
+        let width = size.width / CGFloat(metrics.count)
+        let top = layout.hasCamera ? cameraInset + Self.supplementalPadding : 0
+        let height = layout.hasCamera ? rowHeight : size.height
+        for (index, metric) in metrics.enumerated() {
+            slots.append(.init(metric: metric, bounds: CGRect(x: CGFloat(index) * width, y: top,
+                                                            width: width, height: height),
+                               besideCamera: false))
+        }
+        return slots
+    }
+
+    private func reorderGesture(slots: [MetricSlot], swapMetrics: @escaping (CompactStatusMetric, CompactStatusMetric) -> Bool) -> some Gesture {
+        DragGesture(minimumDistance: 3)
+            .updating($drag) { value, state, _ in
+                guard let source = slots.first(where: { $0.bounds.contains(value.startLocation) }) else { return }
+                let target = slots.first { $0.metric != source.metric && $0.bounds.contains(value.location) }
+                state = MetricDrag(source: source, target: target?.metric, translation: value.translation)
+            }
+            .onEnded { value in
+                guard let source = slots.first(where: { $0.bounds.contains(value.startLocation) }),
+                      let target = slots.first(where: { $0.bounds.contains(value.location) }) else { return }
+                _ = swapMetrics(source.metric, target.metric)
+            }
+    }
+
+    @ViewBuilder
+    private func panelContent(width: CGFloat) -> some View {
+        if layout.hasCamera {
+            let sideWidth = max(0, (width - layout.cameraWidth) / 2)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    side(layout.leading).frame(width: sideWidth)
+                    Color.clear.frame(width: layout.cameraWidth)
+                        .accessibilityHidden(true)
+                    side(layout.trailing).frame(width: sideWidth)
+                }
+                .frame(height: cameraInset)
+                if !layout.supplemental.isEmpty {
+                    row(layout.supplemental)
+                        .frame(height: rowHeight)
+                        .padding(.vertical, Self.supplementalPadding)
+                        .opacity(showsSupplemental ? 1 : 0)
+                        .animation(supplementalAnimation, value: showsSupplemental)
+                        .accessibilityHidden(!showsSupplemental)
+                }
+            }
+        } else {
+            row(layout.supplemental)
+        }
+    }
+
+    @ViewBuilder
+    private func side(_ metric: CompactStatusMetric?) -> some View {
+        if let metric {
+            row([metric], besideCamera: true)
+        } else {
+            Color.clear.accessibilityHidden(true)
+        }
+    }
+
+    private func row(_ metrics: [CompactStatusMetric], besideCamera: Bool = false, lifted: Bool = false) -> some View {
+        CompactStatusSummary(status: status, metrics: metrics, previewSample: previewSample,
+                             besideCamera: besideCamera, editableOrder: layout.metrics,
+                             swapMetrics: lifted ? nil : swapMetrics,
+                             draggedMetric: lifted ? nil : drag?.source.metric,
+                             highlightedMetric: lifted ? nil : drag?.target)
+    }
+}
+
 struct CompactStatusSummary: View {
     @ObservedObject var status: SystemStatus
     let metrics: [CompactStatusMetric]
     var cameraInset: CGFloat = 0
     var previewSample: SystemStatus.Snapshot?
+    var besideCamera = false
+    var editableOrder: [CompactStatusMetric] = []
+    var swapMetrics: ((CompactStatusMetric, CompactStatusMetric) -> Bool)?
+    var draggedMetric: CompactStatusMetric?
+    var highlightedMetric: CompactStatusMetric?
 
     private struct MetricLayout {
         let detail: CompactStatusDetail
@@ -215,16 +385,34 @@ struct CompactStatusSummary: View {
         GeometryReader { geometry in
             let spacing: CGFloat = 4
             let contentHeight = max(0, geometry.size.height - cameraInset)
-            let padding: CGFloat = contentHeight < 18 ? 6 : 8
+            let padding: CGFloat = besideCamera ? 4 : (contentHeight < 18 ? 6 : 8)
             let gaps = CGFloat(max(0, metrics.count - 1)) * spacing
             let cellWidth = max(0, (geometry.size.width - 2 * padding - gaps) / CGFloat(max(1, metrics.count)))
             let snapshot = previewSample ?? status.snapshot
             CompactStatusRowPlacement(cameraInset: cameraInset) {
                 HStack(spacing: spacing) {
                     ForEach(metrics) { metric in
-                        metricView(metric, snapshot: snapshot,
-                                   layout: MetricLayout(metric: metric, width: cellWidth, height: contentHeight))
+                        let content = metricView(metric, snapshot: snapshot,
+                                                 layout: MetricLayout(metric: metric, width: cellWidth, height: contentHeight))
                             .frame(width: cellWidth)
+                        if let swapMetrics, let index = editableOrder.firstIndex(of: metric) {
+                            content
+                                .frame(height: contentHeight)
+                                .opacity(draggedMetric == metric ? 0.25 : 1)
+                                .background {
+                                    if highlightedMetric == metric {
+                                        RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.17))
+                                    }
+                                }
+                                .accessibilityAdjustableAction { direction in
+                                    let neighbor = direction == .increment ? index + 1 : index - 1
+                                    if editableOrder.indices.contains(neighbor) {
+                                        _ = swapMetrics(metric, editableOrder[neighbor])
+                                    }
+                                }
+                        } else {
+                            content
+                        }
                     }
                 }
             }
@@ -275,24 +463,57 @@ struct CompactStatusSummary: View {
         return NotchStatusView.bytes(bytes - bytes % step)
     }
 
+    @ViewBuilder
     private func metricValue(_ metric: CompactStatusMetric, value: String, tone: StatusTone,
                              layout: MetricLayout, fraction: Double? = nil, icon: String? = nil) -> some View {
-        let valueSize: CGFloat = layout.detail == .inline ? 12 : (layout.detail == .value ? 14 : 17)
-        return metricColumn(metric, tone: tone, layout: layout, icon: icon) {
-            Text(value)
-                .font(.system(size: valueSize * layout.scale, weight: .semibold, design: .rounded).monospacedDigit())
+        if besideCamera {
+            let reading = Text(value)
+                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(tone.valueColor)
-                .fixedSize(horizontal: true, vertical: false)
-                .accessibilityLabel(layout.detail < .labeled ? "\(metric.title) \(value)" : value)
-            if layout.detail == .progress, let fraction {
-                Capsule()
-                    .fill(.white.opacity(0.16))
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(tone.tint).scaleEffect(x: fraction, y: 1, anchor: .leading)
+            let symbol = Image(systemName: icon ?? metric.icon)
+                .foregroundStyle(tone.tint)
+            let smallSymbol = symbol.font(.system(size: 10, weight: .semibold))
+            ViewThatFits {
+                VStack(spacing: 1) {
+                    HStack(spacing: 3) {
+                        smallSymbol
+                        Text(metric.title)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.68))
                     }
-                    .frame(height: 3)
-                    .padding(.horizontal, 6)
-                    .accessibilityHidden(true)
+                    reading
+                }
+                .fixedSize()
+                VStack(spacing: 1) {
+                    smallSymbol
+                    reading
+                }
+                .fixedSize()
+                reading.fixedSize()
+                symbol.font(.system(size: layout.iconSize, weight: .semibold))
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(metric.title)
+            .accessibilityValue(value)
+        } else {
+            let valueSize: CGFloat = layout.detail == .inline ? 12 : (layout.detail == .value ? 14 : 17)
+            metricColumn(metric, tone: tone, layout: layout, icon: icon) {
+                Text(value)
+                    .font(.system(size: valueSize * layout.scale, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(tone.valueColor)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel(layout.detail < .labeled ? "\(metric.title) \(value)" : value)
+                if layout.detail == .progress, let fraction {
+                    Capsule()
+                        .fill(.white.opacity(0.16))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(tone.tint).scaleEffect(x: fraction, y: 1, anchor: .leading)
+                        }
+                        .frame(height: 3)
+                        .padding(.horizontal, 6)
+                        .accessibilityHidden(true)
+                }
             }
         }
     }

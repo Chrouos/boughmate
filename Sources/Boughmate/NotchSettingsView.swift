@@ -185,9 +185,7 @@ struct NotchSettingsView: View {
         }
 
         Section("顯示項目") {
-
             ForEach(CompactStatusMetric.allCases) { metric in
-                let selected = controller.compactStatusMetrics.contains(metric)
                 Toggle(isOn: Binding(get: {
                     controller.compactStatusMetrics.contains(metric)
                 }, set: {
@@ -195,7 +193,7 @@ struct NotchSettingsView: View {
                 })) {
                     Label(metric.title, systemImage: metric.icon)
                 }
-                .disabled(selected && controller.compactStatusMetrics.count == 1)
+                .disabled(controller.compactStatusMetrics == [metric])
             }
         }
     }
@@ -209,20 +207,24 @@ struct NotchSettingsView: View {
 
     private var statusPreview: some View {
         let width = controller.compactStatusWidth
-        let height = controller.compactStatusHeight + controller.cameraInset
+        let layout = controller.compactStatusLayout
+        let showsSupplemental = layout.hasCamera && !layout.supplemental.isEmpty
+        let height = controller.compactStatusBaseHeight + (showsSupplemental ? controller.compactStatusRevealHeight : 0)
+        let preview = CompactStatusPreview(status: controller.systemStatus, layout: layout,
+                                           cameraInset: controller.cameraInset, rowHeight: controller.compactStatusHeight,
+                                           showsSupplemental: showsSupplemental, previewSample: Self.statusSample,
+                                           swapMetrics: { controller.swapCompactStatusMetrics($0, $1) })
         return VStack(alignment: .leading, spacing: 5) {
             GeometryReader { geometry in
                 let scale = min(1, geometry.size.width / width)
-                CompactStatusSummary(status: controller.systemStatus, metrics: controller.compactStatusMetrics,
-                                     cameraInset: controller.cameraInset,
-                                     previewSample: Self.statusSample)
+                preview
                     .frame(width: width, height: height)
                     .background(.black, in: RoundedRectangle(cornerRadius: 10))
                     .scaleEffect(scale)
                     .frame(width: geometry.size.width, height: geometry.size.height)
             }
             .frame(height: height)
-            Text("版面預覽使用示範數據")
+            Text(layout.metrics.count > 1 ? "拖曳上方指標交換位置 · 示範數據" : "版面預覽使用示範數據")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -238,12 +240,16 @@ struct NotchSettingsView: View {
                     measurement("\(Int(controller.compactStatusWidth)) 點")
                 }
             }
-            LabeledContent("摘要厚度") {
-                HStack {
-                    Slider(value: $controller.compactStatusHeight, in: controller.compactStatusHeightRange, step: 1)
-                        .accessibilityLabel("摘要厚度")
-                        .accessibilityValue("\(Int(controller.compactStatusHeight)) 點")
-                    measurement("\(Int(controller.compactStatusHeight)) 點")
+            let layout = controller.compactStatusLayout
+            if !layout.supplemental.isEmpty {
+                let thicknessLabel = layout.hasCamera ? "補充列厚度" : "摘要厚度"
+                LabeledContent(thicknessLabel) {
+                    HStack {
+                        Slider(value: $controller.compactStatusHeight, in: controller.compactStatusHeightRange, step: 1)
+                            .accessibilityLabel(thicknessLabel)
+                            .accessibilityValue("\(Int(controller.compactStatusHeight)) 點")
+                        measurement("\(Int(controller.compactStatusHeight)) 點")
+                    }
                 }
             }
             Text("空間較小時只顯示圖示，放大後依序加入數值、標籤與進度條。")

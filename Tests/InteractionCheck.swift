@@ -3,7 +3,7 @@ import AppKit
 @main
 enum InteractionCheck {
     @MainActor
-    static func main() {
+    static func main() async {
         let app = NSApplication.shared
         guard !NSScreen.screens.isEmpty else {
             print("FAIL InteractionCheck needs access to a macOS desktop")
@@ -72,8 +72,9 @@ enum InteractionCheck {
               statusWithDisc.width == summaryFrame.width + controller.compactDiscSpace,
               "fixed status preview keeps its position while the playing disc appears on the left")
         controller.compactStatusHeight = NotchController.compactStatusHeightRange.lowerBound
-        check(controller.compactDiscDiameter == 16 &&
-              panel.frame.height == controller.cameraInset + 16 &&
+        let thinStatusHeight = controller.cameraWidth > 0 ? controller.cameraInset : 16
+        check(controller.compactDiscDiameter == min(NotchController.compactDiscBackgroundSize, thinStatusHeight) &&
+              panel.frame.height == thinStatusHeight &&
               panel.frame.width == controller.collapsedWidth + controller.compactDiscSpace,
               "the detached record scales to the thinnest icon strip")
         controller.resetCompactStatusSize()
@@ -88,7 +89,7 @@ enum InteractionCheck {
               controller.systemStatus.snapshot != nil, "pausing restores the compact status summary")
         controller.setCompactStatusMetric(.disk, enabled: true)
         controller.setCompactStatusMetric(.network, enabled: true)
-        check(panel.frame.width > summaryFrame.width && controller.systemStatus.snapshot?.disk != nil,
+        check(panel.frame.width >= summaryFrame.width && controller.systemStatus.snapshot?.disk != nil,
               "adding disk and network fits the additional metrics and starts detailed sampling")
         controller.setCompactStatusMetric(.disk, enabled: false)
         controller.setCompactStatusMetric(.network, enabled: false)
@@ -209,25 +210,41 @@ enum InteractionCheck {
             check(panel.screen == screen, "selection moves panel to \(screen.localizedName)")
             check(NotchController(defaults: defaults).preferredDisplayID == id, "display selection persists")
             controller.compactContent = .status
-            check(panel.frame.width == max(controller.cameraWidth, 320) &&
-                  panel.frame.height == controller.cameraInset + NotchController.defaultCompactStatusHeight,
-                  "summary fits one evenly spaced row below the camera inset")
+            let hasCamera = controller.cameraWidth > 0
+            func statusHeight(_ rowHeight: CGFloat) -> CGFloat {
+                hasCamera ? controller.cameraInset : rowHeight
+            }
+            check(panel.frame.width == controller.compactStatusLayout.automaticWidth &&
+                  panel.frame.height == statusHeight(NotchController.defaultCompactStatusHeight),
+                  "status fits beside the physical camera or remains centered on an external display")
             let defaultStatusFrame = panel.frame
             controller.compactStatusWidth = controller.compactStatusWidthRange.lowerBound
             controller.compactStatusHeight = 24
             check(panel.frame.width == controller.compactStatusWidth && panel.frame.width < defaultStatusFrame.width &&
-                  panel.frame.height == controller.cameraInset + 24 && panel.frame.maxY == defaultStatusFrame.maxY,
-                  "summary sliders shrink the actual panel without moving its top edge")
+                  panel.frame.height == statusHeight(24) && panel.frame.maxY == defaultStatusFrame.maxY,
+                  "status sizing preserves the top edge")
             controller.compactStatusHeight = NotchController.compactStatusHeightRange.lowerBound
-            check(panel.frame.width == max(controller.cameraWidth, 116) &&
-                  panel.frame.height == controller.cameraInset + 16,
-                  "the narrowest, thinnest summary still fits four icons")
+            check(panel.frame.width == controller.compactStatusLayout.minimumWidth &&
+                  panel.frame.height == statusHeight(16),
+                  "the narrowest summary reserves room for its icons")
             controller.setCompactStatusMetric(.network, enabled: true)
-            check(controller.compactStatusHeight == 16 && panel.frame.height == controller.cameraInset + 16,
+            check(controller.compactStatusHeight == 16 && panel.frame.height == statusHeight(16),
                   "adding a metric keeps the chosen thickness")
             controller.setCompactStatusMetric(.network, enabled: false)
             controller.compactStatusHeight = 72
-            check(panel.frame.height == controller.cameraInset + 72, "summary thickness can grow independently")
+            check(panel.frame.height == statusHeight(72), "row thickness respects the physical notch")
+            if hasCamera {
+                let baseFrame = panel.frame
+                controller.hoverChanged(true)
+                try? await Task.sleep(for: .milliseconds(260))
+                check(controller.showsSupplementalStatus && !controller.isExpanded &&
+                      panel.frame.height == baseFrame.height + controller.compactStatusRevealHeight &&
+                      panel.frame.maxY == baseFrame.maxY && panel.frame.midX == baseFrame.midX,
+                      "hover adds a supplemental row below the anchored notch")
+                controller.hoverChanged(false)
+                check(!controller.showsSupplementalStatus && panel.frame == baseFrame,
+                      "leaving the panel restores the thin status layout")
+            }
             controller.resetCompactStatusSize()
             check(panel.frame == defaultStatusFrame, "summary size reset restores automatic dimensions")
             controller.compactContent = .none

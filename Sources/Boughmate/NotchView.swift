@@ -98,20 +98,34 @@ struct NotchView: View {
         }
         .overlay(alignment: .top) {
             if controller.isExpanded && !controller.isResizingForToggle {
-                tabSelector
-                    .frame(maxWidth: .infinity)
-                    .overlay(alignment: .trailing) {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    tabSelector
+                    Spacer(minLength: 6)
+                    HStack(spacing: 6) {
                         if controller.selectedTab == .home {
                             HomeEditToggle(controller: controller)
-                                .padding(.trailing, 16)
                         }
+                        Button(action: controller.showSettings) {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.82))
+                                .frame(width: 28, height: 28)
+                                .background(.white.opacity(0.07), in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("設定")
+                        .accessibilityLabel("設定")
                     }
-                    .padding(.top, controller.cameraInset + 8)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, controller.cameraInset + 8)
             }
         }
         .clipShape(outline)
         .padding(.leading, controller.compactDiscSpace)
-        .overlay(alignment: .leading) {
+        .overlay(alignment: controller.resolvedCompactContent == .status ? .topLeading : .leading) {
             if controller.compactDiscSpace > 0 && !controller.isResizingForToggle {
                 let diameter = controller.compactDiscDiameter
                 Button(action: controller.toggle) {
@@ -122,9 +136,9 @@ struct NotchView: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .offset(y: controller.resolvedCompactContent == .status
-                        ? max(0, controller.cameraInset + diameter / 2 - controller.shapeSize.height / 2)
-                        : 0)
+                .padding(.top, controller.resolvedCompactContent == .status
+                         ? (controller.compactStatusBaseHeight - diameter) / 2
+                         : 0)
                 .accessibilityLabel(controller.lyrics.track?.playing == true ? "播放中，展開 Boughmate" : "已暫停，展開 Boughmate")
             }
         }
@@ -287,9 +301,12 @@ struct NotchView: View {
     @ViewBuilder
     private var compactContent: some View {
         if controller.resolvedCompactContent == .status {
-            CompactStatusSummary(status: controller.systemStatus,
-                                 metrics: controller.compactStatusMetrics,
-                                 cameraInset: controller.cameraInset)
+            CompactStatusPreview(status: controller.systemStatus,
+                                 layout: controller.compactStatusLayout,
+                                 cameraInset: controller.cameraInset,
+                                 rowHeight: controller.compactStatusHeight,
+                                 showsSupplemental: controller.showsSupplementalStatus,
+                                 supplementalAnimation: tabMotion == nil ? nil : .easeOut(duration: 0.12))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
         } else {

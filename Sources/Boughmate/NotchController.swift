@@ -177,7 +177,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let minimumCompactMusicSideWidth: CGFloat = 100
     static let defaultCompactStatusHeight: CGFloat = 30
     static let compactStatusHeightRange: ClosedRange<CGFloat> = 16...88
-    static let compactStatusIconCellWidth: CGFloat = 22
     private static let compactStatusIconsOnlyKey = "notch.compactStatusIconsOnly"
     private static let compactContentKey = "notch.compactContent"
     private static let compactMusicPreviewKey = "notch.compactMusicPreview"
@@ -214,7 +213,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var compactDiscDiameter: CGFloat {
         switch resolvedCompactContent {
         case .status:
-            min(Self.compactDiscBackgroundSize, compactStatusHeight)
+            min(Self.compactDiscBackgroundSize, compactStatusBaseHeight)
         case .none:
             min(Self.compactDiscBackgroundSize, thickness)
         case .automatic, .music:
@@ -246,18 +245,33 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         return min(availablePanelWidth, automaticWidth + widthAdjustment)
     }
 
-    /// The narrowest summary still shows every selected metric as an icon; wider summaries reveal values per metric.
-    private var minimumStatusWidth: CGFloat {
-        let count = CGFloat(compactStatusMetrics.count)
-        return max(cameraWidth, count * Self.compactStatusIconCellWidth + max(0, count - 1) * 4 + 16)
+    var compactStatusLayout: CompactStatusLayout {
+        CompactStatusLayout(metrics: compactStatusMetrics, cameraWidth: cameraWidth)
     }
 
-    private var automaticStatusWidth: CGFloat {
-        max(cameraWidth, CGFloat(compactStatusMetrics.count) * 80)
+    var compactStatusBaseHeight: CGFloat {
+        compactStatusLayout.hasCamera ? cameraInset : compactStatusHeight
     }
+
+    var compactStatusRevealHeight: CGFloat {
+        compactStatusHeight + 2 * CompactStatusPreview.supplementalPadding
+    }
+
+    @Published private(set) var showsSupplementalStatus = false
+    private var supplementalStatusMotion: TimeInterval {
+        motion == .off || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
+    }
+    private var supplementalStatusClosingUntil: ContinuousClock.Instant?
+
+    private var canShowSupplementalStatus: Bool {
+        !isExpanded && !isTucked && resolvedCompactContent == .status &&
+            cameraWidth > 0 && compactStatusMetrics.count > 2
+    }
+
+    private var automaticStatusWidth: CGFloat { compactStatusLayout.automaticWidth }
 
     var compactStatusWidthRange: ClosedRange<CGFloat> {
-        let minimum = minimumStatusWidth
+        let minimum = compactStatusLayout.minimumWidth
         let available = max(cameraWidth, availablePanelWidth - 2 * compactDiscSpace)
         let lower = min(available, minimum)
         return lower...max(lower, min(available, automaticStatusWidth + 220))
@@ -269,8 +283,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             return min(range.upperBound, max(range.lowerBound, automaticStatusWidth + compactStatusWidthOffset))
         }
         set {
-            compactStatusWidthOffset = min(compactStatusWidthRange.upperBound,
-                                           max(compactStatusWidthRange.lowerBound, newValue)) - automaticStatusWidth
+            let range = compactStatusWidthRange
+            compactStatusWidthOffset = min(range.upperBound, max(range.lowerBound, newValue)) - automaticStatusWidth
         }
     }
 
@@ -311,13 +325,26 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func setCompactStatusMetric(_ metric: CompactStatusMetric, enabled: Bool) {
-        var selection = Set(compactStatusMetrics)
+        var ordered = compactStatusMetrics.filter { $0 != metric }
         if enabled {
-            selection.insert(metric)
-        } else {
-            selection.remove(metric)
+            guard !compactStatusMetrics.contains(metric) else { return }
+            ordered.append(metric)
         }
-        let ordered = CompactStatusMetric.allCases.filter(selection.contains)
+        saveCompactStatusMetrics(ordered)
+    }
+
+    @discardableResult
+    func swapCompactStatusMetrics(_ source: CompactStatusMetric, _ target: CompactStatusMetric) -> Bool {
+        guard source != target,
+              let from = compactStatusMetrics.firstIndex(of: source),
+              let to = compactStatusMetrics.firstIndex(of: target) else { return false }
+        var ordered = compactStatusMetrics
+        ordered.swapAt(from, to)
+        saveCompactStatusMetrics(ordered)
+        return true
+    }
+
+    private func saveCompactStatusMetrics(_ ordered: [CompactStatusMetric]) {
         guard !ordered.isEmpty, ordered != compactStatusMetrics else { return }
         compactStatusMetrics = ordered
         defaults.set(ordered.map(\.rawValue), forKey: Self.compactStatusMetricsKey)
@@ -489,8 +516,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let storedContent = defaults.string(forKey: Self.compactContentKey) ?? ""
         let legacyMusic = CompactMusicPreview(rawValue: storedContent)
         let legacyMetric = CompactStatusMetric(rawValue: storedContent)
-        let savedMetrics = Set(defaults.stringArray(forKey: Self.compactStatusMetricsKey) ?? [])
-        let validMetrics = CompactStatusMetric.allCases.filter { savedMetrics.contains($0.rawValue) }
+        let savedMetrics = defaults.stringArray(forKey: Self.compactStatusMetricsKey) ?? []
+        var seenMetrics: Set<CompactStatusMetric> = []
+        let validMetrics = savedMetrics.compactMap(CompactStatusMetric.init(rawValue:))
+            .filter { seenMetrics.insert($0).inserted }
         let defaultMetrics: [CompactStatusMetric] = [.cpu, .memory, .battery, .thermal]
         compactStatusMetrics = legacyMetric.map { [$0] } ?? (validMetrics.isEmpty ? defaultMetrics : validMetrics)
         let storedMusic = defaults.string(forKey: Self.compactMusicPreviewKey) ?? ""
@@ -599,7 +628,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             self.isCompactTrackPlaying = track.map { $0.playing != false } ?? false
             let previewChanged = self.resolvedCompactContent != previousPreview
             let discChanged = self.showsCompactDisc != showedDisc
-            if previewChanged && !self.isExpanded { self.updatePanelObservation() }
+            if previewChanged && !self.isExpanded {
+                self.hoverTask?.cancel()
+                self.hoverTask = nil
+                self.supplementalStatusClosingUntil = nil
+                self.updatePanelObservation()
+            }
             if !self.isResizingForToggle &&
                 ((!self.isExpanded && (previewChanged || discChanged || hadTrack != self.hasCompactTrack)) ||
                  (self.isExpanded && self.selectedTab == .music && hadTrack != self.hasCompactTrack)) {
@@ -709,6 +743,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func updatePanelSize() {
         hoverTask?.cancel()
+        showsSupplementalStatus = false
+        supplementalStatusClosingUntil = nil
         positionPanel()
         peek()
     }
@@ -720,6 +756,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             : motion.duration(expanding: expanded)
         isResizingForToggle = duration > 0
         isExpanded = expanded
+        showsSupplementalStatus = false
+        supplementalStatusClosingUntil = nil
         if expanded {
             tuckTask?.cancel()
             tuckTask = nil
@@ -840,7 +878,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func setTucked(_ tucked: Bool) {
         guard isTucked != tucked else { return }
-        if tucked { hoverTask?.cancel() }
+        if tucked {
+            hoverTask?.cancel()
+            showsSupplementalStatus = false
+            supplementalStatusClosingUntil = nil
+        }
         isTucked = tucked
         let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             ? 0
@@ -868,8 +910,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hoverTask?.cancel()
         hoverTask = nil
         updateAutoHide(pointer: NSEvent.mouseLocation)
-        guard isInside, trigger == .hover, !isExpanded else { return }
-        let delay = hoverDelay
+        guard isInside else {
+            if showsSupplementalStatus { setSupplementalStatus(false) }
+            return
+        }
+        // The supplemental row uses hover in Status; a click opens the full panel.
+        let showsSupplemental = canShowSupplementalStatus
+        guard !isExpanded, !isResizingForToggle, showsSupplemental || trigger == .hover else { return }
+        if showsSupplemental, let closingUntil = supplementalStatusClosingUntil,
+           ContinuousClock.now < closingUntil {
+            setSupplementalStatus(true)
+            return
+        }
+        let delay = showsSupplemental ? 0.2 : hoverDelay
         hoverTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .seconds(delay))
@@ -878,8 +931,21 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             }
             guard !Task.isCancelled, let self else { return }
             self.hoverTask = nil
-            self.setExpanded(true)
+            if showsSupplemental {
+                guard self.canShowSupplementalStatus else { return }
+                self.setSupplementalStatus(true)
+            } else {
+                self.setExpanded(true)
+            }
         }
+    }
+
+    private func setSupplementalStatus(_ visible: Bool) {
+        guard showsSupplementalStatus != visible else { return }
+        let duration = supplementalStatusMotion
+        showsSupplementalStatus = visible
+        supplementalStatusClosingUntil = visible ? nil : ContinuousClock.now + .seconds(duration)
+        positionPanel(duration: duration, timing: .easeOut)
     }
 
     private static let screenNumber = NSDeviceDescriptionKey("NSScreenNumber")
@@ -930,6 +996,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let availableWidth = 2 * min(centerX - screen.frame.minX, screen.frame.maxX - centerX)
         cameraWidth = minimumWidth
         if availablePanelWidth != availableWidth { availablePanelWidth = availableWidth }
+        if !canShowSupplementalStatus, showsSupplementalStatus {
+            showsSupplementalStatus = false
+            supplementalStatusClosingUntil = nil
+        }
         let preferredWidth = max(minimumWidth, automaticWidth + widthAdjustment)
         let showsStatusSummary = resolvedCompactContent == .status
         let availableMainWidth = max(minimumWidth, availableWidth - 2 * compactDiscSpace)
@@ -958,10 +1028,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let contentHeight = showsCompactText ? Self.compactTextHeight :
             (showsCompactDisc && minimumWidth == 0 ? compactDiscDiameter : 0)
         let compactHeight: CGFloat
-        if showsCompactMusicBesideCamera {
+        if showsStatusSummary {
+            compactHeight = compactStatusBaseHeight + (showsSupplementalStatus ? compactStatusRevealHeight : 0)
+        } else if showsCompactMusicBesideCamera {
             compactHeight = max(topInset, thickness, Self.compactTextHeight)
         } else {
-            compactHeight = topInset + (showsStatusSummary ? compactStatusHeight : max(thickness, contentHeight))
+            compactHeight = topInset + max(thickness, contentHeight)
         }
         let mainWidth = isExpanded ? expandedWidth : collapsedWidth
         let target = CGSize(width: mainWidth + compactDiscSpace,

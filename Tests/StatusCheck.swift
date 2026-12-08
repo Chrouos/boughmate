@@ -40,6 +40,20 @@ enum StatusCheck {
         precondition(CompactStatusRowPlacement.centerY(panelHeight: 44, rowHeight: 10, cameraInset: 32) == 37)
         precondition(CompactStatusRowPlacement.centerY(panelHeight: 12, rowHeight: 9, cameraInset: 0) == 6)
 
+        let builtIn = CompactStatusLayout(metrics: [.cpu, .memory, .battery, .thermal, .disk, .network],
+                                          cameraWidth: 185)
+        precondition(builtIn.leading == .cpu && builtIn.trailing == .memory)
+        precondition(builtIn.supplemental == [.battery, .thermal, .disk, .network])
+        precondition(builtIn.minimumWidth >= 185 + 2 * (22 + 16))
+        precondition(builtIn.automaticWidth >= 4 * 80)
+
+        let single = CompactStatusLayout(metrics: [.disk], cameraWidth: 185)
+        precondition(single.leading == .disk && single.trailing == nil && single.supplemental.isEmpty)
+
+        let external = CompactStatusLayout(metrics: [.cpu, .network], cameraWidth: 0)
+        precondition(external.leading == nil && external.trailing == nil)
+        precondition(external.supplemental == [.cpu, .network] && external.automaticWidth == 160)
+
         let status = SystemStatus()
         status.setActive(true)
         precondition(status.snapshot?.cpu == nil)
