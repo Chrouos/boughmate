@@ -65,7 +65,6 @@ struct BelowNotchLyricsView: View {
 struct NotchView: View {
     @ObservedObject var controller: NotchController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var tabSelection
 
     private var tabMotion: Animation? {
         guard !reduceMotion else { return nil }
@@ -107,31 +106,21 @@ struct NotchView: View {
         }
         .overlay(alignment: .top) {
             if controller.isExpanded && !controller.isResizingForToggle {
-                ZStack(alignment: .top) {
-                    expandedPage
-                        .id(controller.selectedTab)
-                        .transition(.opacity)
-                }
-                .animation(tabMotion, value: controller.selectedTab)
-                .padding(.top, controller.cameraInset + Self.headerHeight)
-                .transition(.opacity)
+                expandedPage
+                    .padding(.top, controller.cameraInset + Self.headerHeight)
+                    .transition(.opacity)
             }
         }
         .overlay(alignment: .top) {
             if controller.isExpanded && !controller.isResizingForToggle {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    tabSelector
-                    Spacer(minLength: 6)
-                    HStack(spacing: 6) {
-                        if controller.selectedTab != .appManager {
-                            let showsEdit = controller.selectedTab == .home
+                tabSelector
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .leading) {
+                        if controller.selectedTab == .home {
                             HomeEditToggle(controller: controller)
-                                .opacity(showsEdit ? 1 : 0)
-                                .allowsHitTesting(showsEdit)
-                                .accessibilityHidden(!showsEdit)
-                                .animation(tabMotion, value: showsEdit)
                         }
+                    }
+                    .overlay(alignment: .trailing) {
                         Button(action: controller.showSettings) {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 13, weight: .semibold))
@@ -144,9 +133,8 @@ struct NotchView: View {
                         .help("設定")
                         .accessibilityLabel("設定")
                     }
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, controller.cameraInset + 8)
+                    .padding(.horizontal, 12)
+                    .padding(.top, controller.cameraInset + 8)
             }
         }
         .clipShape(outline)
@@ -211,27 +199,17 @@ struct NotchView: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
                         .frame(height: 28)
-                        .background {
-                            if selected {
-                                Capsule()
-                                    .fill(.white.opacity(0.15))
-                                    .matchedGeometryEffect(id: "selectedTab", in: tabSelection)
-                                    .transition(.identity)
-                            }
-                        }
+                        .background(.white.opacity(selected ? 0.15 : 0), in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .help(tab.rawValue)
                 .accessibilityLabel(tab.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .transition(.opacity)
             }
         }
         .padding(3)
         .background(.white.opacity(0.07), in: Capsule())
-        .animation(tabMotion, value: controller.selectedTab)
-        .animation(tabMotion, value: controller.pinnedApps)
     }
 
     private var appManager: some View {

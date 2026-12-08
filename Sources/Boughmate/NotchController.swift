@@ -1021,7 +1021,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         guard let panel, let screen = preferredScreen ?? currentScreen ?? pointerScreen ?? screens.first else { return }
         displayID = screen.deviceDescription[Self.screenNumber] as? NSNumber
         let topInset = screen.safeAreaInsets.top
-        cameraInset = topInset
+        if cameraInset != topInset { cameraInset = topInset }
         var centerX = screen.frame.midX
         var automaticWidth: CGFloat = 148
         var minimumWidth: CGFloat = 0
@@ -1034,7 +1034,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             automaticWidth = minimumWidth + 20
         }
         let availableWidth = 2 * min(centerX - screen.frame.minX, screen.frame.maxX - centerX)
-        cameraWidth = minimumWidth
+        if cameraWidth != minimumWidth { cameraWidth = minimumWidth }
         if availablePanelWidth != availableWidth { availablePanelWidth = availableWidth }
         if !canShowSupplementalStatus, showsSupplementalStatus {
             showsSupplementalStatus = false
@@ -1043,8 +1043,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let preferredWidth = max(minimumWidth, automaticWidth + widthAdjustment)
         let showsStatusSummary = resolvedCompactContent == .status
         let availableMainWidth = max(minimumWidth, availableWidth - 2 * compactDiscSpace)
-        collapsedWidth = showsStatusSummary ? compactStatusWidth :
+        let nextCollapsedWidth = showsStatusSummary ? compactStatusWidth :
             min(availableMainWidth, showsCompactMusicText ? configuredMusicPreviewWidth : preferredWidth)
+        if collapsedWidth != nextCollapsedWidth { collapsedWidth = nextCollapsedWidth }
         let pageWidth: CGFloat
         let pageHeight: CGFloat
         switch selectedTab {
@@ -1094,7 +1095,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             // Slide the unchanged panel above the top edge: a pure translation needs no per-frame relayout.
             targetFrame.origin.y = top
         }
-        shapeSize = targetFrame.size
+        if shapeSize != targetFrame.size { shapeSize = targetFrame.size }
         let caption = prepareLyricsPanel(below: targetFrame.minY, centerX: centerX,
                                          mainWidth: mainWidth, availableWidth: availableWidth, level: panel.level)
         // Use the same animator for immediate updates so they supersede any in-flight resize.

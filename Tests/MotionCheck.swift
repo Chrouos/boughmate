@@ -46,6 +46,16 @@ enum MotionCheck {
             [tabStart, tabMiddle, panel.frame].allSatisfy {
                 abs($0.midX - end.midX) <= 1 && abs($0.maxY - end.maxY) <= 1
             }
+        controller.selectedTab = .appManager
+        try? await Task.sleep(for: .milliseconds(45))
+        let beforeTabRedirect = panel.frame
+        controller.selectedTab = .status
+        let afterTabRedirect = panel.frame
+        try? await Task.sleep(for: .milliseconds(350))
+        let tabResizeRetargets = abs(beforeTabRedirect.width - afterTabRedirect.width) < 10 &&
+            panel.frame.size == tabTarget && abs(panel.frame.midX - end.midX) <= 1 &&
+            abs(panel.frame.maxY - end.maxY) <= 1
+        print("rapid tab switch \(beforeTabRedirect) -> \(afterTabRedirect) -> \(panel.frame)")
         controller.selectedTab = .home
         try? await Task.sleep(for: .milliseconds(350))
         controller.toggle()
@@ -70,7 +80,7 @@ enum MotionCheck {
         controller.selectedTab = .status
         let tabResizeWithoutMotion = panel.frame.size == controller.shapeSize && !controller.isResizingForToggle
         panel.orderOut(nil)
-        if !bounded || !anchored || !tabResizeIsSmooth || !tabResizeWithoutMotion || !reversed || !resizeSettled || !contentMatches ||
+        if !bounded || !anchored || !tabResizeIsSmooth || !tabResizeRetargets || !tabResizeWithoutMotion || !reversed || !resizeSettled || !contentMatches ||
             !hidContentDuringResize || !revealedContent || controller.isResizingForToggle { exit(1) }
     }
 }
