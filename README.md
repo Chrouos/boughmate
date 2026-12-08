@@ -46,9 +46,18 @@
 
 ## 開始使用
 
-目前 Boughmate 還是一隻正在長大的小鳥，需要從原始碼啟動
+### 下載測試版
 
-**需求：** macOS 14+、Xcode Command Line Tools
+目前的測試版支援 macOS 14 以上的 Apple Silicon Mac。
+
+1. 到 [GitHub Releases](https://github.com/Chrouos/boughmate/releases)，在測試版的 **Assets** 下載 `Boughmate-…-macOS-arm64.zip`。
+2. 解壓縮，把 `Boughmate.app` 拖到「應用程式」，再從 Finder 開啟。
+
+測試版尚未經 Apple 公證，首次開啟時 macOS 可能會顯示警告或阻擋。 [Apple 支援](https://support.apple.com/zh-hk/102445)
+
+### 從原始碼啟動
+
+需要 macOS 14 以上與 Xcode Command Line Tools。
 
 ```bash
 git clone https://github.com/Chrouos/boughmate.git
@@ -63,7 +72,7 @@ bash run.sh
 | 打聲招呼 | 點擊面板，或將滑鼠停在上方（需啟用） |
 | 讓我安靜一下 | 再點一下、按 Esc 或點擊外部 |
 | 調整我的樣子 | 右鍵面板或從選單列開啟設定 |
-| 今天先到這裡 | 選擇結束 Boughmate，或按 Control-C |
+| 今天先到這裡 | 選擇結束 Boughmate。如果是從終端機啟動，也可以按 Control-C。 |
 
 ## 隱私與權限
 

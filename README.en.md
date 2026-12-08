@@ -7,7 +7,7 @@
 <p align="center">A little companion for your MacBook notch.</p>
 
 <p align="center">
-  macOS 14+ · Run from source<br>
+  macOS 14+ · Early Preview<br>
   <a href="#get-started">Get started</a> ·
   <a href="#privacy-and-permissions">Privacy</a> ·
   <a href="README.md">繁體中文</a>
@@ -37,7 +37,18 @@ Boughmate puts music controls and Mac status at the top of your screen. Open it 
 
 ## Get started
 
-You'll need macOS 14 or later and the Xcode Command Line Tools. This early version runs from source.
+### Download the preview
+
+The current preview supports Apple Silicon Macs running macOS 14 or later.
+
+1. Open [GitHub Releases](https://github.com/Chrouos/boughmate/releases) and download `Boughmate-…-macOS-arm64.zip` under **Assets**.
+2. Unzip the download, drag `Boughmate.app` into Applications, and open it in Finder.
+
+Apple has not notarized the preview. macOS may display a warning or block it the first time you open it. [Apple Support](https://support.apple.com/en-us/102445)
+
+### Run from source
+
+You'll need macOS 14 or later and the Xcode Command Line Tools.
 
 ```bash
 git clone https://github.com/Chrouos/boughmate.git
