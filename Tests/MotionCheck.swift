@@ -34,6 +34,20 @@ enum MotionCheck {
         let anchored = [start, middle, end].allSatisfy {
             abs($0.midX - collapsed.midX) <= 1 && abs($0.maxY - collapsed.maxY) <= 1
         }
+        controller.selectedTab = .status
+        let tabTarget = controller.shapeSize
+        let tabStart = panel.frame
+        try? await Task.sleep(for: .milliseconds(75))
+        let tabMiddle = panel.frame
+        try? await Task.sleep(for: .milliseconds(350))
+        let tabResizeIsSmooth = tabTarget != end.size && tabStart.size != tabTarget &&
+            tabMiddle.height > end.height && tabMiddle.height < tabTarget.height &&
+            panel.frame.size == tabTarget && !controller.isResizingForToggle &&
+            [tabStart, tabMiddle, panel.frame].allSatisfy {
+                abs($0.midX - end.midX) <= 1 && abs($0.maxY - end.maxY) <= 1
+            }
+        controller.selectedTab = .home
+        try? await Task.sleep(for: .milliseconds(350))
         controller.toggle()
         try? await Task.sleep(for: .milliseconds(50))
         let beforeReverse = panel.frame
@@ -50,8 +64,13 @@ enum MotionCheck {
         let resizeSettled = panel.frame.size == resized
         print("resize during animation: \(panel.frame.size), expected \(resized)")
         let contentMatches = panel.contentView?.bounds.size == resized
+        controller.toggle()
+        try? await Task.sleep(for: .milliseconds(450))
+        controller.motion = .off
+        controller.selectedTab = .status
+        let tabResizeWithoutMotion = panel.frame.size == controller.shapeSize && !controller.isResizingForToggle
         panel.orderOut(nil)
-        if !bounded || !anchored || !reversed || !resizeSettled || !contentMatches ||
+        if !bounded || !anchored || !tabResizeIsSmooth || !tabResizeWithoutMotion || !reversed || !resizeSettled || !contentMatches ||
             !hidContentDuringResize || !revealedContent || controller.isResizingForToggle { exit(1) }
     }
 }

@@ -68,8 +68,9 @@ struct NotchView: View {
     @Namespace private var tabSelection
 
     private var tabMotion: Animation? {
-        guard !reduceMotion, controller.motion != .off else { return nil }
-        return .easeInOut(duration: controller.motion.duration(expanding: false))
+        guard !reduceMotion else { return nil }
+        let duration = controller.tabTransitionDuration
+        return duration > 0 ? .easeInOut(duration: duration) : nil
     }
 
     private var accent: Color { controller.playbackTheme.accent }
@@ -91,31 +92,29 @@ struct NotchView: View {
         Button(action: controller.toggle) {
             outline.fill(.black)
                 .overlay {
-                    if controller.isExpanded && controller.selectedTab == .music {
-                        outline.fill(controller.playbackTheme.panelFill)
-                    }
+                    outline.fill(controller.playbackTheme.panelFill)
+                        .opacity(controller.isExpanded && controller.selectedTab == .music ? 1 : 0)
+                        .animation(tabMotion, value: controller.selectedTab)
                 }
                 .contentShape(outline)
         }
         .buttonStyle(NotchButtonStyle())
         .accessibilityLabel(controller.isExpanded ? "收合 Boughmate" : "展開 Boughmate")
         .overlay(alignment: .bottom) {
-            if !controller.isResizingForToggle {
-                if controller.isExpanded && controller.selectedTab == .home {
-                    NotchHomeView(controller: controller, status: controller.systemStatus)
+            if !controller.isExpanded && !controller.isResizingForToggle && controller.showsCompactText {
+                compactContent.transition(.opacity)
+            }
+        }
+        .overlay(alignment: .top) {
+            if controller.isExpanded && !controller.isResizingForToggle {
+                ZStack(alignment: .top) {
+                    expandedPage
+                        .id(controller.selectedTab)
                         .transition(.opacity)
-                } else if controller.isExpanded && controller.selectedTab == .appManager {
-                    appManager.transition(.opacity)
-                } else if controller.isExpanded && controller.selectedTab == .status {
-                    NotchStatusView(status: controller.systemStatus)
-                        .transition(.opacity)
-                } else if controller.isExpanded && controller.lyrics.track == nil {
-                    idleMusicView.transition(.opacity)
-                } else if controller.isExpanded {
-                    lyricsContent.transition(.opacity)
-                } else if controller.showsCompactText {
-                    compactContent.transition(.opacity)
                 }
+                .animation(tabMotion, value: controller.selectedTab)
+                .padding(.top, controller.cameraInset + Self.headerHeight)
+                .transition(.opacity)
             }
         }
         .overlay(alignment: .top) {
@@ -125,8 +124,13 @@ struct NotchView: View {
                     tabSelector
                     Spacer(minLength: 6)
                     HStack(spacing: 6) {
-                        if controller.selectedTab == .home {
+                        if controller.selectedTab != .appManager {
+                            let showsEdit = controller.selectedTab == .home
                             HomeEditToggle(controller: controller)
+                                .opacity(showsEdit ? 1 : 0)
+                                .allowsHitTesting(showsEdit)
+                                .accessibilityHidden(!showsEdit)
+                                .animation(tabMotion, value: showsEdit)
                         }
                         Button(action: controller.showSettings) {
                             Image(systemName: "gearshape")
@@ -170,6 +174,24 @@ struct NotchView: View {
             Button("結束 Boughmate") { NSApp.terminate(nil) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder
+    private var expandedPage: some View {
+        switch controller.selectedTab {
+        case .home:
+            NotchHomeView(controller: controller, status: controller.systemStatus)
+        case .appManager:
+            appManager
+        case .status:
+            NotchStatusView(status: controller.systemStatus)
+        case .music:
+            if controller.lyrics.track == nil {
+                idleMusicView
+            } else {
+                lyricsContent
+            }
+        }
     }
 
     private var tabSelector: some View {

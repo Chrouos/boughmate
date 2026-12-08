@@ -428,9 +428,15 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard selectedTab != oldValue else { return }
             isEditingHome = false
             updatePanelObservation()
-            if isExpanded { positionPanel() }
+            if isExpanded && !isResizingForToggle {
+                positionPanel(duration: tabTransitionDuration, timing: .easeInEaseOut)
+            }
         }
     }
+    var tabTransitionDuration: TimeInterval {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : motion.duration(expanding: false)
+    }
+
     @Published var lyricsEnabled: Bool {
         didSet {
             guard lyricsEnabled != oldValue else { return }
