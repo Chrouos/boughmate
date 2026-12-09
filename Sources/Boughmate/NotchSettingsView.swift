@@ -27,6 +27,7 @@ struct NotchSettingsView: View {
                         case .music: musicSettings
                         case .status: statusSettings
                         case .aiUsage: aiUsageSettings
+                        case .pet: petSettings
                         case .notifications: notificationSettings
                         }
                     }
@@ -80,21 +81,99 @@ struct NotchSettingsView: View {
         Section(tr("通知")) {
             Toggle(tr("Codex 通知"), isOn: $controller.codexNoticesEnabled)
             Toggle(tr("Claude 通知"), isOn: $controller.claudeNoticesEnabled)
-            Picker(tr("通知大小"), selection: $controller.noticeBadgeSize) {
-                ForEach(NoticeBadgeSize.allCases, id: \.self) { size in
-                    Text(tr(size.title)).tag(size)
+            Toggle(tr("自動展開通知橫幅"), isOn: $controller.automaticNoticeBanner)
+            LabeledContent(tr("通知大小")) {
+                HStack {
+                    Slider(value: $controller.noticeSize, in: NotchController.noticeSizeRange, step: 1)
+                        .accessibilityLabel(tr("通知大小"))
+                        .accessibilityValue(points(controller.noticeSize))
+                    measurement(points(controller.noticeSize))
                 }
             }
-            Picker(tr("通知風格"), selection: $controller.noticeStyle) {
+            Picker(tr("通知風格"), selection: Binding(
+                get: { controller.noticeStyle },
+                set: { style in
+                    controller.noticeStyle = style
+                    controller.previewNotice()
+                }
+            )) {
                 ForEach(NoticeStyle.allCases, id: \.self) { style in
                     Text(tr(style.title)).tag(style)
                 }
             }
-            Button(tr("測試通知")) {
-                controller.testNotice(kind: Bool.random() ? .approval : .reply,
-                                      source: NotchNotice.Source.allCases.randomElement() ?? .codex)
+            Text(tr("風格套用在通知橫幅出現與收起的動畫，切換時會預覽一次。"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Button(tr("測試通知")) { controller.previewNotice() }
+                .help(tr("隨機預覽批准或完成通知"))
+        }
+    }
+
+    @ViewBuilder private var petSettings: some View {
+        Section(tr("寵物")) {
+            Toggle(tr("顯示寵物"), isOn: $controller.petEnabled)
+            Toggle(tr("由寵物叼信提醒"), isOn: $controller.petNoticeAlerts)
+                .disabled(!controller.petEnabled)
+            let petLimit = controller.petSizeLimit
+            let petMinimum = NotchController.petSizeRange.lowerBound
+            let shownPetSize = min(controller.petSize, petLimit)
+            LabeledContent(tr("寵物大小")) {
+                HStack {
+                    if petLimit > petMinimum {
+                        // The range ends at what the bar can show, so the whole track changes the pet.
+                        Slider(value: Binding(get: { shownPetSize }, set: { controller.petSize = $0 }),
+                               in: petMinimum...petLimit, step: 1)
+                            .accessibilityLabel(tr("寵物大小"))
+                            .accessibilityValue(points(shownPetSize))
+                    }
+                    measurement(points(shownPetSize))
+                }
             }
-            .help(tr("隨機預覽批准或完成通知"))
+            .disabled(!controller.petEnabled)
+            Text(tr("最大尺寸依收合橫條的高度而定。"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if let selected = controller.selectedPet {
+                Picker(tr("角色"), selection: Binding(
+                    get: { controller.selectedPet?.id ?? selected.id },
+                    set: { controller.selectedPetID = $0 }
+                )) {
+                    ForEach(controller.petCatalog.pets) { pet in
+                        Text(tr(pet.name)).tag(pet.id)
+                    }
+                }
+            }
+        }
+        if let pet = controller.selectedPet {
+            Section(tr("動作預覽")) {
+                HStack(spacing: 12) {
+                    ForEach(pet.poses) { pose in
+                        VStack(spacing: 7) {
+                            NotchPetView(pet: pet, pose: pose, diameter: 38,
+                                         theme: controller.backgroundTheme, isPreview: true)
+                            Text(tr(pet.label(for: pose)))
+                                .font(.caption)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        Section(tr("自訂寵物")) {
+            Button(tr("開啟寵物資料夾")) {
+                do {
+                    try FileManager.default.createDirectory(at: NotchPetCatalog.userDirectory, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(NotchPetCatalog.userDirectory)
+                } catch {
+                    NSApp.presentError(error)
+                }
+            }
+            Button(tr("重新載入寵物")) { controller.reloadPets() }
+            if !controller.petCatalog.rejectedFiles.isEmpty {
+                LabeledContent(tr("未載入的檔案"), value: controller.petCatalog.rejectedFiles.joined(separator: ", "))
+            }
         }
     }
 

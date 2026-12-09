@@ -1,32 +1,16 @@
 import Foundation
 
-enum NoticeBadgeSize: String, CaseIterable {
-    case small, regular, large
-
-    var title: String {
-        switch self {
-        case .small: "小型"
-        case .regular: "標準"
-        case .large: "大型"
-        }
-    }
-
-    var height: CGFloat {
-        switch self {
-        case .small: 18
-        case .regular: 22
-        case .large: 28
-        }
-    }
-}
-
 enum NoticeStyle: String, CaseIterable {
-    case glass, fade, still
+    case glass, fade, slide, spring, still
+
+    var usesTranslation: Bool { self == .glass || self == .slide || self == .spring }
 
     var title: String {
         switch self {
         case .glass: "玻璃反光"
         case .fade: "柔和淡入"
+        case .slide: "俐落滑入"
+        case .spring: "微彈展開"
         case .still: "靜態"
         }
     }
@@ -69,11 +53,22 @@ struct NotchNotice: Equatable {
     /// Codex identifies each turn; Claude Code only identifies the session, so each of its events is unique.
     static func postEvent(from source: Source, input: Data) {
         struct HookEvent: Decodable {
-            let hook_event_name: Kind
+            let hook_event_name: String
             let session_id: String
             let turn_id: String?
         }
-        guard let event = try? JSONDecoder().decode(HookEvent.self, from: input), !event.session_id.isEmpty else { return }
+        guard let event = try? JSONDecoder().decode(HookEvent.self, from: input),
+              !event.session_id.isEmpty, event.session_id.utf8.count <= 256 else { return }
+        let kind = Kind(rawValue: event.hook_event_name)
+        guard kind != nil || ["UserPromptSubmit", "Interrupt", "SessionEnd"].contains(event.hook_event_name)
+        else { return }
+        var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
+        if kind == nil {
+            DistributedNotificationCenter.default().postNotificationName(
+                agentEvent, object: nil, userInfo: info, deliverImmediately: true
+            )
+            return
+        }
         let turn: String
         switch source {
         case .codex:
@@ -82,11 +77,9 @@ struct NotchNotice: Equatable {
         case .claude:
             turn = event.turn_id.flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString
         }
+        info["id"] = "\(event.session_id):\(turn)"
         DistributedNotificationCenter.default().postNotificationName(
-            agentEvent, object: nil,
-            userInfo: ["id": "\(event.session_id):\(turn)", "kind": event.hook_event_name.rawValue,
-                       "source": source.rawValue],
-            deliverImmediately: true
+            agentEvent, object: nil, userInfo: info, deliverImmediately: true
         )
     }
 }

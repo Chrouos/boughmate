@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 build_dir=$(mktemp -d)
 trap 'rm -rf "$build_dir"' EXIT
 mkdir -p .build
+cp -R Resources/Pets "$build_dir/"
 
 if [[ $# -eq 0 ]]; then
     set -- PreferencesCheck LyricsCheck StatusCheck NotificationCheck CodexUsageCheck UpdateCheck SystemMediaCheck InteractionCheck MotionCheck

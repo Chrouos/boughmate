@@ -3,7 +3,7 @@ import Foundation
 @main
 enum PreferencesCheck {
     @MainActor
-    static func main() {
+    static func main() throws {
         let suite = "Boughmate.check." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -122,11 +122,62 @@ enum PreferencesCheck {
         precondition(fallback.codexRefreshMinutes == 5)
         fallback.codexRefreshMinutes = 10
         precondition(NotchController(defaults: defaults).codexRefreshMinutes == 10)
-        precondition(fallback.noticeBadgeSize == .regular && fallback.noticeStyle == .glass)
-        fallback.noticeBadgeSize = .large
+        precondition(fallback.noticeSize == 24 && fallback.noticeStyle == .glass)
+        let petDirectory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: petDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: petDirectory) }
+        fallback.reloadPets(from: petDirectory)
+        precondition(fallback.selectedPet?.id == "snowSparrow" && fallback.petEnabled && !fallback.automaticNoticeBanner)
+        precondition(fallback.petSize == 30)
+        fallback.petSize = 46
+        precondition(NotchController(defaults: defaults).petSize == 46)
+        defaults.set(90, forKey: "pet.size")
+        precondition(NotchController(defaults: defaults).petSize == NotchController.petSizeRange.upperBound)
+        precondition(fallback.petCatalog.pets.map(\.id) == ["snowSparrow"])
+        precondition(fallback.selectedPet?.size == 20 && fallback.selectedPet?.motion(.run)?.frames.count == 4)
+        precondition(fallback.selectedPet?.motion(.poke)?.frames.count == 8)
+        precondition(fallback.selectedPet?.motion(.poke)?.interval(for: .poke) == 0.12)
+        fallback.selectedPetID = "dog"
+        fallback.petEnabled = false
+        fallback.automaticNoticeBanner = true
+        let petSettings = NotchController(defaults: defaults)
+        petSettings.reloadPets(from: petDirectory)
+        precondition(petSettings.selectedPet?.id == "snowSparrow" && petSettings.selectedPetID == "dog" &&
+                     !petSettings.petEnabled && petSettings.automaticNoticeBanner)
+        let example = try String(contentsOfFile: "docs/examples/custom-pet.json", encoding: .utf8)
+        let customPet = petDirectory.appending(path: "custom.json")
+        try example.write(to: customPet, atomically: true, encoding: .utf8)
+        try example.replacingOccurrences(of: "my-cat", with: "snowSparrow")
+            .write(to: petDirectory.appending(path: "duplicate.json"), atomically: true, encoding: .utf8)
+        try example.replacingOccurrences(of: "\"size\": 12", with: "\"size\": 8")
+            .write(to: petDirectory.appending(path: "invalid-grid.json"), atomically: true, encoding: .utf8)
+        petSettings.reloadPets(from: petDirectory)
+        precondition(petSettings.petCatalog.rejectedFiles == ["duplicate.json", "invalid-grid.json"])
+        petSettings.selectedPetID = "my-cat"
+        precondition(petSettings.selectedPet?.name == "我的貓")
+        precondition(petSettings.selectedPet?.motion(.walk)?.frames.count == 2)
+        precondition(petSettings.selectedPet?.motion(.poke) == nil)
+        try FileManager.default.removeItem(at: customPet)
+        petSettings.reloadPets(from: petDirectory)
+        precondition(petSettings.selectedPet?.id == "snowSparrow" && petSettings.selectedPetID == "my-cat")
+        try example.write(to: customPet, atomically: true, encoding: .utf8)
+        let reopenedPet = NotchController(defaults: defaults)
+        reopenedPet.reloadPets(from: petDirectory)
+        precondition(reopenedPet.selectedPet?.id == "my-cat")
+        for (legacy, size) in [("small", 20), ("regular", 24), ("large", 30)] {
+            defaults.set(legacy, forKey: "notifications.badgeSize")
+            precondition(NotchController(defaults: defaults).noticeSize == CGFloat(size))
+        }
+        fallback.noticeSize = 27
         fallback.noticeStyle = .fade
         let savedNoticeAppearance = NotchController(defaults: defaults)
-        precondition(savedNoticeAppearance.noticeBadgeSize == .large && savedNoticeAppearance.noticeStyle == .fade)
+        precondition(savedNoticeAppearance.noticeSize == 27 && savedNoticeAppearance.noticeStyle == .fade)
+        for style in [NoticeStyle.slide, .spring] {
+            fallback.noticeStyle = style
+            precondition(NotchController(defaults: defaults).noticeStyle == style)
+        }
+        defaults.set(18, forKey: "notifications.size")
+        precondition(NotchController(defaults: defaults).noticeSize == 20)
         precondition(fallback.homeLayout.occupiedRows == 2)
         fallback.homeLayout.add(.battery)
         fallback.homeLayout.add(.battery)

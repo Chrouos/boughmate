@@ -15,6 +15,7 @@ enum InteractionCheck {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let controller = NotchController(defaults: defaults)
+        controller.petEnabled = false
         controller.autoHide = false
         controller.motion = .off
         controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
@@ -247,12 +248,11 @@ enum InteractionCheck {
             func checkCompletionFits(_ size: String) {
                 let base = panel.frame
                 controller.testNotice()
-                check(controller.showsCompletionNotice && controller.noticeBannerSpace > 0 && controller.noticeWidth == 0 &&
-                      panel.frame.midX == base.midX && panel.frame.maxY == base.maxY &&
-                      panel.frame.height == base.height + controller.noticeBannerSpace &&
-                      panel.frame.width >= min(NotchController.noticeBannerWidth, screen.frame.width) &&
+                check(controller.showsCompletionNotice && controller.noticeBannerSpace == 0 && controller.noticeWidth > 0 &&
+                      panel.frame.minX == base.minX && panel.frame.maxY == base.maxY &&
+                      panel.frame.height == base.height &&
                       panel.frame.minX >= screen.frame.minX && panel.frame.maxX <= screen.frame.maxX,
-                      "completion drops below the notch inside \(screen.localizedName) at \(size) size")
+                      "the notification owl fits beside the notch on \(screen.localizedName) at \(size) size")
                 controller.openNotice()
                 controller.openNotice()
             }
@@ -294,6 +294,27 @@ enum InteractionCheck {
             }
             controller.resetCompactStatusSize()
             check(panel.frame == defaultStatusFrame, "summary size reset restores automatic dimensions")
+            controller.compactStatusHeight = NotchController.compactStatusHeightRange.lowerBound
+            let compactWithoutPet = panel.frame
+            controller.petEnabled = true
+            let petLimit = max(controller.compactStatusBaseHeight, NotchController.petSizeRange.lowerBound)
+            for size: CGFloat in [24, 30, 60] {
+                controller.petSize = size
+                let expected = min(size, petLimit)
+                check(controller.petSizeLimit == petLimit && controller.petDiameter == expected &&
+                      controller.petBottomSpace == max(0, expected - compactWithoutPet.height) &&
+                      panel.frame.height == max(compactWithoutPet.height, expected) &&
+                      panel.frame.minX == compactWithoutPet.minX && panel.frame.maxY == compactWithoutPet.maxY,
+                      "pet diameter \(size) stays within the compact row on \(screen.localizedName)")
+            }
+            controller.resetCompactStatusSize()
+            controller.petSize = NotchController.petSizeRange.upperBound
+            check(controller.petDiameter == max(controller.compactStatusBaseHeight, NotchController.petSizeRange.lowerBound) &&
+                  controller.petBottomSpace == 0,
+                  "the largest pet fits the default status row on \(screen.localizedName) without hanging below it")
+            controller.petEnabled = false
+            controller.petSize = NotchController.defaultPetSize
+            controller.resetCompactStatusSize()
             controller.compactContent = .none
             if controller.cameraWidth > 0 {
                 let previousWidth = controller.widthAdjustment
@@ -366,10 +387,10 @@ enum InteractionCheck {
             if controller.notices.visible?.id == "interaction:approval" { break }
             try? await Task.sleep(for: .milliseconds(25))
         }
-        check(controller.notices.visible?.id == "interaction:approval" && controller.noticeBannerSpace > 0 &&
-              controller.noticeWidth == 0 && controller.lastCodexEventDates[.approval] != nil,
-              "the Codex PermissionRequest event drops an approval banner below the notch")
-        let approvalBanner = controller.noticeBannerSpace
+        check(controller.notices.visible?.id == "interaction:approval" && controller.noticeBannerSpace == 0 &&
+              controller.noticeWidth > 0 && controller.lastCodexEventDates[.approval] != nil,
+              "the Codex PermissionRequest event shows the notification owl")
+        let approvalWidth = controller.noticeWidth
         let stopEvent = Data(#"{"hook_event_name":"Stop","session_id":"interaction","turn_id":"1"}"#.utf8)
         if let hookBinary = ProcessInfo.processInfo.environment["BOUGHMATE_TEST_HOOK_BINARY"] {
             let hook = Process()
@@ -393,26 +414,39 @@ enum InteractionCheck {
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.notices.visible?.id == "interaction:1" &&
-              controller.notices.visible?.kind == .reply && controller.noticeBannerSpace > 0 &&
+              controller.notices.visible?.kind == .reply && controller.noticeWidth > 0 &&
               controller.lastCodexEventDates[.reply] != nil,
               "a new Codex event immediately replaces an alert from another turn")
-        check(panel.frame.midX == beforeNotice.midX && panel.frame.maxY == beforeNotice.maxY &&
-              panel.frame.height == beforeNotice.height + controller.noticeBannerSpace,
-              "the banner drops below the notch without moving its top edge or centre")
-        check(controller.noticeBannerSpace == approvalBanner && controller.showsCompletionNotice,
-              "completion uses the same banner as approval")
+        check(panel.frame.minX == beforeNotice.minX && panel.frame.maxY == beforeNotice.maxY &&
+              panel.frame.height == beforeNotice.height && controller.noticeBannerSpace == 0,
+              "the owl appears without moving or raising the compact notch")
+        check(controller.noticeWidth == approvalWidth && controller.showsCompletionNotice,
+              "completion uses the same owl as approval")
+        controller.openNotice()
+        for size in [NotchController.noticeSizeRange.lowerBound, 40, NotchController.noticeSizeRange.upperBound] {
+            controller.noticeSize = size
+            check(panel.frame.height == beforeNotice.height + size + 10 + NotchController.noticeBannerGap &&
+                  panel.frame.maxY == beforeNotice.maxY && panel.frame.midX == beforeNotice.midX,
+                  "notification size \(size) resizes the banner without moving the top edge or centre")
+        }
+        controller.noticeSize = NotchController.defaultNoticeSize
+        controller.dismissNotice()
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Stop","session_id":"interaction","turn_id":"unread"}"#.utf8))
+        for _ in 0..<40 where controller.notices.visible == nil {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
         try? await Task.sleep(for: .seconds(NotchController.noticeDisplayDuration))
         for _ in 0..<40 where controller.notices.unread == nil {
             try? await Task.sleep(for: .milliseconds(25))
         }
-        check(controller.notices.visible == nil && controller.notices.unread?.id == "interaction:1" &&
+        check(controller.notices.visible == nil && controller.notices.unread?.id == "interaction:unread" &&
               controller.noticeWidth > 0 && controller.noticeBannerSpace == 0 && !controller.showsCompletionNotice &&
               panel.frame.height == beforeNotice.height,
-              "the unread alert retracts into the compact side badge")
+              "the owl stays visible after the notification becomes unread")
         controller.openNotice()
         check(controller.notices.isReviewing && controller.notices.unread == nil &&
-              controller.notices.visible?.id == "interaction:1" && controller.noticeBannerSpace > 0,
-              "opening the unread badge drops the previous alert again and clears unread")
+              controller.notices.visible?.id == "interaction:unread" && controller.noticeBannerSpace > 0,
+              "clicking the owl opens the unread notification and clears unread")
         controller.toggle()
         check(controller.isExpanded, "the panel opens while reviewing a notice")
         controller.testNotice()
@@ -420,13 +454,13 @@ enum InteractionCheck {
               "an incoming completion appears beside the expanded panel")
         let regularNoticeWidth = controller.noticeWidth
         let topEdgeWithNotice = panel.frame.maxY
-        controller.noticeBadgeSize = .small
+        controller.noticeSize = NotchController.noticeSizeRange.lowerBound
         let smallNoticeWidth = controller.noticeWidth
-        controller.noticeBadgeSize = .large
+        controller.noticeSize = NotchController.noticeSizeRange.upperBound
         check(smallNoticeWidth < regularNoticeWidth && regularNoticeWidth < controller.noticeWidth &&
               panel.frame.maxY == topEdgeWithNotice,
               "changing notice sizes updates the displayed badge without moving the top edge")
-        controller.noticeBadgeSize = .regular
+        controller.noticeSize = NotchController.defaultNoticeSize
         try? await Task.sleep(for: .seconds(NotchController.noticeDisplayDuration))
         for _ in 0..<40 where controller.notices.unread == nil {
             try? await Task.sleep(for: .milliseconds(25))
@@ -443,7 +477,8 @@ enum InteractionCheck {
               "clicking the summary again immediately dismisses it")
         controller.testNotice(source: .claude)
         check(controller.notices.visible?.source == .claude &&
-              controller.noticeBannerSpace > 0, "Claude notices use their own source")
+              controller.noticeWidth > 0 && controller.noticeBannerSpace == 0, "Claude notices use the same notification owl")
+        controller.openNotice()
         controller.dismissNotice()
         check(controller.notices.visible == nil && controller.notices.unread == nil && controller.noticeBannerSpace == 0,
               "clicking the banner dismisses it without leaving an unread badge")
@@ -473,6 +508,33 @@ enum InteractionCheck {
         controller.testNotice(kind: .approval)
         check(controller.closingNotice == nil && controller.notices.visible?.kind == .approval,
               "a new notice interrupts the previous summary exit")
+        controller.dismissNotice()
+        controller.motion = .off
+        controller.petEnabled = true
+        let petWidth = controller.petWidth
+        check(petWidth > 0 && controller.noticeWidth == 0, "the pet has space while resting with no unread notices")
+        controller.testNotice()
+        check(controller.petWidth == petWidth && controller.noticeWidth == 0 && controller.noticeBannerSpace == 0,
+              "a new notice reaches the pet without adding a second badge or opening the banner")
+        controller.automaticNoticeBanner = true
+        check(controller.petWidth == petWidth && controller.noticeBannerSpace > 0,
+              "the automatic banner can be enabled independently of the pet")
+        controller.automaticNoticeBanner = false
+        controller.openNotice()
+        check(controller.petWidth == petWidth && controller.noticeBannerSpace > 0,
+              "opening a notice preserves the pet next to the detail banner")
+        controller.dismissNotice()
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
+        for _ in 0..<40 where controller.activeAgentSessions.isEmpty {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.activeAgentSessions.contains("codex:pet-work") && controller.notices.visible == nil,
+              "a prompt starts pet activity without posting a notice")
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"pet-work"}"#.utf8))
+        for _ in 0..<40 where !controller.activeAgentSessions.isEmpty {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.activeAgentSessions.isEmpty, "interrupting a turn stops pet activity")
         controller.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
         outsideWindow.orderOut(nil)
         panel.orderOut(nil)

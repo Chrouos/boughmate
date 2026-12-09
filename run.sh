@@ -24,6 +24,8 @@ swiftc -target "$target" -module-cache-path "$build_dir/module-cache" \
     "${swift_flags[@]}" Sources/Boughmate/*.swift \
     "$build_dir/BuildRevision.swift" -o "$build_dir/Boughmate"
 cp Resources/AppIcon-transparent.png "$build_dir/AppIcon.png"
+mkdir -p "$build_dir/Pets"
+rsync -a --delete Resources/Pets/ "$build_dir/Pets/"
 if [[ "${1:-}" == "--build-only" ]]; then
     exit 0
 fi

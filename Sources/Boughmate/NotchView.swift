@@ -5,100 +5,87 @@ private struct NotchButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
-private struct NoticeMotion: ViewModifier {
-    let animation: Animation?
-    let usesReflection: Bool
-    let badgeSize: CGSize
-    let rowHeight: CGFloat
-    let slides: Bool
-    let isLeaving: Bool
-    let exitDuration: TimeInterval
-
-    private enum Phase { case hidden, peak, rest }
-    // Use the property wrapper with the Command Line Tools SDK.
-    private typealias PhaseState = State<Phase>
-    private typealias SweepState = State<CGFloat>
-    @PhaseState private var phase = Phase.hidden
-    @SweepState private var sweep: CGFloat = -1
-
-    func body(content: Content) -> some View {
-        let allowsPulse = usesReflection && slides && animation != nil
-        let isVisible = !isLeaving && (phase != .hidden || animation == nil)
-        // Grow uniformly as far as the row allows so the badge never stretches or gets cut off.
-        let peak = min(1.22, max(1.06, rowHeight / max(1, badgeSize.height)))
-        let scale: CGFloat = switch (allowsPulse, isVisible ? phase : .hidden) {
-        case (true, .hidden): 0.55
-        case (true, .peak): peak
-        default: 1
-        }
-        content
-            .overlay(alignment: .trailing) {
-                if allowsPulse {
-                    LinearGradient(colors: [.clear, .white.opacity(0.7), .clear],
-                                   startPoint: .bottomLeading, endPoint: .topTrailing)
-                        .frame(width: badgeSize.width * 0.5, height: badgeSize.height)
-                        .offset(x: sweep * badgeSize.width)
-                        .frame(width: badgeSize.width, height: badgeSize.height)
-                        .clipShape(Capsule())
-                        .blendMode(.plusLighter)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .scaleEffect(scale, anchor: .trailing)
-            .offset(x: isVisible || !slides || allowsPulse ? 0 : -14)
-            .opacity(isVisible ? 1 : 0)
-            .animation(.easeOut(duration: exitDuration), value: isLeaving)
-            .allowsHitTesting(isVisible)
-            .accessibilityHidden(!isVisible)
-            .task {
-                guard !isLeaving else { return }
-                guard let animation else {
-                    phase = .rest
-                    return
-                }
-                // Install the hidden badge after AppKit gives the panel its new frame.
-                do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
-                guard !Task.isCancelled else { return }
-                guard allowsPulse else {
-                    withAnimation(animation) { phase = .rest }
-                    return
-                }
-                // Pop past full size, then settle, while one reflection crosses the badge without stopping.
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.58)) { phase = .peak }
-                withAnimation(.easeInOut(duration: 0.8).delay(0.05)) { sweep = 1.2 }
-                do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.62)) { phase = .rest }
-            }
-    }
-}
-
-/// Drops the banner out of the notch with a slight overshoot, and lifts it back in when it leaves.
+/// Brings the banner out of the notch in the chosen style, and lifts it back in when it leaves.
+/// Each style differs in path and timing so the choice is visible at a glance:
+/// glass settles into focus and catches a light sweep, fade blooms in place, slide travels the full height,
+/// spring pops from small with an overshoot, and still appears without motion.
 private struct NoticeDrop: ViewModifier {
-    let animation: Animation?
-    let slides: Bool
+    let style: NoticeStyle
     let isLeaving: Bool
     let exitDuration: TimeInterval
+    let height: CGFloat
     // Use the property wrapper with the Command Line Tools SDK.
     private typealias DropState = State<Bool>
+    private typealias SheenState = State<CGFloat>
     @DropState private var hasEntered = false
+    @SheenState private var sheen: CGFloat = 0
+
+    private var entry: Animation? {
+        switch style {
+        case .glass: .easeOut(duration: 0.3)
+        case .fade: .easeOut(duration: 0.35)
+        case .slide: .easeOut(duration: 0.26)
+        case .spring: .spring(response: 0.45, dampingFraction: 0.52)
+        case .still: nil
+        }
+    }
+
+    private var hiddenScale: CGSize {
+        switch style {
+        case .fade: CGSize(width: 0.98, height: 0.98)
+        case .spring: CGSize(width: 0.55, height: 0.55)
+        case .glass, .slide, .still: CGSize(width: 1, height: 1)
+        }
+    }
+
+    private var hiddenOffset: CGFloat {
+        switch style {
+        case .glass: -height * 0.35
+        case .slide: -height * 1.2
+        case .spring: -height * 0.2
+        case .fade, .still: 0
+        }
+    }
 
     func body(content: Content) -> some View {
-        let shown = !isLeaving && (hasEntered || animation == nil)
+        let shown = !isLeaving && (hasEntered || entry == nil)
         content
-            .scaleEffect(x: shown || !slides ? 1 : 0.6, y: shown || !slides ? 1 : 0.4, anchor: .top)
-            .offset(y: shown || !slides ? 0 : -NotchController.noticeBannerHeight * 0.8)
+            .overlay {
+                if style == .glass { glassSheen }
+            }
+            .scaleEffect(x: shown ? 1 : hiddenScale.width, y: shown ? 1 : hiddenScale.height, anchor: .top)
+            .offset(y: shown ? 0 : hiddenOffset)
+            .blur(radius: shown ? 0 : style == .fade ? 6 : style == .glass ? 4 : 0)
             .opacity(shown ? 1 : 0)
             .animation(.easeIn(duration: exitDuration), value: isLeaving)
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
             .task {
-                guard let animation, !isLeaving else { return }
+                guard let entry, !isLeaving else { return }
                 do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
-                withAnimation(slides ? .spring(response: 0.38, dampingFraction: 0.68) : animation) {
-                    hasEntered = true
-                }
+                withAnimation(entry) { hasEntered = true }
+                guard style == .glass else { return }
+                do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
+                withAnimation(.easeInOut(duration: 0.75)) { sheen = 1 }
             }
+    }
+
+    /// A soft highlight that crosses the capsule once, like light catching a pane of glass.
+    private var glassSheen: some View {
+        GeometryReader { geometry in
+            // The band starts and ends fully outside the capsule, so only the offset animates and
+            // the clip hides it at rest; no opacity switch that would resolve to its end value at once.
+            let band = max(24, geometry.size.width * 0.28)
+            let reach = band + geometry.size.height
+            LinearGradient(colors: [.clear, .white.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: band, height: geometry.size.height * 2)
+                .rotationEffect(.degrees(18))
+                .offset(x: -reach + sheen * (geometry.size.width + 2 * reach - band), y: -geometry.size.height / 2)
+        }
+        .clipShape(Capsule())
+        .blendMode(.plusLighter)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -264,10 +251,10 @@ struct NotchView: View {
             if controller.noticeBannerSpace > 0, !controller.isResizingForToggle,
                let notice = controller.notices.visible ?? controller.closingNotice {
                 noticeBanner(notice)
-                    .modifier(NoticeDrop(animation: noticeMotion(usesReflection: false),
-                                         slides: controller.noticeStyle == .glass && !reduceMotion,
+                    .modifier(NoticeDrop(style: noticeStyle,
                                          isLeaving: controller.closingNotice != nil,
-                                         exitDuration: controller.noticeExitDuration))
+                                         exitDuration: controller.noticeExitDuration,
+                                         height: controller.noticeBannerHeight))
                     .id("banner:" + notice.badgeID)
                     .padding(.leading, controller.compactDiscSpace)
             }
@@ -278,21 +265,33 @@ struct NotchView: View {
                let notice = controller.notices.visible ?? controller.notices.unread ?? controller.closingNotice {
                 let isLeaving = controller.closingNotice != nil
                 let showsSummary = controller.notices.isReviewing || isLeaving
-                let slides = controller.noticeStyle == .glass && !reduceMotion
-                let usesReflection = slides && controller.notices.visible != nil && !showsSummary
-                let rowHeight = controller.isExpanded ? NotchController.expandedNoticeRowHeight
-                    : (controller.resolvedCompactContent == .status ? controller.compactStatusBaseHeight : controller.shapeSize.height)
-                let badgeHeight = min(rowHeight, controller.noticeBadgeSize.height)
+                let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
+                    : (controller.resolvedCompactContent == .status ? controller.compactStatusBaseHeight
+                       : controller.shapeSize.height - controller.petBottomSpace)
+                let badgeHeight = min(rowHeight, controller.noticeSize)
                 let gap = min(NotchController.noticeGap, max(0, controller.noticeWidth - badgeHeight))
                 let width = controller.noticeWidth - gap
                 let badgeSize = CGSize(width: width, height: min(badgeHeight, width))
                 noticeBadge(notice, showsSummary: showsSummary, size: badgeSize, rowHeight: rowHeight)
                     .frame(width: controller.noticeWidth, alignment: .trailing)
-                    .modifier(NoticeMotion(animation: noticeMotion(usesReflection: usesReflection),
-                                           usesReflection: usesReflection, badgeSize: badgeSize, rowHeight: rowHeight,
-                                           slides: slides,
-                                           isLeaving: isLeaving, exitDuration: controller.noticeExitDuration))
+                    .opacity(isLeaving ? 0 : 1)
+                    .animation(.easeOut(duration: controller.noticeExitDuration), value: isLeaving)
+                    .allowsHitTesting(!isLeaving)
                     .id(notice.badgeID + (showsSummary ? ":summary" : ""))
+                    .padding(.top, controller.isExpanded ? controller.cameraInset + 8 : 0)
+            }
+        }
+        .padding(.bottom, controller.petBottomSpace)
+        .padding(.trailing, controller.petWidth)
+        .overlay(alignment: .topTrailing) {
+            if controller.petWidth > NotchController.noticeGap, !controller.isResizingForToggle,
+               let pet = controller.selectedPet {
+                let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
+                    : (controller.resolvedCompactContent == .status ? controller.compactStatusBaseHeight
+                       : controller.shapeSize.height - controller.noticeBannerSpace - controller.petBottomSpace)
+                NotchPetBadge(controller: controller, status: controller.systemStatus, diameter: controller.petDiameter,
+                              theme: controller.backgroundTheme, pet: pet)
+                    .frame(width: controller.petWidth, height: max(rowHeight, controller.petDiameter), alignment: .trailing)
                     .padding(.top, controller.isExpanded ? controller.cameraInset + 8 : 0)
             }
         }
@@ -303,53 +302,52 @@ struct NotchView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private func noticeMotion(usesReflection: Bool) -> Animation? {
-        guard controller.motion != .off, controller.noticeStyle != .still else { return nil }
-        if reduceMotion || controller.noticeStyle == .fade { return .easeOut(duration: 0.12) }
-        if usesReflection { return .timingCurve(0.23, 1, 0.32, 1, duration: 0.25) }
-        return .easeOut(duration: controller.motion.duration(expanding: true))
+    /// The banner style after the motion settings: no motion shows it still, Reduce Motion fades it.
+    private var noticeStyle: NoticeStyle {
+        guard controller.motion != .off, controller.noticeStyle != .still else { return .still }
+        return reduceMotion ? .fade : controller.noticeStyle
     }
 
     private func noticeBadge(_ notice: NotchNotice, showsSummary: Bool, size: CGSize, rowHeight: CGFloat) -> some View {
         let title = language.text(notice.title)
         return Button(action: controller.openNotice) {
-            ViewThatFits(in: .horizontal) {
+            Group {
                 if showsSummary {
-                    TimelineView(.periodic(from: notice.date, by: 1)) { context in
-                        Text(noticeSummary(title, received: notice.date, now: context.date))
-                            .fixedSize()
-                            .padding(.horizontal, 8)
+                    ViewThatFits(in: .horizontal) {
+                        TimelineView(.periodic(from: notice.date, by: 1)) { context in
+                            Text(noticeSummary(title, received: notice.date, now: context.date))
+                                .fixedSize()
+                                .padding(.horizontal, 8)
+                        }
+                        noticeEnvelope(height: size.height)
                     }
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: size.width, height: size.height)
+                    .background(.black, in: Capsule())
+                    .overlay { Capsule().strokeBorder(.white.opacity(0.16)).allowsHitTesting(false) }
+                } else {
+                    noticeEnvelope(height: size.height)
+                        .frame(width: size.width, height: size.height)
                 }
-                noticeSourceIcon(notice, height: size.height, width: size.width)
             }
-            // Black like the notch, outlined and lit in the status colour so it reads as a lit-up extension.
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size.width, height: size.height)
-            .background {
-                Capsule().fill(.black)
-                    .overlay {
-                        Capsule().fill(RadialGradient(colors: [sourceTint(notice.source).opacity(0.28), .clear],
-                                                      center: .trailing, startRadius: 0, endRadius: size.width * 0.8))
-                    }
-            }
-            .overlay {
-                Capsule().strokeBorder(sourceTint(notice.source).opacity(0.85), lineWidth: 1.5)
-                    .allowsHitTesting(false)
-            }
-            .clipShape(Capsule())
-            .shadow(color: sourceTint(notice.source).opacity(0.5), radius: 4)
             .frame(height: rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(title)
+        .help(language.text(showsSummary ? "收回通知" : "查看通知"))
         .accessibilityHint(language.text(showsSummary ? "收回通知" : "查看摘要並標記已讀"))
         .accessibilityLabel(controller.notices.visible == nil
                             ? language.text("查看未讀通知") + " · " + title
                             : title)
         .environment(\.locale, language.locale)
+    }
+
+    private func noticeEnvelope(height: CGFloat) -> some View {
+        Image(systemName: "envelope.fill")
+            .font(.system(size: min(18, height * 0.48), weight: .semibold))
+            .foregroundStyle(.white)
+            .accessibilityHidden(true)
     }
 
     private func noticeSummary(_ title: String, received: Date, now: Date) -> String {
@@ -374,7 +372,7 @@ struct NotchView: View {
     private func noticeBanner(_ notice: NotchNotice) -> some View {
         let tint = sourceTint(notice.source)
         let status = noticeTint(notice.kind)
-        let height = NotchController.noticeBannerHeight
+        let height = controller.noticeBannerHeight
         return Button(action: controller.dismissNotice) {
             HStack(spacing: 8) {
                 Image(systemName: notice.source.icon)
@@ -427,24 +425,6 @@ struct NotchView: View {
         formatter.dateTimeStyle = .named
         formatter.unitsStyle = .short
         return formatter.localizedString(for: min(date, now), relativeTo: now)
-    }
-
-    // The source in white, the status as a lit dot: two separate signals that stay legible at every size.
-    private func noticeSourceIcon(_ notice: NotchNotice, height: CGFloat, width: CGFloat) -> some View {
-        let dot = height * 0.62
-        return HStack(spacing: height * 0.2) {
-            if width >= height + dot * 0.6 {
-                Image(systemName: notice.source.icon)
-                    .font(.system(size: height * 0.42, weight: .bold))
-                    .foregroundStyle(sourceTint(notice.source))
-            }
-            Image(systemName: notice.kind == .approval ? "exclamationmark" : "checkmark")
-                .font(.system(size: dot * 0.52, weight: .black))
-                .foregroundStyle(.black)
-                .frame(width: dot, height: dot)
-                .background(noticeTint(notice.kind).gradient, in: Circle())
-        }
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder

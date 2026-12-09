@@ -74,7 +74,7 @@ enum PlaybackTheme: String, CaseIterable {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, notch, music, status, aiUsage, notifications
+    case general, notch, music, status, aiUsage, pet, notifications
 
     var id: Self { self }
 
@@ -85,6 +85,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .music: "音樂"
         case .status: "Status"
         case .aiUsage: "AI Usage"
+        case .pet: "寵物"
         case .notifications: "通知"
         }
     }
@@ -96,6 +97,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .music: "music.note"
         case .status: "waveform.path"
         case .aiUsage: "chart.bar.xaxis"
+        case .pet: "pawprint"
         case .notifications: "bell"
         }
     }
@@ -230,11 +232,59 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var shouldRevealStatusSizeInSettings = false
     @Published private(set) var notices = NotchNotices()
     static let noticeGap: CGFloat = 7
-    static let expandedNoticeRowHeight: CGFloat = 34
+    var expandedNoticeRowHeight: CGFloat { max(34, noticeSize) }
     static let noticeDisplayDuration: TimeInterval = 8
     @Published private(set) var noticeWidth: CGFloat = 0
-    /// New notices drop below the collapsed notch; the side badge is kept for unread notices and the open panel.
-    static let noticeBannerHeight: CGFloat = 34
+    @Published private(set) var petWidth: CGFloat = 0
+    @Published private(set) var petDiameter: CGFloat = 0
+    @Published private(set) var petBottomSpace: CGFloat = 0
+    /// The largest pet the collapsed bar can show; the size setting stops here so every step is visible.
+    @Published private(set) var petSizeLimit: CGFloat = petSizeRange.upperBound
+    static let petSizeRange: ClosedRange<CGFloat> = 24...60
+    static let defaultPetSize: CGFloat = 30
+    @Published var petSize: CGFloat {
+        didSet {
+            defaults.set(Double(petSize), forKey: "pet.size")
+            positionPanel()
+            if petEnabled { peek() }
+        }
+    }
+    @Published var petEnabled: Bool {
+        didSet {
+            defaults.set(petEnabled, forKey: "pet.enabled")
+            positionPanel()
+            scheduleNoticeTimeout()
+        }
+    }
+    @Published var selectedPetID: String {
+        didSet { defaults.set(selectedPetID, forKey: "pet.species") }
+    }
+    @Published private(set) var petCatalog = NotchPetCatalog.load()
+    var selectedPet: NotchPetDefinition? {
+        petCatalog.pets.first { $0.id == selectedPetID } ?? petCatalog.pets.first
+    }
+
+    func reloadPets(from directory: URL = NotchPetCatalog.userDirectory) {
+        petCatalog = NotchPetCatalog.load(userDirectory: directory)
+        positionPanel()
+    }
+    @Published var petNoticeAlerts: Bool {
+        didSet {
+            defaults.set(petNoticeAlerts, forKey: "pet.noticeAlerts")
+            positionPanel()
+        }
+    }
+    @Published var automaticNoticeBanner: Bool {
+        didSet {
+            defaults.set(automaticNoticeBanner, forKey: "notifications.automaticBanner")
+            refreshNotice()
+        }
+    }
+    @Published private(set) var activeAgentSessions: Set<String> = []
+    /// The collapsed notch opens the detail banner only when the notification is selected.
+    static let noticeSizeRange: ClosedRange<CGFloat> = 20...60
+    static let defaultNoticeSize: CGFloat = 24
+    var noticeBannerHeight: CGFloat { noticeSize + 10 }
     static let noticeBannerGap: CGFloat = 6
     static let noticeBannerWidth: CGFloat = 260
     @Published private(set) var noticeBannerSpace: CGFloat = 0
@@ -245,10 +295,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var claudeNoticesEnabled: Bool {
         didSet { defaults.set(claudeNoticesEnabled, forKey: "notifications.claude") }
     }
-    @Published var noticeBadgeSize: NoticeBadgeSize {
+    @Published var noticeSize: CGFloat {
         didSet {
-            defaults.set(noticeBadgeSize.rawValue, forKey: "notifications.badgeSize")
-            if noticeWidth > 0 { positionPanel() }
+            defaults.set(Double(noticeSize), forKey: "notifications.size")
+            if noticeWidth > 0 || noticeBannerSpace > 0 { positionPanel() }
         }
     }
     @Published var noticeStyle: NoticeStyle {
@@ -286,6 +336,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func testNotice(kind: NotchNotice.Kind = .reply, source: NotchNotice.Source = .codex) {
         receiveNotice(id: UUID().uuidString, kind: kind, source: source)
+    }
+
+    /// Shows a sample notice as an open banner, so the chosen style plays even while the pet carries mail.
+    func previewNotice() {
+        testNotice(kind: Bool.random() ? .approval : .reply, source: NotchNotice.Source.allCases.randomElement() ?? .codex)
+        if !notices.isReviewing { openNotice() }
     }
 
     /// Clicking the banner reads the notice and puts it away without leaving an unread badge.
@@ -350,11 +406,20 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc private func receiveCodexEvent(_ event: Notification) {
-        guard let id = event.userInfo?["id"] as? String,
-              !id.isEmpty, id.utf8.count <= 256,
-              let rawKind = event.userInfo?["kind"] as? String,
-              let kind = NotchNotice.Kind(rawValue: rawKind) else { return }
+        guard let rawKind = event.userInfo?["kind"] as? String else { return }
         let source = (event.userInfo?["source"] as? String).flatMap(NotchNotice.Source.init(rawValue:)) ?? .codex
+        if let session = event.userInfo?["session"] as? String, !session.isEmpty, session.utf8.count <= 256 {
+            let key = source.rawValue + ":" + session
+            switch rawKind {
+            case "UserPromptSubmit":
+                if !activeAgentSessions.contains(key) { activeAgentSessions.insert(key) }
+            case "Stop", "Interrupt", "SessionEnd":
+                if activeAgentSessions.contains(key) { activeAgentSessions.remove(key) }
+            default: break
+            }
+        }
+        guard let id = event.userInfo?["id"] as? String, !id.isEmpty, id.utf8.count <= 256,
+              let kind = NotchNotice.Kind(rawValue: rawKind) else { return }
         switch source {
         case .codex:
             lastCodexEventDates[kind] = .now
@@ -375,7 +440,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func scheduleNoticeTimeout() {
         noticeTimeout?.cancel()
         noticeTimeout = nil
-        guard notices.visible != nil, noticeWidth > 0 || noticeBannerSpace > 0, !isResizingForToggle else { return }
+        guard notices.visible != nil, petWidth > 0 || noticeWidth > 0 || noticeBannerSpace > 0,
+              !isResizingForToggle else { return }
         let duration = notices.isReviewing ? 2 - noticeExitRetention : Self.noticeDisplayDuration
         noticeTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
@@ -832,7 +898,21 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
         codexNoticesEnabled = defaults.bool(forKey: "notifications.codex")
         claudeNoticesEnabled = defaults.bool(forKey: "notifications.claude")
-        noticeBadgeSize = defaults.string(forKey: "notifications.badgeSize").flatMap(NoticeBadgeSize.init(rawValue:)) ?? .regular
+        petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
+        let savedPetSize = defaults.object(forKey: "pet.size") as? Double
+        petSize = savedPetSize.flatMap { value in
+            guard value.isFinite else { return nil }
+            return min(Self.petSizeRange.upperBound, max(Self.petSizeRange.lowerBound, CGFloat(value.rounded())))
+        } ?? Self.defaultPetSize
+        selectedPetID = defaults.string(forKey: "pet.species") ?? ""
+        petNoticeAlerts = defaults.object(forKey: "pet.noticeAlerts") as? Bool ?? true
+        automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")
+        let savedNoticeSize = defaults.object(forKey: "notifications.size") as? Double
+        let legacyNoticeSize: [String: CGFloat] = ["small": 20, "regular": 24, "large": 30]
+        noticeSize = savedNoticeSize.flatMap { value in
+            guard value.isFinite else { return nil }
+            return min(Self.noticeSizeRange.upperBound, max(Self.noticeSizeRange.lowerBound, CGFloat(value.rounded())))
+        } ?? legacyNoticeSize[defaults.string(forKey: "notifications.badgeSize") ?? ""] ?? Self.defaultNoticeSize
         noticeStyle = defaults.string(forKey: "notifications.style").flatMap(NoticeStyle.init(rawValue:)) ?? .glass
         autoHide = defaults.object(forKey: Self.autoHideKey) as? Bool ?? false
         super.init()
@@ -1348,25 +1428,42 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             compactHeight = topInset + max(thickness, contentHeight)
         }
         let mainWidth = isExpanded ? expandedWidth : collapsedWidth
-        let showsBanner = !isExpanded && (notices.visible != nil || closingNotice != nil)
+        let showsBanner = !isExpanded && (notices.isReviewing || closingNotice != nil ||
+                                         (automaticNoticeBanner && notices.visible != nil))
         let baseWidth = mainWidth + compactDiscSpace
-        let bannerSpace = showsBanner ? Self.noticeBannerHeight + Self.noticeBannerGap : 0
+        let bannerSpace = showsBanner ? noticeBannerHeight + Self.noticeBannerGap : 0
         let bannerWidth = min(Self.noticeBannerWidth, availableMainWidth)
         let bannerInset = showsBanner ? max(0, (bannerWidth - mainWidth) / 2) : 0
         if noticeBannerSpace != bannerSpace { noticeBannerSpace = bannerSpace }
         if noticeBannerInset != bannerInset { noticeBannerInset = bannerInset }
+        let sideSpace = max(0, (availableWidth - mainWidth) / 2 - bannerInset)
+        // The pet stays inside the collapsed bar's row instead of hanging below it, keeping a
+        // recognisable minimum on the thinnest bars, and keeps that size when the panel expands.
+        let compactRowHeight = showsStatusSummary ? compactStatusBaseHeight : compactHeight
+        let sizeLimit = min(Self.petSizeRange.upperBound, max(Self.petSizeRange.lowerBound, compactRowHeight))
+        if petSizeLimit != sizeLimit { petSizeLimit = sizeLimit }
+        let availablePetHeight = isExpanded ? max(0, expandedHeight - topInset - 8) : sizeLimit
+        let diameter = petEnabled && selectedPet != nil
+            ? min(petSize, sizeLimit, availablePetHeight, max(0, sideSpace - Self.noticeGap)) : 0
+        let petSpace = diameter > 0 ? diameter + Self.noticeGap : 0
+        let compactBodyHeight = compactHeight + bannerSpace
+        let bottomSpace = isExpanded ? 0 : max(0, diameter - compactBodyHeight)
+        if petWidth != petSpace { petWidth = petSpace }
+        if petDiameter != diameter { petDiameter = diameter }
+        if petBottomSpace != bottomSpace { petBottomSpace = bottomSpace }
         let noticeSpace: CGFloat
-        if showsBanner || (notices.visible == nil && notices.unread == nil && closingNotice == nil) {
+        if showsBanner || (notices.visible == nil && notices.unread == nil && closingNotice == nil) ||
+            (petSpace > Self.noticeGap && petNoticeAlerts && !notices.isReviewing && closingNotice == nil) {
             noticeSpace = 0
         } else {
-            let rowHeight = isExpanded ? Self.expandedNoticeRowHeight : (showsStatusSummary ? compactStatusBaseHeight : compactHeight)
+            let rowHeight = isExpanded ? expandedNoticeRowHeight : (showsStatusSummary ? compactStatusBaseHeight : compactHeight)
             let ideal = notices.isReviewing || closingNotice != nil ? CGFloat(154)
-                : min(rowHeight, noticeBadgeSize.height) + 14 + Self.noticeGap
-            noticeSpace = min(ideal, max(0, (availableWidth - mainWidth) / 2))
+                : min(rowHeight, noticeSize) + 14 + Self.noticeGap
+            noticeSpace = min(ideal, max(0, sideSpace - petSpace))
         }
         if noticeWidth != noticeSpace { noticeWidth = noticeSpace }
-        let target = CGSize(width: baseWidth + noticeSpace + bannerInset * 2,
-                            height: isExpanded ? expandedHeight : compactHeight + bannerSpace)
+        let target = CGSize(width: baseWidth + noticeSpace + petSpace + bannerInset * 2,
+                            height: isExpanded ? expandedHeight : compactBodyHeight + bottomSpace)
         let top = screen.frame.maxY
         var targetFrame = NSRect(x: centerX - mainWidth / 2 - compactDiscSpace - bannerInset, y: top - target.height,
                                  width: target.width, height: target.height)
@@ -1384,7 +1481,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             targetFrame.origin.y = top
         }
         if shapeSize != targetFrame.size { shapeSize = targetFrame.size }
-        let caption = prepareLyricsPanel(below: targetFrame.minY, centerX: centerX,
+        let caption = prepareLyricsPanel(below: targetFrame.minY + bottomSpace, centerX: centerX,
                                          mainWidth: mainWidth, availableWidth: availableWidth, level: panel.level)
         // Use the same animator for immediate updates so they supersede any in-flight resize.
         NSAnimationContext.runAnimationGroup { context in
