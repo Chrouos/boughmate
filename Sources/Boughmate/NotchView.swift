@@ -201,7 +201,15 @@ struct NotchView: View {
         }
         .overlay(alignment: .top) {
             if controller.isExpanded && !controller.isResizingForToggle {
-                tabSelector
+                // Keep clear of the corner buttons on both sides so the selector stays centred,
+                // then fall back to fewer labels when the tabs do not fit between them.
+                let cornerSpace: CGFloat = controller.selectedTab == .home ? 80 : 34
+                ViewThatFits(in: .horizontal) {
+                    tabSelector(labels: .all)
+                    tabSelector(labels: .selected)
+                    tabSelector(labels: .none)
+                }
+                    .padding(.horizontal, cornerSpace)
                     .frame(maxWidth: .infinity)
                     .overlay(alignment: .leading) {
                         if controller.selectedTab == .home {
@@ -448,17 +456,23 @@ struct NotchView: View {
         }
     }
 
-    private var tabSelector: some View {
+    private enum TabLabels { case all, selected, none }
+
+    /// Icons always show; labels drop away when space runs short, the selected tab's last.
+    private func tabSelector(labels: TabLabels) -> some View {
         HStack(spacing: 2) {
             ForEach([.home] + controller.pinnedApps + [.appManager], id: \.self) { tab in
                 let selected = controller.selectedTab == tab
+                let showsLabel = labels == .all || (labels == .selected && selected)
                 Button {
                     controller.selectedTab = tab
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: tab.icon)
-                        Text(tab == .appManager ? language.text("總管") : language.text(tab.rawValue))
-                            .lineLimit(1)
+                        if showsLabel {
+                            Text(tab == .appManager ? language.text("總管") : language.text(tab.rawValue))
+                                .lineLimit(1)
+                        }
                     }
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(selected ? .white : .white.opacity(0.68))

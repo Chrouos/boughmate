@@ -27,18 +27,18 @@ struct NotchStatusView: View {
                 metric("記憶體", icon: "memorychip", value: Self.percent(memoryUsage),
                        tone: memory == nil ? .unavailable : .normal, fraction: memoryUsage,
                        detail: memory.map(Self.memoryValue))
-                metric("磁碟", icon: "internaldrive", value: disk.map { Self.bytes($0.free) } ?? "—",
+                metric("磁碟", icon: "internaldrive", value: disk.map { Self.diskSpace($0.free) } ?? "—",
                        tone: diskTone, fraction: disk?.usedFraction,
                        detail: disk.map { diskTone.isAlert ? language.text("空間不足") :
-                           language.format("可用 · 共 %@", Self.bytes($0.total)) })
+                           language.format("可用 · 共 %@", Self.diskSpace($0.total)) })
             }
             GridRow {
                 networkMetric(snapshot?.network)
                 metric("電池", icon: battery?.isCharging == true ? "bolt.fill" : "battery.50percent",
                        value: Self.percent(battery?.fraction), tone: batteryTone,
                        fraction: battery?.fraction,
-                       detail: battery?.isCharging == true ? language.text("充電中") :
-                           (batteryTone.isAlert ? language.text("電量偏低") : nil))
+                       detail: batteryTone.isAlert ? language.text("電量偏低") :
+                           battery.map { Self.powerLabel($0, language: language) })
                 metric("散熱", icon: "thermometer.medium",
                        value: thermal.map { language.text(Self.thermalLabel($0)) } ?? "—", tone: .thermal(thermal))
             }
@@ -112,6 +112,18 @@ struct NotchStatusView: View {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .decimal)
     }
 
+    /// Disk space in whole gigabytes or terabytes, with one decimal below ten, rounded down so
+    /// free space is never overstated. Every view uses it, so the reading matches everywhere and
+    /// does not flicker in the last digits as files come and go.
+    static func diskSpace(_ bytes: UInt64) -> String {
+        let gigabyte: UInt64 = 1_000_000_000
+        let terabyte = 1_000 * gigabyte
+        guard bytes >= gigabyte else { return Self.bytes(bytes) }
+        let unit = bytes >= terabyte ? terabyte : gigabyte
+        let step = bytes >= 10 * unit ? unit : unit / 10
+        return Self.bytes(bytes - bytes % step)
+    }
+
     static func percent(_ fraction: Double?) -> String {
         fraction?.formatted(.percent.precision(.fractionLength(0))) ?? "—"
     }
@@ -121,6 +133,11 @@ struct NotchStatusView: View {
         let used = (Double(memory.used) / gibibyte).formatted(.number.precision(.fractionLength(1)))
         let total = (Double(memory.total) / gibibyte).formatted(.number.precision(.fractionLength(0...1)))
         return "\(used)/\(total) GiB"
+    }
+
+    static func powerLabel(_ battery: SystemStatus.Battery, language: SettingsLanguage) -> String {
+        if battery.isCharging { return language.text("充電中") }
+        return language.text(battery.isPluggedIn ? "已接上電源" : "使用電池")
     }
 
     static func thermalLabel(_ state: ProcessInfo.ThermalState) -> String {
@@ -441,7 +458,7 @@ struct CompactStatusSummary: View {
             metricValue(metric, value: snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—",
                         tone: .thermal(snapshot?.thermal), layout: layout)
         case .disk:
-            metricValue(metric, value: snapshot?.disk.map { compactDiskSpace($0.free) } ?? "—",
+            metricValue(metric, value: snapshot?.disk.map { NotchStatusView.diskSpace($0.free) } ?? "—",
                         tone: .disk(snapshot?.disk), layout: layout, fraction: snapshot?.disk?.usedFraction)
         case .network:
             let rate = snapshot?.network
@@ -459,14 +476,6 @@ struct CompactStatusSummary: View {
         }
     }
 
-    private func compactDiskSpace(_ bytes: UInt64) -> String {
-        let gigabyte: UInt64 = 1_000_000_000
-        let terabyte = 1_000 * gigabyte
-        guard bytes >= gigabyte else { return NotchStatusView.bytes(bytes) }
-        let unit = bytes >= terabyte ? terabyte : gigabyte
-        let step = bytes >= 10 * unit ? unit : unit / 10
-        return NotchStatusView.bytes(bytes - bytes % step)
-    }
 
     @ViewBuilder
     private func metricValue(_ metric: CompactStatusMetric, value: String, tone: StatusTone,

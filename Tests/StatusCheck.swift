@@ -30,6 +30,10 @@ enum StatusCheck {
         precondition(StatusTone.battery(.init(fraction: 0.19, isCharging: false)) == .warning)
         precondition(StatusTone.battery(.init(fraction: 0.10, isCharging: false)) == .critical)
         precondition(StatusTone.battery(.init(fraction: 0.10, isCharging: true)) == .normal)
+        let fullOnAC = SystemStatus.Battery(fraction: 1, isCharging: false, isPluggedIn: true)
+        precondition(!fullOnAC.isOnBattery && NotchStatusView.powerLabel(fullOnAC, language: .english) == "Plugged in",
+                     "a charged battery on AC power is not reported as running on battery")
+        precondition(StatusTone.battery(.init(fraction: 0.10, isCharging: false, isPluggedIn: true)) == .normal)
         precondition(StatusTone.disk(.init(free: 10, total: 100)) == .warning)
         precondition(StatusTone.disk(.init(free: 5, total: 100)) == .critical)
         precondition(StatusTone.thermal(.nominal) == .normal)

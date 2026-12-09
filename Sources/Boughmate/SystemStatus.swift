@@ -27,6 +27,10 @@ final class SystemStatus: ObservableObject {
     struct Battery: Equatable {
         let fraction: Double
         let isCharging: Bool
+        /// On AC power. A full battery on AC is not charging, yet the Mac is not running on it.
+        var isPluggedIn = false
+
+        var isOnBattery: Bool { !isCharging && !isPluggedIn }
     }
 
     struct Disk: Equatable {
@@ -211,8 +215,9 @@ final class SystemStatus: ObservableObject {
                   details[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
                   let current = details[kIOPSCurrentCapacityKey] as? Int,
                   let maximum = details[kIOPSMaxCapacityKey] as? Int, maximum > 0, current >= 0 else { continue }
-            return Battery(fraction: min(1, Double(current) / Double(maximum)),
-                           isCharging: details[kIOPSIsChargingKey] as? Bool == true)
+            let isCharging = details[kIOPSIsChargingKey] as? Bool == true
+            return Battery(fraction: min(1, Double(current) / Double(maximum)), isCharging: isCharging,
+                           isPluggedIn: isCharging || details[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue)
         }
         return nil
     }
@@ -225,7 +230,7 @@ enum StatusTone {
 
     static func battery(_ battery: SystemStatus.Battery?) -> Self {
         guard let battery else { return .unavailable }
-        guard !battery.isCharging else { return .normal }
+        guard battery.isOnBattery else { return .normal }
         if battery.fraction <= 0.10 { return .critical }
         return battery.fraction <= 0.20 ? .warning : .normal
     }

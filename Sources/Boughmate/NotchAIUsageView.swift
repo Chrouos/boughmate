@@ -274,12 +274,14 @@ struct NotchAIUsageView: View {
         if let snapshot, !snapshot.accountAvailable || snapshot.account == nil { return accountLabel(snapshot) }
         guard let updatedAt = controller.codexUsageUpdatedAt else { return nil }
         return controller.codexUsageRefreshFailed
-            ? language.format("更新失敗 · 顯示 %@ 的資料", format.relative(updatedAt, now: now))
+            ? (now.timeIntervalSince(updatedAt) < 60 ? language.text("更新失敗 · 顯示剛才的資料")
+                : language.format("更新失敗 · 顯示 %@ 的資料", format.relative(updatedAt, now: now)))
             : updated(updatedAt, now: now)
     }
 
     private func updated(_ date: Date, now: Date) -> String {
-        language.format("上次更新 %@", format.relative(date, now: now))
+        // "Updated now" reads oddly; within the first minute say it was just updated.
+        now.timeIntervalSince(date) < 60 ? language.text("剛剛更新") : language.format("上次更新 %@", format.relative(date, now: now))
     }
 
     private var statusLabel: String {
@@ -294,7 +296,7 @@ struct NotchAIUsageView: View {
 
     private func refreshHelp(now: Date) -> String {
         guard let updated = controller.codexUsageUpdatedAt else { return language.text("查詢 Codex 額度") }
-        return language.format("上次更新 %@", format.relative(updated, now: now))
+        return self.updated(updated, now: now)
     }
 
     private func accountLabel(_ snapshot: CodexUsage.Snapshot) -> String {

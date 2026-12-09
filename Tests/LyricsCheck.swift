@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @main
 enum LyricsCheck {
@@ -56,6 +56,7 @@ enum LyricsCheck {
         precondition(playback.track == nil && playback.lyrics == nil)
         checkPlaybackClock()
         try await checkSlowMediaKeepsTrack()
+        checkArtworkIsDownscaled()
         try await checkLookupLifecycle()
         print("PASS timed lyrics, playback commands, connection states, and stale playback cleanup")
     }
@@ -76,6 +77,23 @@ enum LyricsCheck {
         playback.consume(Data(#"{"type":"nowPlaying","title":"Example","duration":60,"elapsed":5,"playing":false}"#.utf8),
                          receivedAt: receivedAt)
         precondition(playback.position(at: twoSecondsLater) == 5, "Paused snapshots do not advance")
+    }
+
+    /// Large artwork is decoded once at a small size instead of keeping the full bitmap on the main thread.
+    @MainActor private static func checkArtworkIsDownscaled() {
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 800, bitsPerSample: 8,
+                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        let line = try! JSONSerialization.data(withJSONObject: [
+            "type": "nowPlaying", "title": "Cover", "artist": "Artist", "duration": 60, "elapsed": 1,
+            "artworkKey": "cover", "artwork": png.base64EncodedString()
+        ])
+        let packet = LyricsPlayback.parse(line)
+        precondition(packet?.artwork.map { max($0.width, $0.height) } == LyricsPlayback.artworkPixelSize)
+        let playback = LyricsPlayback()
+        playback.consume(line)
+        precondition(playback.track?.title == "Cover" && playback.artwork != nil)
     }
 
     /// A slow MediaRemote reply keeps the song; stopping playback still clears it soon after.

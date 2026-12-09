@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct NotchHomeView: View {
@@ -25,6 +26,8 @@ struct NotchHomeView: View {
     private struct CardDrag {
         let target: HomeLayout.Card
         let frame: CGRect
+        /// Whether the other cards can make room; a target that cannot is outlined in red.
+        let fits: Bool
     }
 
     private struct GalleryDrag {
@@ -47,17 +50,22 @@ struct NotchHomeView: View {
     private var animatesHover: Bool { !reduceMotion && controller.motion != .off }
     private var pitch: CGFloat { (contentWidth + Self.gap) / CGFloat(HomeLayout.columns) }
     private var gridTop: CGFloat {
-        isEditing && !availableCards.isEmpty ? Self.addAreaHeight(gallery: showsGallery) + Self.gap : 0
+        isEditing ? Self.addAreaHeight(gallery: showsGallery) + Self.gap : 0
     }
 
     var body: some View {
         VStack(spacing: Self.gap) {
-            if isEditing && !availableCards.isEmpty {
+            // The editing row stays while editing, even with every widget placed, so Undo is always there.
+            if isEditing {
                 Group {
                     if showsGallery {
                         cardGallery
                     } else {
-                        openGalleryButton
+                        HStack(spacing: 6) {
+                            if !availableCards.isEmpty { openGalleryButton }
+                            Spacer(minLength: 0)
+                            undoButton
+                        }
                     }
                 }
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -137,6 +145,23 @@ struct NotchHomeView: View {
         .accessibilityValue(language.format("可新增 %@", "\(availableCards.count)"))
     }
 
+    /// Steps back through the changes made in this editing session.
+    private var undoButton: some View {
+        let unavailable = controller.homeLayoutUndoStack.isEmpty
+        return Button(action: controller.undoHomeLayoutChange) {
+            Label(language.text("復原"), systemImage: "arrow.uturn.backward")
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .padding(.horizontal, 9)
+                .frame(height: 24)
+                .modifier(HomeEditHover(animates: animatesHover))
+        }
+        .buttonStyle(.plain)
+        .disabled(unavailable)
+        .opacity(unavailable ? 0.4 : 1)
+        .help(language.text("復原上一個變更"))
+        .accessibilityLabel(language.text("復原上一個變更"))
+    }
+
     // A widget gallery: live previews that can be clicked or dragged onto a cell of the grid.
     private var cardGallery: some View {
         let cards = availableCards
@@ -181,6 +206,7 @@ struct NotchHomeView: View {
                     galleryScrollButton(galleryNavigation.next, icon: "chevron.right", title: "下一個小工具",
                                         anchor: .trailing, scroll: scroll)
                 }
+                undoButton
                 Button {
                     withAnimation(animatesHover ? .easeOut(duration: 0.18) : nil) { controller.isShowingCardGallery = false }
                 } label: {
@@ -324,8 +350,8 @@ struct NotchHomeView: View {
     }
 
     static func contentHeight(_ layout: HomeLayout, editing: Bool, gallery: Bool = false) -> CGFloat {
-        let addControlsHeight = editing && layout.cards.count < HomeLayout.Kind.allCases.count
-            ? addAreaHeight(gallery: gallery) + gap : 0
+        let showsGallery = gallery && layout.cards.count < HomeLayout.Kind.allCases.count
+        let addControlsHeight = editing ? addAreaHeight(gallery: showsGallery) + gap : 0
         return addControlsHeight + gridHeight(layout, editing: editing) + bottomInset
     }
 
@@ -375,8 +401,19 @@ struct NotchHomeView: View {
                 }
                 if let drag {
                     let target = frame(for: drag.target, pitch: pitch)
+                    let tint = drag.fits ? controller.playbackTheme.accent : StatusTone.critical.tint
                     RoundedRectangle(cornerRadius: 13)
-                        .strokeBorder(controller.playbackTheme.accent, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .fill(tint.opacity(drag.fits ? 0 : 0.12))
+                        .strokeBorder(tint, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .overlay {
+                            if !drag.fits {
+                                Label(language.text("放不下"), systemImage: "xmark")
+                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(tint)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                        }
                         .frame(width: target.width, height: target.height)
                         .offset(x: target.minX, y: target.minY)
                         .allowsHitTesting(false)
@@ -427,15 +464,15 @@ struct NotchHomeView: View {
                     .accessibilityHidden(true)
             }
             .contextMenu {
-                Button(language.text("往左移")) { shift(card, columns: -1) }.disabled(card.column == 0)
-                Button(language.text("往右移")) { shift(card, columns: 1) }.disabled(card.column + card.width == HomeLayout.columns)
-                Button(language.text("往上移")) { shift(card, rows: -1) }.disabled(card.row == 0)
-                Button(language.text("往下移")) { shift(card, rows: 1) }.disabled(card.row + card.height == HomeLayout.rows)
-                Button(language.text("加寬")) { resize(card, columns: 1) }.disabled(card.column + card.width == HomeLayout.columns)
-                Button(language.text("縮窄")) { resize(card, columns: -1) }.disabled(card.width == HomeLayout.minimumWidth)
-                Button(language.text("加高")) { resize(card, rows: 1) }
-                    .disabled(card.height == HomeLayout.maximumHeight || card.row + card.height == HomeLayout.rows)
-                Button(language.text("縮短")) { resize(card, rows: -1) }.disabled(card.height == 1)
+                // Each move is offered only when the other cards can make room for it.
+                menuButton("往左移", shifted(card, columns: -1))
+                menuButton("往右移", shifted(card, columns: 1))
+                menuButton("往上移", shifted(card, rows: -1))
+                menuButton("往下移", shifted(card, rows: 1))
+                menuButton("加寬", resized(card, columns: 1))
+                menuButton("縮窄", resized(card, columns: -1))
+                menuButton("加高", resized(card, rows: 1))
+                menuButton("縮短", resized(card, rows: -1))
             }
     }
 
@@ -469,27 +506,41 @@ struct NotchHomeView: View {
             target.column = Int((rect.minX / pitch).rounded())
             target.row = Int((rect.minY / rowPitch).rounded())
         }
-        return CardDrag(target: target, frame: rect)
+        return CardDrag(target: target, frame: rect, fits: canPlace(target))
     }
 
-    private func shift(_ card: HomeLayout.Card, columns: Int = 0, rows: Int = 0) {
+    private func shifted(_ card: HomeLayout.Card, columns: Int = 0, rows: Int = 0) -> HomeLayout.Card {
         var target = card
         target.column += columns
         target.row += rows
-        commit(target)
+        return target
     }
 
-    private func resize(_ card: HomeLayout.Card, columns: Int = 0, rows: Int = 0) {
+    private func resized(_ card: HomeLayout.Card, columns: Int = 0, rows: Int = 0) -> HomeLayout.Card {
         var target = card
         target.width += columns
         target.height += rows
-        commit(target)
+        return target
+    }
+
+    private func menuButton(_ title: String, _ target: HomeLayout.Card) -> some View {
+        Button(language.text(title)) { commit(target) }
+            .disabled(!canPlace(target))
+    }
+
+    /// Tries the move on a copy, so a target that cannot fit is shown before it is dropped.
+    private func canPlace(_ target: HomeLayout.Card) -> Bool {
+        var layout = controller.homeLayout
+        return layout.place(target)
     }
 
     private func commit(_ target: HomeLayout.Card) {
+        var placed = false
         withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) {
-            _ = controller.homeLayout.place(target)
+            placed = controller.homeLayout.place(target)
         }
+        // The card returns to its place; a tap on a Force Touch trackpad says the drop was refused.
+        if !placed { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
     }
 
     private func editButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -725,6 +776,10 @@ struct NotchHomeView: View {
                         .frame(maxHeight: .infinity, alignment: .top)
                     } else if width >= 30 + CGFloat(readings.count) * 80, height >= 44 {
                         // One row: each reading gets its value and meter; four or more columns add the reset time.
+                        // A narrow column with one reading per service names only the service, so the
+                        // label is not cut to "Codex…".
+                        let column = (width - 30) / CGFloat(readings.count)
+                        let namesOnly = labelsService && column < 130 && readings.count == names.count
                         HStack(spacing: 10) {
                             aiIcon(names.count == 1 ? lead : nil, tone: tone)
                             ForEach(readings.indices, id: \.self) { index in
@@ -732,7 +787,8 @@ struct NotchHomeView: View {
                                     Capsule().fill(.white.opacity(0.12)).frame(width: 1, height: 26)
                                 }
                                 codexWindowRow(readings[index], labelsService: labelsService, format: format,
-                                               showsReset: width >= 270 && readings.count < 3, now: context.date)
+                                               showsReset: width >= 270 && readings.count < 3, now: context.date,
+                                               namesOnly: namesOnly)
                             }
                         }
                     } else {
@@ -778,12 +834,14 @@ struct NotchHomeView: View {
     }
 
     private func codexWindowRow(_ reading: AIReading, labelsService: Bool, format: CodexUsageFormat,
-                                showsReset: Bool, now: Date) -> some View {
+                                showsReset: Bool, now: Date, namesOnly: Bool = false) -> some View {
         let window = reading.window
         let tone = StatusTone.codex(window.usedPercent)
+        let label = namesOnly ? reading.entry.shortName
+            : (labelsService ? reading.entry.shortName + " " : "") + format.shortTitle(window)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(verbatim: (labelsService ? reading.entry.shortName + " " : "") + format.shortTitle(window))
+                Text(verbatim: label)
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.72))
                 Spacer(minLength: 4)
@@ -876,7 +934,7 @@ struct NotchHomeView: View {
         case .battery: return NotchStatusView.percent(snapshot?.battery?.fraction)
         case .thermal:
             return snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
-        case .disk: return snapshot?.disk.map { NotchStatusView.bytes($0.free) } ?? "—"
+        case .disk: return snapshot?.disk.map { NotchStatusView.diskSpace($0.free) } ?? "—"
         case .network, .codex: return "—"
         }
     }

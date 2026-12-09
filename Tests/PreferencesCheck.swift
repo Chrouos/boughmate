@@ -7,6 +7,12 @@ enum PreferencesCheck {
         let suite = "Boughmate.check." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        func suiteDefaults(_ name: String) -> UserDefaults {
+            let defaults = UserDefaults(suiteName: suite + "." + name)!
+            defaults.removePersistentDomain(forName: suite + "." + name)
+            return defaults
+        }
+        defer { defaults.removePersistentDomain(forName: suite + ".undo") }
 
         let languageSettings = NotchController(defaults: defaults)
         precondition(languageSettings.backgroundTheme == .classic)
@@ -211,6 +217,23 @@ enum PreferencesCheck {
             card.fitsGrid && !cards.contains { $0.kind != card.kind && $0.overlaps(card) }
         })
         precondition(!fallback.homeLayout.place(HomeLayout.Card(kind: .battery, column: 5, width: 4)))
+        let undoing = NotchController(defaults: suiteDefaults("undo"))
+        let original = undoing.homeLayout
+        undoing.isEditingHome = true
+        undoing.homeLayout.remove(.music)
+        undoing.homeLayout.add(.battery)
+        precondition(undoing.homeLayoutUndoStack.count == 2)
+        undoing.undoHomeLayoutChange()
+        precondition(!undoing.homeLayout.cards.contains { $0.kind == .battery } && undoing.homeLayoutUndoStack.count == 1)
+        undoing.undoHomeLayoutChange()
+        undoing.undoHomeLayoutChange()
+        precondition(undoing.homeLayout == original && undoing.homeLayoutUndoStack.isEmpty,
+                     "undo steps back through every change and stops at the layout editing began with")
+        undoing.homeLayout.remove(.cpu)
+        undoing.isEditingHome = false
+        precondition(undoing.homeLayoutUndoStack.isEmpty, "the undo history ends with the editing session")
+        undoing.homeLayout.remove(.memory)
+        precondition(undoing.homeLayoutUndoStack.isEmpty, "changes outside editing are not recorded")
         let savedHome = NotchController(defaults: defaults).homeLayout
         precondition(savedHome.cards == cards && savedHome.cards.last == battery)
         for kind in HomeLayout.Kind.allCases { fallback.homeLayout.remove(kind) }

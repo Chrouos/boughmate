@@ -743,6 +743,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if !isEditingHome {
                 isShowingCardGallery = false
                 homeLayout.removeLeadingEmptyRows()
+                homeLayoutUndoStack.removeAll()
             }
             if isExpanded && selectedTab == .home { positionPanel() }
         }
@@ -754,9 +755,26 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             positionPanel()
         }
     }
+    /// Layouts from before each change made while editing Home, newest last, so Undo can step back.
+    /// The history ends with the editing session.
+    @Published private(set) var homeLayoutUndoStack: [HomeLayout] = []
+    private static let homeLayoutUndoLimit = 30
+    private var isUndoingHomeLayout = false
+
+    func undoHomeLayoutChange() {
+        guard let previous = homeLayoutUndoStack.popLast() else { return }
+        isUndoingHomeLayout = true
+        homeLayout = previous
+        isUndoingHomeLayout = false
+    }
+
     @Published var homeLayout: HomeLayout {
         didSet {
             guard homeLayout != oldValue else { return }
+            if isEditingHome && !isUndoingHomeLayout {
+                homeLayoutUndoStack.append(oldValue)
+                if homeLayoutUndoStack.count > Self.homeLayoutUndoLimit { homeLayoutUndoStack.removeFirst() }
+            }
             if let data = try? JSONEncoder().encode(homeLayout) {
                 defaults.set(data, forKey: Self.homeLayoutKey)
             }

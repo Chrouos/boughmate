@@ -73,6 +73,7 @@
 "上次收到事件 %@" = "Last event %@";
 "尚未收到事件，請確認已設定 hook。" = "No events yet. Check that the hook is set up.";
 "使用電池" = "On battery";
+"已接上電源" = "Plugged in";
 "系統散熱狀態" = "System thermal state";
 "即時速率" = "Live rate";
 "新增小工具" = "Add Widgets";
@@ -219,6 +220,9 @@
 "縮短" = "Make Shorter";
 "磁碟可用空間" = "Free Disk Space";
 "完成" = "Done";
+"復原" = "Undo";
+"放不下" = "Won't fit";
+"復原上一個變更" = "Undo Last Change";
 "編輯" = "Edit";
 "閉眼縮身睡覺" = "Curled Up Asleep";
 "雙腳跳步" = "Hop on Both Feet";
@@ -227,6 +231,8 @@
 "ChatGPT 方案：%@" = "ChatGPT plan: %@";
 "剩餘 %@" = "%@ left";
 "上次更新 %@" = "Updated %@";
+"剛剛更新" = "Updated just now";
+"更新失敗 · 顯示剛才的資料" = "Refresh failed · showing the last reading";
 "更新失敗 · 顯示 %@ 的資料" = "Refresh failed · showing data from %@";
 "已使用 %@" = "Used %@";
 "%@重設" = "Resets %@";

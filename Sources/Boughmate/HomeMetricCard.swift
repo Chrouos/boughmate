@@ -86,7 +86,14 @@ struct HomeMetricCard: View {
             }
             Spacer(minLength: 0)
             if kind == .network {
-                networkReadings(fontSize: 13)
+                // Named like every other tall card; the two rates sit under the title.
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(1)
+                    networkReadings(fontSize: 13)
+                }
             } else {
                 reading(valueSize: card.height >= 3 ? 24 : 20)
             }
@@ -279,9 +286,9 @@ struct HomeMetricCard: View {
         case .memory:
             return fraction.map { language.format("%@ 已使用", NotchStatusView.percent($0)) }
         case .battery:
-            return snapshot?.battery.map { language.text($0.isCharging ? "充電中" : "使用電池") }
+            return snapshot?.battery.map { NotchStatusView.powerLabel($0, language: language) }
         case .disk:
-            return snapshot?.disk.map { language.format("共 %@", NotchStatusView.bytes($0.total)) }
+            return snapshot?.disk.map { language.format("共 %@", NotchStatusView.diskSpace($0.total)) }
         case .thermal:
             return snapshot.map { _ in language.text("系統散熱狀態") }
         case .network:

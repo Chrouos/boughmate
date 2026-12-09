@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 
 struct PlayingTrack: Decodable, Equatable {
     private static let browserPlaceholderTitles: Set<String> = ["chrome", "google chrome", "safari", "dia", "chromium"]
@@ -244,14 +245,25 @@ final class LyricsPlayback {
         reader = Task { [weak self] in
             var pending = Data()
             for await bytes in stream {
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled else { return }
+                // Search only the bytes that just arrived: a multi-megabyte artwork line comes in
+                // many chunks, and rescanning the whole buffer each time grows quadratically.
+                var searchStart = pending.count
                 pending.append(bytes)
-                while let newline = pending.firstIndex(of: 10) {
-                    let line = Data(pending[..<newline])
+                var lines: [Data] = []
+                while let newline = pending[pending.startIndex + searchStart..<pending.endIndex].firstIndex(of: 10) {
+                    lines.append(Data(pending[..<newline]))
                     pending.removeSubrange(...newline)
-                    self.consume(line)
+                    searchStart = 0
                 }
                 if pending.count > 6 * 1_048_576 { pending.removeAll() }
+                for line in lines {
+                    let receivedAt = Date()
+                    // Decoding JSON with base64 artwork and the image itself stays off the main thread.
+                    let packet = await Task.detached(priority: .userInitiated) { Self.parse(line) }.value
+                    guard !Task.isCancelled, let self else { return }
+                    if let packet { self.apply(packet, receivedAt: receivedAt) }
+                }
             }
             guard !Task.isCancelled, let self else { return }
             self.stop()
@@ -286,14 +298,46 @@ final class LyricsPlayback {
         track?.position(at: date, fallbackTimestamp: trackReceivedAt?.timeIntervalSince1970) ?? 0
     }
 
-    func consume(_ data: Data, receivedAt: Date = Date()) {
-        struct Packet: Decodable {
+    /// One line from the media helper, decoded without touching the main actor.
+    struct Packet: @unchecked Sendable {
+        let type: String
+        let state: MediaConnection?
+        let artworkKey: String?
+        let carriesArtwork: Bool
+        let artwork: CGImage?
+        let track: PlayingTrack?
+    }
+
+    /// Artwork is shown at most 44 points wide, so it is decoded straight to a small bitmap.
+    nonisolated static let artworkPixelSize = 256
+
+    nonisolated static func parse(_ data: Data) -> Packet? {
+        struct Header: Decodable {
             let type: String
             let artworkKey: String?
             let artwork: Data?
             let state: MediaConnection?
         }
-        guard let packet = try? JSONDecoder().decode(Packet.self, from: data) else { return }
+        guard let header = try? JSONDecoder().decode(Header.self, from: data) else { return nil }
+        let track = header.type == "nowPlaying" ? try? JSONDecoder().decode(PlayingTrack.self, from: data) : nil
+        let artwork = header.artwork.flatMap { bytes -> CGImage? in
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: artworkPixelSize
+            ] as CFDictionary)
+        }
+        return Packet(type: header.type, state: header.state, artworkKey: header.artworkKey,
+                      carriesArtwork: header.artwork != nil, artwork: artwork, track: track)
+    }
+
+    func consume(_ data: Data, receivedAt: Date = Date()) {
+        guard let packet = Self.parse(data) else { return }
+        apply(packet, receivedAt: receivedAt)
+    }
+
+    private func apply(_ packet: Packet, receivedAt: Date) {
         if packet.type == "connection", let state = packet.state {
             switch state {
             case .connected: return // Wait for a valid now-playing packet.
@@ -306,8 +350,7 @@ final class LyricsPlayback {
             updateConnection(state)
             return
         }
-        guard packet.type == "nowPlaying",
-              let current = try? JSONDecoder().decode(PlayingTrack.self, from: data) else { return }
+        guard packet.type == "nowPlaying", let current = packet.track else { return }
         guard current.hasPlaybackPosition else {
             schedulePlaybackClear(after: Self.stoppedClearDelay)
             if connection != .waitingForPlayback { updateConnection(.waitingForPlayback) }
@@ -317,12 +360,12 @@ final class LyricsPlayback {
         clearPlayback = nil
         clearDeadline = nil
         let previousSong = track?.song
-        let artworkChanged = packet.artworkKey != artworkKey || packet.artwork != nil
+        let artworkChanged = packet.artworkKey != artworkKey || packet.carriesArtwork
         let trackChanged = current != track
         guard trackChanged || artworkChanged || connection != .connected else { return }
         if artworkChanged {
             artworkKey = packet.artworkKey
-            artwork = packet.artwork.flatMap(NSImage.init(data:))
+            artwork = packet.artwork.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
         }
         if trackChanged {
             track = current
