@@ -2,9 +2,13 @@
 
 ## 查看 Codex 額度
 
-安裝 Codex CLI 並用 ChatGPT 帳號登入後，在 Boughmate 的 **App 總管**開啟 **AI Usage**。可在總管釘選分頁，也可從 **首頁 → 編輯 → 新增小工具**加上 Codex 卡片。
+安裝 Codex CLI 並用 ChatGPT 帳號登入後，在 Boughmate 的 **App 總管**開啟 **AI Usage**。可在總管釘選分頁，也可從 **首頁 → 編輯 → 新增小工具**加上「AI 額度」卡片。
 
-AI Usage 為 Codex 和 Claude Code 各顯示一排：左側是方案與上次更新時間，右側是每個額度的已用比例、剩餘額度及重設時間。把游標停在 Codex 名稱上，可看到目前登入的帳號。剩餘額度在 20% 以下時圓環和卡片轉黃，10% 以下轉紅，與 Status 的電量警示一致。開啟頁面或首頁的 Codex 卡片時，預設每 5 分鐘更新。到 **設定 → AI Usage** 可改成 1、5、10、15 或 30 分鐘，也可以按頁面右上角的重新整理按鈕。
+AI Usage 為 Codex 和 Claude Code 各顯示一排：左側是方案與上次更新時間，右側是每個額度的已用比例、剩餘額度及重設時間。把游標停在 Codex 名稱上，可看到目前登入的帳號。剩餘額度在 20% 以下時圓環和卡片轉黃，10% 以下轉紅，與 Status 的電量警示一致。實際顯示哪些額度由各服務回報決定。部分方案只有每週額度，沒有 5 小時額度，這時頁面只會顯示每週額度。
+
+首頁只有一張「AI 額度」卡片，會列出 Codex 和 Claude Code。到 **設定 → AI Usage** 可選擇卡片要顯示哪些服務，至少保留一個。小卡片只顯示最吃緊的一項，加寬後並排每個額度，加高後再加上進度條與重設時間。
+
+開啟頁面或首頁的 AI 額度卡片時，Codex 用量預設每 5 分鐘更新。到 **設定 → AI Usage** 可改成 1、5、10、15 或 30 分鐘，也可以按頁面右上角的重新整理按鈕。
 
 ![微雪背景下的 AI Usage 頁面，使用範例帳號與用量](../images/ai-usage.png)
 
@@ -49,7 +53,7 @@ AI Usage 為 Codex 和 Claude Code 各顯示一排：左側是方案與上次更
 | `walk` | 雙腳跳步 | Codex 或 Claude Code 有任一工作階段正在處理。`UserPromptSubmit` hook 開始，`Stop`、`SessionEnd` 或 Codex 的 `Interrupt` hook 結束。 | 直到所有工作階段都結束。 |
 | `sleep` | 閉眼縮身睡覺 | 以上都不符合，也就是閒置時。 | 持續到其他條件成立。 |
 
-若要讓寵物跟著助理的工作狀態活動，可把原本的 `--codex-notify` 或 `--claude-notify` 命令也註冊為 `UserPromptSubmit` 和 `SessionEnd` hook。既有的 `Stop` hook 會結束工作狀態。Codex 也可加上 `Interrupt` hook，在手動中斷時結束工作狀態。
+若要讓寵物跟著助理的工作狀態活動，可把原本的 `--codex-notify` 或 `--claude-notify` 命令也註冊為 `UserPromptSubmit` 和 `SessionEnd` hook。既有的 `Stop` hook 會結束工作狀態。Codex 也可加上 `Interrupt` hook，在手動中斷時結束工作狀態。若助理被強制結束、沒送出結束事件，工作狀態會在開始 3 小時後自動清除。
 
 瀏海收進螢幕上緣，或開啟系統的「減少動態效果」時，寵物會停在固定畫面，不播放動畫，但仍會依上表切換動作。
 

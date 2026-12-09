@@ -32,7 +32,7 @@
 - 🎧 **聽點音樂** — 切歌、調整進度、旋轉唱片，還能看看同步歌詞。
 - 🌱 **照顧你的 Mac** — CPU、記憶體、電池、散熱、磁碟與網路狀態，一眼掌握。
 - 🧩 **打造自己的首頁** — 從小工具預覽點選或拖曳卡片到格線，再調整位置和尺寸。
-- 📊 **查看 AI 額度** — Codex 與 Claude Code 各佔一排，已用比例、剩餘額度和重設時間一目了然；快用完時圓環會轉黃、轉紅。也能把 Codex 小工具加到首頁。[Claude Code 接線](docs/module/ai.md#查看-claude-code-額度)
+- 📊 **查看 AI 額度** — Codex 與 Claude Code 各佔一排，已用比例、剩餘額度和重設時間一目了然；快用完時圓環會轉黃、轉紅。首頁的「AI 額度」卡片可同時列出兩個服務。[Claude Code 接線](docs/module/ai.md#查看-claude-code-額度)
 - 🐤 **養一隻像素寵物** — 待在瀏海右側，閒置時睡覺、助理工作時跳步、Mac 吃緊時飛一下，收到 Codex 或 Claude Code 的通知會叼信給你。也能自己畫角色。[動作與自製寵物](docs/module/ai.md#設定寵物)
 - 🐦 **安靜地陪著你** — 收合時也能顯示音樂與系統資訊，不佔用多餘的桌面空間。
 - ✨ **照你的習慣生活** — 自訂面板尺寸、顯示位置、互動方式與音樂主題，支援外接螢幕。
@@ -97,7 +97,7 @@ bash run.sh
 
 ### 設定 Codex 用量與通知
 
-從 **App 總管**開啟 **AI Usage**。Boughmate 透過本機 Codex CLI 讀取已登入的 ChatGPT 帳號用量，Claude Code 的額度則由 statusLine 回報。把游標停在 Codex 名稱上可看到登入的帳號。AI Usage 或首頁 Codex 卡片顯示時，預設每 5 分鐘更新，可在 **設定 → AI Usage** 調整間隔。
+從 **App 總管**開啟 **AI Usage**。Boughmate 透過本機 Codex CLI 讀取已登入的 ChatGPT 帳號用量，Claude Code 的額度則由 statusLine 回報。把游標停在 Codex 名稱上可看到登入的帳號。AI Usage 或首頁 AI 額度卡片顯示時，Codex 用量預設每 5 分鐘更新。到 **設定 → AI Usage** 可調整間隔，以及首頁卡片要顯示哪些服務。
 
 先到 **設定 → 通知**按「測試通知」，確認橫幅的樣式。平常通知由寵物叼信，點寵物即可展開橫幅；也可以開啟「自動展開通知橫幅」。要接收實際通知，再開啟想用的來源並設定完成與批准事件的 hook。[用量與通知設定指南](docs/module/ai.md)
 
