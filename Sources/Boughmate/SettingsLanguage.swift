@@ -1,266 +1,56 @@
 import Foundation
 
+/// The interface language, chosen in Settings → General independently of the system language.
+///
+/// Interface text is written in Traditional Chinese, which doubles as the lookup key. Other
+/// languages read `Resources/Localization/<code>.lproj/Localizable.strings`; text with a value
+/// in it uses `format(_:_:)` so each language can place the value where its grammar needs it.
 enum SettingsLanguage: String, CaseIterable, Identifiable {
     case english = "en"
     case traditionalChinese = "zh-TW"
+    case japanese = "ja"
 
     var id: Self { self }
-    var name: String { self == .english ? "English" : "繁體中文" }
-    var locale: Locale { Locale(identifier: rawValue) }
 
-    func text(_ traditionalChinese: String) -> String {
-        self == .english ? Self.englishText[traditionalChinese] ?? traditionalChinese : traditionalChinese
+    var name: String {
+        switch self {
+        case .english: "English"
+        case .traditionalChinese: "繁體中文"
+        case .japanese: "日本語"
+        }
     }
 
-    private static let englishText: [String: String] = [
-        "Boughmate 設定": "Boughmate Settings",
-        "設定分類": "Settings categories",
-        "一般": "General",
-        "瀏海": "Notch",
-        "外觀": "Appearance",
-        "背景主題": "Background Theme",
-        "經典黑": "Classic Black",
-        "霧面玻璃": "Frosted Glass",
-        "透明面": "Transparent",
-        "微雪": "Light Snow",
-        "音樂": "Music",
-        "通知": "Notifications",
-        "寵物": "Pet",
-        "顯示寵物": "Show Pet",
-        "寵物大小": "Pet Size",
-        "最大尺寸依收合橫條的高度而定。": "The largest size follows the height of the collapsed bar.",
-        "自訂寵物": "Custom Pets",
-        "開啟寵物資料夾": "Open Pets Folder",
-        "重新載入寵物": "Reload Pets",
-        "未載入的檔案": "Files Not Loaded",
-        "由寵物叼信提醒": "Let the Pet Carry Notifications",
-        "角色": "Character",
-        "雪雀": "Snow Sparrow",
-        "貓": "Cat",
-        "狗": "Dog",
-        "動作預覽": "Motion Preview",
-        "睡覺": "Sleep",
-        "走路": "Walk",
-        "跑步": "Run",
-        "跳步": "Hop",
-        "飛行": "Fly",
-        "叼信": "Carry Mail",
-        "戳一下": "Poke",
-        "自動展開通知橫幅": "Show Notification Banner Automatically",
-        "Codex 通知": "Codex notifications",
-        "通知大小": "Notification Size",
-        "通知風格": "Notification Style",
-        "風格套用在通知橫幅出現與收起的動畫，切換時會預覽一次。": "The style animates the notification banner as it appears and leaves. Changing it plays a preview.",
-        "小型": "Small",
-        "標準": "Standard",
-        "大型": "Large",
-        "玻璃反光": "Glass Reflection",
-        "柔和淡入": "Soft Fade",
-        "俐落滑入": "Quick Slide",
-        "微彈展開": "Gentle Bounce",
-        "靜態": "Static",
-        "測試通知": "Test Notification",
-        "隨機預覽批准或完成通知": "Preview a random approval or completion notification",
-        "Codex 等待批准": "Codex awaiting approval",
-        "Codex 已回覆": "Codex replied",
-        "等待工具批准": "Tool approval requested",
-        "查看通知": "View notification",
-        "回合結束": "Turn ended",
-        "尚未收到": "None received yet",
-        "Codex 用量": "Codex usage",
-        "讀值已過期": "Reading expired",
-        "設定 Claude Code 的 statusLine 後，完成一輪對話以取得額度。": "Configure the Claude Code status line, then complete a turn to receive usage data.",
-        "查詢 Codex 額度": "Check Codex Limits",
-        "正在查詢 Codex 額度…": "Checking Codex limits…",
-        "找不到 Codex CLI。": "Codex CLI could not be found.",
-        "無法取得 Codex 額度，請確認 Codex 已登入 ChatGPT。": "Could not read Codex limits. Check that Codex is signed in to ChatGPT.",
-        "5 小時額度": "5-hour limit",
-        "每週額度": "Weekly limit",
-        "使用額度": "Usage limit",
-        "目前無額度資料": "No usage limits available",
-        "無法取得帳號資訊": "Account details unavailable",
-        "Codex 尚未登入": "Codex is signed out",
-        "ChatGPT 帳號未提供電子郵件": "No email for this ChatGPT account",
-        "重設時間": "Resets",
-        "已使用": "Used",
-        "剩餘": "Left",
-        "在音樂 App 開始播放": "Start playing in a music app",
-        "已回覆": "replied",
-        "等待批准": "needs approval",
-        "Claude 通知": "Claude notifications",
-        "Claude 已回覆": "Claude replied",
-        "Claude 等待批准": "Claude awaiting approval",
-        "平均": "Avg",
-        "使用電池": "On battery",
-        "共": "Total",
-        "系統散熱狀態": "System thermal state",
-        "即時速率": "Live rate",
-        "新增小工具": "Add Widgets",
-        "可新增": "Available",
-        "小工具": "Widgets",
-        "點選或拖曳到下方格線": "Click, or drag onto the grid below",
-        "收起小工具": "Hide Widgets",
-        "上一個小工具": "Previous Widget",
-        "下一個小工具": "Next Widget",
-        "點選上方小工具或拖曳到這裡": "Click a widget above or drag it here",
-        "5 小時": "5h",
-        "每週": "Weekly",
-        "用量": "Usage",
-        "查詢中": "Checking",
-        "找不到 CLI": "CLI not found",
-        "無法取得": "Unavailable",
-        "上次更新": "Updated",
-        "AI 額度": "AI Usage",
-        "開啟 AI Usage 或首頁的 AI 額度卡片時自動更新 Codex 用量。": "Codex usage refreshes while AI Usage or the Home AI Usage card is open.",
-        "首頁卡片顯示 Codex": "Show Codex on the Home Card",
-        "首頁卡片顯示 Claude Code": "Show Claude Code on the Home Card",
-        "首頁只有一張 AI 額度卡片，勾選的服務都會列在裡面；卡片越大，顯示的細節越多。": "Home has one AI Usage card that lists every selected service. Larger cards show more detail.",
-        "ChatGPT 方案": "ChatGPT plan",
-        "Claude Code 每次回覆後會自動回報額度，無法手動更新。": "Claude Code reports its limits after each reply, so it can't be refreshed by hand.",
-        "自動更新間隔": "Refresh Interval",
-        "查看未讀通知": "View unread notification",
-        "查看摘要並標記已讀": "View summary and mark as read",
-        "收回通知": "Dismiss notification",
-        "語言": "Language",
-        "顯示螢幕": "Display",
-        "自動": "Automatic",
-        "指定螢幕未連線": "Selected display is disconnected",
-        "目前使用": "Current display",
-        "更新": "Updates",
-        "目前建置": "Current build",
-        "未知": "Unknown",
-        "檢查更新": "Check for Updates",
-        "正在檢查更新…": "Checking for updates…",
-        "查看最新提交": "View Latest Commit",
-        "暫時無法檢查更新，請稍後再試。": "Could not check for updates. Try again later.",
-        "建置基準已是最新": "This build is up to date",
-        "有可用更新": "Update available",
-        "目前建置已包含最新提交": "This build includes the latest commit",
-        "目前建置與主分支已分岔": "This build has diverged from the main branch",
-        "已找到最新提交，無法比對目前建置": "Found the latest commit but could not compare this build",
+    var locale: Locale { Locale(identifier: rawValue) }
 
-        "收合內容": "Collapsed Content",
-        "顯示內容": "Content",
-        "狀態": "Status",
-        "無": "None",
-        "目前顯示：": "Showing: ",
-        "播放音樂時顯示音樂，其餘時間顯示狀態摘要。": "Shows music during playback and the status summary otherwise.",
-        "狀態摘要尺寸": "Status Summary Size",
-        "切換到狀態摘要時會套用這組尺寸。": "These dimensions apply when the status summary is shown.",
-        "目前使用自動尺寸": "Using automatic size",
-        "恢復自動尺寸": "Restore Automatic Size",
-        "收合尺寸": "Collapsed Size",
-        "音樂收合尺寸": "Collapsed Music Size",
-        "寬度": "Width",
-        "厚度": "Height",
-        "收合寬度": "Collapsed width",
-        "收合厚度": "Collapsed height",
-        "恢復預設尺寸": "Restore Default Size",
-        "互動": "Interaction",
-        "自動隱藏": "Auto-Hide",
-        "平常收在螢幕頂端，滑鼠移到上緣中央時滑出，移開後收回。": "Move the pointer to the top center of the screen to reveal the panel. Move away to hide it.",
-        "展開方式": "Expand With",
-        "點擊": "Click",
-        "滑鼠停留": "Hover",
-        "停留延遲": "Hover Delay",
-        "收合面板": "Collapse Panel",
-        "展開面板": "Expand Panel",
-        "範例曲目": "Sample Track",
+    /// The folder holding the `.lproj` tables: the app bundle's Resources, or beside a source build.
+    static var directory: URL? {
+        Bundle.main.url(forResource: "Localization", withExtension: nil)
+            ?? Bundle.main.executableURL?.deletingLastPathComponent()
+                .appending(path: "Localization", directoryHint: .isDirectory)
+    }
 
-        "收合預覽": "Collapsed Preview",
-        "調整摘要尺寸": "Adjust Summary Size",
-        "顯示項目": "Shown Metrics",
-        "至少保留一項指標。": "Keep at least one metric enabled.",
-        "範例資料 · 拖曳指標可交換位置": "Sample data · Drag metrics to swap them",
-        "範例資料 · 預覽會依視窗寬度縮放": "Sample data · Preview scales to fit the window",
-        "摘要寬度": "Summary Width",
-        "補充列厚度": "Additional Row Height",
-        "摘要厚度": "Summary Height",
-        "空間較小時只顯示圖示，放大後依序加入數值、標籤與進度條。": "Larger sizes add readings, labels, and progress bars.",
-        "記憶體": "Memory",
-        "電池": "Battery",
-        "散熱": "Thermals",
-        "磁碟": "Disk",
-        "網路": "Network",
-        "正常": "Normal",
-        "升溫": "Warm",
-        "偏熱": "Hot",
-        "過熱": "Overheating",
-        "可用空間": "Free Space",
-        "可用 · 共 ": "Free · Total ",
-        "空間不足": "Low disk space",
-        "充電中": "Charging",
-        "電量偏低": "Low battery",
-        "下載": "Download",
-        "上傳": "Upload",
+    /// The translations for this language; empty for Traditional Chinese, whose text is the key.
+    var table: [String: String] {
+        Self.tables[self] ?? [:]
+    }
 
-        "歌詞位置": "Lyrics Placement",
-        "瀏海內": "Inside the Notch",
-        "瀏海下方": "Below the Notch",
-        "曲名": "Track Title",
-        "歌詞（找不到時顯示曲名）": "Lyrics, or Track Title if Unavailable",
-        "開啟同步歌詞後，即使瀏海顯示其他內容，也會在下方顯示歌詞。": "When synced lyrics are enabled, lyrics appear below the notch even when it shows other content.",
-        "在收合面板左側顯示唱片": "Show Record to the Left of the Collapsed Panel",
-        "播放面板": "Playback Panel",
-        "播放面板主題": "Playback Panel Theme",
-        "薄荷綠": "Mint",
-        "霧藍": "Blue",
-        "玫瑰": "Rose",
-        "琥珀": "Amber",
-        "石墨灰": "Graphite",
-        "同步歌詞": "Synced Lyrics",
-        "開啟後，曲名與演出者會送至 LRCLIB 查詢。": "Sends the track title and artist to LRCLIB to find lyrics.",
-        "重新偵測": "Detect Player Again",
-        "重試歌詞": "Retry Lyrics",
-        "歌詞換行": "Lyrics Transition",
-        "上滑": "Slide Up",
-        "淡入淡出": "Crossfade",
-        "關閉": "Off",
-        "偵測播放器中": "Detecting player…",
-        "已取得曲目": "Track detected",
-        "播放音樂後會顯示曲目": "Play music to show the track",
-        "macOS 播放資訊暫時沒有回應": "macOS playback information is not responding",
-        "播放器連接工具無法啟動": "Could not start the playback helper",
-        "曲目資訊不足，無法查詢歌詞": "Not enough track information to look up lyrics",
-        "正在查詢同步歌詞": "Looking up synced lyrics…",
-        "找不到這首歌的同步歌詞": "No synced lyrics found for this track",
-        "暫時無法連線至歌詞服務": "Could not connect to the lyrics service",
-        "同步歌詞已載入": "Synced lyrics loaded",
+    func text(_ traditionalChinese: String) -> String {
+        table[traditionalChinese] ?? traditionalChinese
+    }
 
-        "首頁": "Home",
-        "總管": "Apps",
-        "App 總管": "App Manager",
-        "設定": "Settings",
-        "設定⋯": "Settings…",
-        "結束 Boughmate": "Quit Boughmate",
-        "同步歌詞（LRCLIB）": "Synced Lyrics (LRCLIB)",
-        "收合 Boughmate": "Collapse Boughmate",
-        "展開 Boughmate": "Expand Boughmate",
-        "播放中，展開 Boughmate": "Playing, expand Boughmate",
-        "已暫停，展開 Boughmate": "Paused, expand Boughmate",
-        "釘選": "Pin ",
-        "取消釘選": "Unpin ",
-        "上一首": "Previous Track",
-        "下一首": "Next Track",
-        "播放": "Play",
-        "暫停": "Pause",
-        "播放進度": "Playback Position",
-        "未播放": "Nothing Playing",
-        "新增首頁卡片": "Add Home Cards",
-        "新增": "Add",
-        "移除": "Remove ",
-        "首頁沒有足夠空間": "There is no room for another card on Home.",
-        "拖曳調整大小": "Drag to Resize",
-        "往左移": "Move Left",
-        "往右移": "Move Right",
-        "往上移": "Move Up",
-        "往下移": "Move Down",
-        "加寬": "Make Wider",
-        "縮窄": "Make Narrower",
-        "加高": "Make Taller",
-        "縮短": "Make Shorter",
-        "磁碟可用空間": "Free Disk Space",
-        "完成": "Done",
-        "編輯": "Edit"
-    ]
+    /// Translates a format string such as `"上次更新 %@"`, then fills in its values.
+    func format(_ traditionalChinese: String, _ arguments: CVarArg...) -> String {
+        String(format: text(traditionalChinese), locale: locale, arguments: arguments)
+    }
+
+    static func loadTable(_ language: SettingsLanguage, from directory: URL? = directory) -> [String: String] {
+        guard language != .traditionalChinese,
+              let file = directory?.appending(path: "\(language.rawValue).lproj/Localizable.strings"),
+              let table = NSDictionary(contentsOf: file) as? [String: String] else { return [:] }
+        return table
+    }
+
+    private static let tables: [SettingsLanguage: [String: String]] = Dictionary(
+        uniqueKeysWithValues: allCases.map { ($0, loadTable($0)) }
+    )
 }

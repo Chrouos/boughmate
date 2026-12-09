@@ -134,7 +134,7 @@ struct NotchHomeView: View {
             .modifier(HomeEditHover(animates: animatesHover))
         }
         .buttonStyle(.plain)
-        .accessibilityValue(language.text("可新增") + " \(availableCards.count)")
+        .accessibilityValue(language.format("可新增 %@", "\(availableCards.count)"))
     }
 
     // A widget gallery: live previews that can be clicked or dragged onto a cell of the grid.
@@ -254,7 +254,7 @@ struct NotchHomeView: View {
 
     private func galleryItem(_ kind: HomeLayout.Kind) -> some View {
         let hasRoom = controller.homeLayout.hasRoom
-        let addLabel = language.text("新增") + (language == .english ? " " : "") + language.text(kind.title)
+        let addLabel = language.format("新增%@", language.text(kind.title))
         let isDragging = galleryDrag?.kind == kind
         return VStack(spacing: 4) {
             cardContent(HomeLayout.Card(kind: kind), preview: true)
@@ -410,7 +410,7 @@ struct NotchHomeView: View {
         cardContent(card)
             .gesture(cardGesture(card, pitch: pitch, resizes: false))
             .overlay(alignment: .topTrailing) {
-                editButton("minus.circle.fill", label: language.text("移除") + language.text(card.kind.title)) {
+                editButton("minus.circle.fill", label: language.format("移除%@", language.text(card.kind.title))) {
                     controller.homeLayout.remove(card.kind)
                 }
                 .padding(2)

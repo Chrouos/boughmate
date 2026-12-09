@@ -275,13 +275,13 @@ struct HomeMetricCard: View {
         case .cpu:
             let values = history.compactMap(\.cpu)
             guard !values.isEmpty else { return nil }
-            return language.text("平均") + " " + NotchStatusView.percent(values.reduce(0, +) / Double(values.count))
+            return language.format("平均 %@", NotchStatusView.percent(values.reduce(0, +) / Double(values.count)))
         case .memory:
-            return fraction.map { NotchStatusView.percent($0) + " " + language.text("已使用") }
+            return fraction.map { language.format("%@ 已使用", NotchStatusView.percent($0)) }
         case .battery:
             return snapshot?.battery.map { language.text($0.isCharging ? "充電中" : "使用電池") }
         case .disk:
-            return snapshot?.disk.map { language.text("共") + " " + NotchStatusView.bytes($0.total) }
+            return snapshot?.disk.map { language.format("共 %@", NotchStatusView.bytes($0.total)) }
         case .thermal:
             return snapshot.map { _ in language.text("系統散熱狀態") }
         case .network:

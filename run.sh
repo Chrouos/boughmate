@@ -26,6 +26,8 @@ swiftc -target "$target" -module-cache-path "$build_dir/module-cache" \
 cp Resources/AppIcon-transparent.png "$build_dir/AppIcon.png"
 mkdir -p "$build_dir/Pets"
 rsync -a --delete Resources/Pets/ "$build_dir/Pets/"
+mkdir -p "$build_dir/Localization"
+rsync -a --delete Resources/Localization/ "$build_dir/Localization/"
 if [[ "${1:-}" == "--build-only" ]]; then
     exit 0
 fi

@@ -5,12 +5,12 @@ cd "$(dirname "$0")/.."
 build_dir=$(mktemp -d)
 trap 'rm -rf "$build_dir"' EXIT
 mkdir -p .build
-cp -R Resources/Pets "$build_dir/"
+cp -R Resources/Pets Resources/Localization "$build_dir/"
 
 if [[ $# -eq 0 ]]; then
-    set -- PreferencesCheck LyricsCheck StatusCheck NotificationCheck CodexUsageCheck UpdateCheck SystemMediaCheck InteractionCheck MotionCheck
+    set -- PreferencesCheck LocalizationCheck LyricsCheck StatusCheck NotificationCheck CodexUsageCheck UpdateCheck SystemMediaCheck InteractionCheck MotionCheck
 elif [[ $# -eq 1 && "$1" == "--headless" ]]; then
-    set -- PreferencesCheck LyricsCheck StatusCheck NotificationCheck CodexUsageCheck UpdateCheck SystemMediaCheck
+    set -- PreferencesCheck LocalizationCheck LyricsCheck StatusCheck NotificationCheck CodexUsageCheck UpdateCheck SystemMediaCheck
 fi
 
 target="$(uname -m)-apple-macosx14.0"

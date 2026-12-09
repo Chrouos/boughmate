@@ -309,7 +309,7 @@ struct NotchView: View {
     }
 
     private func noticeBadge(_ notice: NotchNotice, showsSummary: Bool, size: CGSize, rowHeight: CGFloat) -> some View {
-        let title = language.text(notice.title)
+        let title = notice.title(in: language)
         return Button(action: controller.openNotice) {
             Group {
                 if showsSummary {
@@ -338,7 +338,7 @@ struct NotchView: View {
         .help(language.text(showsSummary ? "收回通知" : "查看通知"))
         .accessibilityHint(language.text(showsSummary ? "收回通知" : "查看摘要並標記已讀"))
         .accessibilityLabel(controller.notices.visible == nil
-                            ? language.text("查看未讀通知") + " · " + title
+                            ? language.format("查看未讀通知 · %@", title)
                             : title)
         .environment(\.locale, language.locale)
     }
@@ -414,7 +414,7 @@ struct NotchView: View {
         }
         .buttonStyle(.plain)
         .help(language.text("收回通知"))
-        .accessibilityLabel(language.text(notice.title))
+        .accessibilityLabel(notice.title(in: language))
         .accessibilityHint(language.text("收回通知"))
         .environment(\.locale, language.locale)
     }
@@ -481,7 +481,7 @@ struct NotchView: View {
         HStack(spacing: 12) {
             ForEach(NotchTab.apps, id: \.self) { app in
                 let pinned = controller.pinnedApps.contains(app)
-                let pinLabel = language.text(pinned ? "取消釘選" : "釘選") + language.text(app.rawValue)
+                let pinLabel = language.format(pinned ? "取消釘選%@" : "釘選%@", language.text(app.rawValue))
                 let tint = switch app {
                 case .music: accent
                 case .aiUsage: NotchAIUsageView.tint

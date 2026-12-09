@@ -31,7 +31,8 @@ enum NotificationCheck {
         precondition(approvals.receive(sameIDFromClaude) && approvals.visible == sameIDFromClaude)
         var claude = NotchNotices()
         let claudeReply = NotchNotice(id: "s:1", source: .claude, date: .now)
-        precondition(claude.receive(claudeReply) && claude.visible?.title == "Claude 已回覆")
+        precondition(claude.receive(claudeReply) && claude.visible?.title(in: .traditionalChinese) == "Claude 已回覆" &&
+                     claude.visible?.title(in: .english) == "Claude replied")
         claude.dismiss()
         precondition(claude.visible == nil && claude.unread == nil)
         print("Notification checks passed")

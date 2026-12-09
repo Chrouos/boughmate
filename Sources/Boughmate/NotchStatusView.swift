@@ -30,7 +30,7 @@ struct NotchStatusView: View {
                 metric("磁碟", icon: "internaldrive", value: disk.map { Self.bytes($0.free) } ?? "—",
                        tone: diskTone, fraction: disk?.usedFraction,
                        detail: disk.map { diskTone.isAlert ? language.text("空間不足") :
-                           language.text("可用 · 共 ") + Self.bytes($0.total) })
+                           language.format("可用 · 共 %@", Self.bytes($0.total)) })
             }
             GridRow {
                 networkMetric(snapshot?.network)

@@ -270,7 +270,7 @@ struct NotchSettingsView: View {
             }
             if controller.compactContent == .automatic {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("目前顯示：") + tr(controller.resolvedCompactContent.title))
+                    Text(controller.settingsLanguage.format("目前顯示：%@", tr(controller.resolvedCompactContent.title)))
                         .font(.callout)
                     Text(tr("播放音樂時顯示音樂，其餘時間顯示狀態摘要。"))
                         .font(.caption)
@@ -577,14 +577,14 @@ struct NotchSettingsView: View {
     }
 
     private func points(_ value: CGFloat) -> String {
-        "\(Int(value)) " + (controller.settingsLanguage == .english ? "pt" : "點")
+        controller.settingsLanguage.format("%@ 點", "\(Int(value))")
     }
 
     private var hoverDelayReading: String {
         let value = controller.hoverDelay.formatted(
             .number.precision(.fractionLength(2)).locale(controller.settingsLanguage.locale)
         )
-        return value + (controller.settingsLanguage == .english ? " s" : " 秒")
+        return controller.settingsLanguage.format("%@ 秒", value)
     }
 
     private func measurement(_ value: String) -> some View {

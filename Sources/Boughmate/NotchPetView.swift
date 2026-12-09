@@ -164,7 +164,7 @@ struct NotchPetBadge: View {
                 .buttonStyle(.plain)
                 .onHover { hovering.wrappedValue = $0 }
                 .accessibilityLabel(language.text(pet.name))
-                .accessibilityValue(language.text(notice?.title ?? pet.label(for: selectedPose)))
+                .accessibilityValue(notice?.title(in: language) ?? language.text(pet.label(for: selectedPose)))
                 .help(language.text(notice == nil ? "戳一下" : "查看通知"))
             } else {
                 sprite

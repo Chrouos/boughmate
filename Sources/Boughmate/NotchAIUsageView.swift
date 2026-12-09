@@ -131,7 +131,7 @@ struct NotchAIUsageView: View {
                             .frame(height: 16)
                             .background(tint.opacity(0.14), in: Capsule())
                             .help(language.text("ChatGPT 方案"))
-                            .accessibilityLabel(language.text("ChatGPT 方案") + " " + badge)
+                            .accessibilityLabel(language.format("ChatGPT 方案：%@", badge))
                     }
                 }
                 if let subtitle {
@@ -176,7 +176,7 @@ struct NotchAIUsageView: View {
                 // Short titles ("每週", "5 小時") let two windows share the row beside the name.
                 Text(verbatim: format.shortTitle(window))
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
-                Text(verbatim: language.text("剩餘") + " " + format.percent(remaining))
+                Text(verbatim: language.format("剩餘 %@", format.percent(remaining)))
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.72))
                 if let reset {
@@ -276,7 +276,7 @@ struct NotchAIUsageView: View {
     }
 
     private func updated(_ date: Date, now: Date) -> String {
-        language.text("上次更新") + " " + format.relative(date, now: now)
+        language.format("上次更新 %@", format.relative(date, now: now))
     }
 
     private var statusLabel: String {
@@ -291,7 +291,7 @@ struct NotchAIUsageView: View {
 
     private func refreshHelp(now: Date) -> String {
         guard let updated = controller.codexUsageUpdatedAt else { return language.text("查詢 Codex 額度") }
-        return "\(language.text("上次更新")) \(format.relative(updated, now: now))"
+        return language.format("上次更新 %@", format.relative(updated, now: now))
     }
 
     private func accountLabel(_ snapshot: CodexUsage.Snapshot) -> String {
@@ -365,12 +365,12 @@ struct CodexUsageFormat {
     func reset(_ window: AIUsageWindow, now: Date) -> String? {
         guard let reset = window.resetsAt, reset > 0 else { return nil }
         let relative = relative(Date(timeIntervalSince1970: reset), now: now)
-        return language == .english ? "Resets \(relative)" : "\(relative)重設"
+        return language.format("%@重設", relative)
     }
 
     func resetDate(_ window: AIUsageWindow) -> String? {
         guard let reset = window.resetsAt, reset > 0 else { return nil }
-        return "\(language.text("重設時間")) \(date(Date(timeIntervalSince1970: reset)))"
+        return language.format("重設時間 %@", date(Date(timeIntervalSince1970: reset)))
     }
 
     func relative(_ date: Date, now: Date) -> String {
@@ -390,7 +390,7 @@ struct CodexUsageFormat {
     }
 
     func accessibilitySummary(_ window: AIUsageWindow, detail: String?) -> String {
-        [title(window), language.text("已使用") + " " + percent(window.usedPercent), detail]
+        [title(window), language.format("已使用 %@", percent(window.usedPercent)), detail]
             .compactMap { $0 }
             .joined(separator: ", ")
     }

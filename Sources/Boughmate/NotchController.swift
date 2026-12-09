@@ -929,8 +929,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lyricsEnabled = (defaults.object(forKey: Self.lyricsPreferenceKey) as? Bool) ?? previousLyricsPreference ?? false
         preferredDisplayID = defaults.string(forKey: "notch.preferredDisplayID")
         let previousWidth: Double? = switch defaults.string(forKey: "notch.width") {
-        case "窄": -20
-        case "寬": 44
+        case "窄": -20 // i18n-ignore: legacy saved value
+        case "寬": 44 // i18n-ignore: legacy saved value
         default: nil
         }
         let savedWidth = defaults.object(forKey: "notch.widthAdjustment") as? Double ?? previousWidth ?? 0
@@ -940,10 +940,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let savedDelay = defaults.object(forKey: "notch.hoverDelay") as? Double ?? 0.4
         hoverDelay = min(Self.hoverDelayRange.upperBound, max(Self.hoverDelayRange.lowerBound, savedDelay))
         let savedTrigger = defaults.string(forKey: "notch.trigger") ?? ""
-        let legacyTrigger: [String: NotchTrigger] = ["點擊": .click, "滑鼠停留": .hover]
+        let legacyTrigger: [String: NotchTrigger] = ["點擊": .click, "滑鼠停留": .hover] // i18n-ignore
         trigger = NotchTrigger(rawValue: savedTrigger) ?? legacyTrigger[savedTrigger] ?? .click
         let savedMotion = defaults.string(forKey: "notch.motion") ?? ""
-        let legacyMotion: [String: NotchMotion] = ["標準": .standard, "平穩": .smooth, "關閉": .off]
+        let legacyMotion: [String: NotchMotion] = ["標準": .standard, "平穩": .smooth, "關閉": .off] // i18n-ignore
         motion = NotchMotion(rawValue: savedMotion) ?? legacyMotion[savedMotion] ?? .standard
         lyricTransition = LyricTransition(rawValue: defaults.string(forKey: "notch.lyricTransition") ?? "") ?? .rise
         backgroundTheme = defaults.string(forKey: "notch.backgroundTheme")
@@ -1394,8 +1394,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard let number = screen.deviceDescription[Self.screenNumber] as? NSNumber,
                   let id = persistentID(for: number) else { return nil }
             let name = screen.localizedName
-            let suffix = settingsLanguage == .english ? " (Display \(index + 1))" : "（螢幕 \(index + 1)）"
-            let title = nameCounts[name, default: []].count > 1 ? name + suffix : name
+            let title = nameCounts[name, default: []].count > 1
+                ? settingsLanguage.format("%@（螢幕 %@）", name, "\(index + 1)") : name
             let option = DisplayOption(id: id, name: title)
             displayOptionsByNumber[number] = option
             return option

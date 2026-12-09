@@ -31,7 +31,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 mkdir -p "$app/Contents/Resources/docs"
 cp LICENSE "$app/Contents/Resources/"
 cp docs/open-source.md "$app/Contents/Resources/docs/"
-cp -R "$build_dir/Pets" "$app/Contents/Resources/"
+cp -R "$build_dir/Pets" "$build_dir/Localization" "$app/Contents/Resources/"
 cp "$build_dir/Boughmate" "$build_dir/libBoughmateMedia.dylib" \
     "$build_dir/AppIcon.png" "$app/Contents/MacOS/"
 

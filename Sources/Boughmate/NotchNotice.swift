@@ -36,11 +36,8 @@ struct NotchNotice: Equatable {
 
     var kind: Kind = .reply
 
-    var title: String {
-        switch kind {
-        case .reply: "\(source.name) 已回覆"
-        case .approval: "\(source.name) 等待批准"
-        }
+    func title(in language: SettingsLanguage) -> String {
+        language.format(kind == .reply ? "%@ 已回覆" : "%@ 等待批准", source.name)
     }
 
     var badgeID: String { source.rawValue + ":" + kind.rawValue + ":" + id }

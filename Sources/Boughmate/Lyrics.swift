@@ -45,9 +45,10 @@ struct PlayingTrack: Decodable, Equatable {
 
 struct TimedLyrics {
     private let lines: [(time: Double, text: String)]
+    // Credit labels matched in downloaded lyrics, not interface text.
     private static let creditLabels: Set<String> = [
-        "曲", "詞", "词", "作曲", "作詞", "作词", "作詞作曲", "編曲", "编曲",
-        "填詞", "填词", "製作人", "制作人", "演唱", "歌手", "原唱", "翻唱"
+        "曲", "詞", "词", "作曲", "作詞", "作词", "作詞作曲", "編曲", "编曲", // i18n-ignore
+        "填詞", "填词", "製作人", "制作人", "演唱", "歌手", "原唱", "翻唱" // i18n-ignore
     ]
 
     init?(_ lrc: String) {
