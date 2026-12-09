@@ -41,7 +41,7 @@ struct NotchHomeView: View {
     private var isEditing: Bool { controller.isEditingHome }
     private var showsGallery: Bool { controller.isShowingCardGallery && !availableCards.isEmpty }
     private var codexRefreshInterval: Int? {
-        showsGallery || controller.homeLayout.cards.contains { $0.kind == .codex }
+        showsGallery || (controller.homeShowsCodex && controller.homeLayout.cards.contains { $0.kind == .codex })
             ? controller.codexRefreshMinutes : nil
     }
     private var animatesHover: Bool { !reduceMotion && controller.motion != .off }
@@ -617,29 +617,66 @@ struct NotchHomeView: View {
         .accessibilityElement(children: .contain)
     }
 
-    // Small cards show the tightest limit, wide cards show every window, and taller cards add bars and reset times.
+    /// One service's readings on the Home AI card.
+    private struct AIEntry {
+        let name: String
+        let shortName: String
+        let icon: String
+        let tint: Color
+        let windows: [AIUsageWindow]
+    }
+
+    /// One reading, labelled with its service when the card lists more than one.
+    private struct AIReading {
+        let entry: AIEntry
+        let window: AIUsageWindow
+    }
+
+    private func aiEntries(now: Date) -> [AIEntry] {
+        var entries: [AIEntry] = []
+        if controller.homeShowsCodex {
+            entries.append(AIEntry(name: "Codex", shortName: "Codex", icon: "terminal", tint: NotchAIUsageView.tint,
+                                   windows: controller.codexSnapshot?.windows ?? []))
+        }
+        if controller.homeShowsClaude, let claude = controller.claudeUsage {
+            entries.append(AIEntry(name: "Claude Code", shortName: "Claude", icon: "asterisk",
+                                   tint: NotchAIUsageView.claudeTint,
+                                   windows: claude.windows.filter { !$0.isExpired(at: now) }))
+        }
+        return entries
+    }
+
+    // One card covers every service. Small cards show the tightest limit, wide cards show every
+    // reading, and taller cards add bars and reset times.
     private var codexCard: some View {
         GeometryReader { geometry in
             let format = CodexUsageFormat(language: language)
-            let windows = controller.codexSnapshot?.windows ?? []
-            let tone = StatusTone.codex(controller.codexSnapshot?.mostUsed?.usedPercent)
             let height = geometry.size.height
             let width = geometry.size.width
             TimelineView(.periodic(from: .now, by: 60)) { context in
+                let entries = aiEntries(now: context.date)
+                let readings = entries.flatMap { entry in entry.windows.map { AIReading(entry: entry, window: $0) } }
+                let names = Set(readings.map(\.entry.name))
+                let labelsService = names.count > 1
+                let tightest = readings.max { $0.window.usedPercent < $1.window.usedPercent }
+                let tone = StatusTone.codex(tightest?.window.usedPercent)
+                let lead = tightest?.entry ?? entries.first
+                let title = names.count == 1 ? (lead?.name ?? "") : language.text("AI 額度")
                 Group {
-                    if windows.isEmpty {
+                    if readings.isEmpty {
                         HStack(spacing: 7) {
-                            codexIcon(tone)
-                            cardLabels(title: "Codex", value: codexStatus, tone: .unavailable)
+                            aiIcon(lead, tone: .unavailable)
+                            cardLabels(title: lead?.name ?? language.text("AI 額度"),
+                                       value: entries.isEmpty ? "—" : codexStatus, tone: .unavailable)
                         }
                     } else if height >= 105, width >= 100 {
                         VStack(alignment: .leading, spacing: height >= 160 ? 10 : 7) {
                             HStack(spacing: 7) {
-                                codexIcon(tone)
-                                Text(verbatim: "Codex")
+                                aiIcon(names.count == 1 ? lead : nil, tone: tone)
+                                Text(verbatim: title)
                                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                                     .foregroundStyle(.white.opacity(0.72))
-                                if width >= 180, let plan = controller.codexSnapshot?.account?.planType {
+                                if names == ["Codex"], width >= 180, let plan = controller.codexSnapshot?.account?.planType {
                                     Text(verbatim: format.plan(plan))
                                         .font(.system(size: 9, weight: .bold, design: .rounded))
                                         .foregroundStyle(NotchAIUsageView.tint)
@@ -648,78 +685,82 @@ struct NotchHomeView: View {
                                         .background(NotchAIUsageView.tint.opacity(0.14), in: Capsule())
                                 }
                             }
-                            if windows.count == 1, let window = windows.first {
+                            if readings.count == 1, let reading = readings.first {
                                 // One limit on a tall card: lead with the percentage, then the meter and reset time.
                                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                    Text(verbatim: format.percent(window.usedPercent))
+                                    Text(verbatim: format.percent(reading.window.usedPercent))
                                         .font(.system(size: height >= 160 ? 30 : 24, weight: .semibold, design: .rounded)
                                             .monospacedDigit())
-                                        .foregroundStyle(StatusTone.codex(window.usedPercent).valueColor)
-                                    Text(verbatim: format.shortTitle(window) + " · " + language.text("已使用"))
+                                        .foregroundStyle(StatusTone.codex(reading.window.usedPercent).valueColor)
+                                    Text(verbatim: format.shortTitle(reading.window) + " · " + language.text("已使用"))
                                         .font(.system(size: 10, weight: .medium))
                                         .foregroundStyle(.white.opacity(0.6))
                                 }
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
-                                codexMeter(window)
-                                if let reset = format.reset(window, now: context.date) {
+                                codexMeter(reading.window)
+                                if let reset = format.reset(reading.window, now: context.date) {
                                     Text(verbatim: reset)
                                         .font(.system(size: 9).monospacedDigit())
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
                             } else {
-                                ForEach(windows.indices, id: \.self) { index in
-                                    codexWindowRow(windows[index], format: format, showsReset: height >= 160,
-                                                   now: context.date)
+                                ForEach(readings.indices, id: \.self) { index in
+                                    codexWindowRow(readings[index], labelsService: labelsService, format: format,
+                                                   showsReset: height >= 160, now: context.date)
                                 }
                             }
                         }
                         .padding(.vertical, 9)
                         .frame(maxHeight: .infinity, alignment: .top)
                     } else if width >= 195, height >= 44 {
-                        // One row: each window gets its reading and meter; four or more columns add the reset time.
+                        // One row: each reading gets its value and meter; four or more columns add the reset time.
                         HStack(spacing: 10) {
-                            codexIcon(tone)
-                            ForEach(windows.indices, id: \.self) { index in
+                            aiIcon(names.count == 1 ? lead : nil, tone: tone)
+                            ForEach(readings.indices, id: \.self) { index in
                                 if index > 0 {
                                     Capsule().fill(.white.opacity(0.12)).frame(width: 1, height: 26)
                                 }
-                                codexWindowRow(windows[index], format: format, showsReset: width >= 270,
-                                               now: context.date)
+                                codexWindowRow(readings[index], labelsService: labelsService, format: format,
+                                               showsReset: width >= 270 && readings.count < 3, now: context.date)
                             }
                         }
                     } else {
-                        let window = controller.codexSnapshot?.mostUsed
+                        let label = tightest.map { ($0.entry.shortName) + " · " + format.shortTitle($0.window) }
+                        let value = tightest.map { format.percent($0.window.usedPercent) } ?? "—"
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 7) {
-                                codexIcon(tone)
-                                cardLabels(title: window.map { "Codex · " + format.shortTitle($0) } ?? "Codex",
-                                           value: window.map { format.percent($0.usedPercent) } ?? "—", tone: tone)
+                                aiIcon(lead, tone: tone)
+                                cardLabels(title: label ?? title, value: value, tone: tone)
                             }
                             .fixedSize(horizontal: true, vertical: false)
                             HStack(spacing: 7) {
-                                codexIcon(tone)
-                                Text(verbatim: window.map { format.percent($0.usedPercent) } ?? "—")
+                                aiIcon(lead, tone: tone)
+                                Text(verbatim: value)
                                     .font(.system(size: 15, weight: .semibold).monospacedDigit())
                                     .foregroundStyle(tone.valueColor)
                             }
                             .fixedSize(horizontal: true, vertical: false)
-                            codexIcon(tone)
+                            aiIcon(lead, tone: tone)
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel((["Codex"] + (windows.isEmpty ? [codexStatus]
-                    : windows.map { format.accessibilitySummary($0, now: context.date) })).joined(separator: "; "))
+                .accessibilityLabel(entries.isEmpty ? language.text("AI 額度") : entries.map { entry in
+                    ([entry.name] + (entry.windows.isEmpty ? [codexStatus]
+                        : entry.windows.map { format.accessibilitySummary($0, now: context.date) })).joined(separator: ", ")
+                }.joined(separator: "; "))
             }
         }
     }
 
-    private func codexIcon(_ tone: StatusTone) -> some View {
-        let tint = tone == .unavailable ? NotchAIUsageView.tint : tone.tint
-        return Image(systemName: HomeLayout.Kind.codex.icon)
+    /// The service's own icon when the card shows one service, or a shared gauge when it shows several.
+    private func aiIcon(_ entry: AIEntry?, tone: StatusTone) -> some View {
+        let base = entry?.tint ?? NotchAIUsageView.tint
+        let tint = tone == .unavailable || !tone.isAlert ? base : tone.tint
+        return Image(systemName: entry?.icon ?? HomeLayout.Kind.codex.icon)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: 27, height: 27)
@@ -727,12 +768,13 @@ struct NotchHomeView: View {
             .accessibilityHidden(true)
     }
 
-    private func codexWindowRow(_ window: AIUsageWindow, format: CodexUsageFormat,
+    private func codexWindowRow(_ reading: AIReading, labelsService: Bool, format: CodexUsageFormat,
                                 showsReset: Bool, now: Date) -> some View {
+        let window = reading.window
         let tone = StatusTone.codex(window.usedPercent)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(verbatim: format.shortTitle(window))
+                Text(verbatim: (labelsService ? reading.entry.shortName + " " : "") + format.shortTitle(window))
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.72))
                 Spacer(minLength: 4)
@@ -796,7 +838,10 @@ struct NotchHomeView: View {
         case .thermal: return .thermal(snapshot?.thermal)
         case .disk: return .disk(snapshot?.disk)
         case .network: return snapshot?.network == nil ? .unavailable : .normal
-        case .codex: return .codex(controller.codexSnapshot?.mostUsed?.usedPercent)
+        case .codex:
+            let codex = controller.homeShowsCodex ? controller.codexSnapshot?.windows ?? [] : []
+            let claude = controller.homeShowsClaude ? controller.claudeUsage?.windows.filter { !$0.isExpired(at: .now) } ?? [] : []
+            return .codex((codex + claude).map(\.usedPercent).max())
         case .music: return .unavailable
         }
     }

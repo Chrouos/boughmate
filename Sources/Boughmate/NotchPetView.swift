@@ -168,6 +168,8 @@ struct NotchPetBadge: View {
                 .help(language.text(notice == nil ? "戳一下" : "查看通知"))
             } else {
                 sprite
+                    // The pointer may have left while the pet was clickable; start fresh next time.
+                    .onAppear { hovering.wrappedValue = false }
                     .accessibilityElement()
                     .accessibilityLabel(language.text(pet.name))
                     .accessibilityValue(language.text(pet.label(for: selectedPose)))

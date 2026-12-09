@@ -25,7 +25,7 @@ struct HomeLayout: Codable, Equatable {
             case .thermal: "散熱"
             case .disk: "磁碟"
             case .network: "網路"
-            case .codex: "Codex"
+            case .codex: "AI 額度"
             }
         }
 
@@ -38,7 +38,7 @@ struct HomeLayout: Codable, Equatable {
             case .thermal: "thermometer.medium"
             case .disk: "internaldrive"
             case .network: "network"
-            case .codex: "terminal"
+            case .codex: "gauge.with.dots.needle.50percent"
             }
         }
     }

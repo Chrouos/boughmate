@@ -123,6 +123,10 @@ enum PreferencesCheck {
         fallback.codexRefreshMinutes = 10
         precondition(NotchController(defaults: defaults).codexRefreshMinutes == 10)
         precondition(fallback.noticeSize == 24 && fallback.noticeStyle == .glass)
+        precondition(fallback.homeShowsCodex && fallback.homeShowsClaude)
+        fallback.homeShowsClaude = false
+        precondition(!NotchController(defaults: defaults).homeShowsClaude)
+        fallback.homeShowsClaude = true
         let petDirectory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: petDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: petDirectory) }

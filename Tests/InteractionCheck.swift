@@ -530,6 +530,14 @@ enum InteractionCheck {
         }
         check(controller.activeAgentSessions.contains("codex:pet-work") && controller.notices.visible == nil,
               "a prompt starts pet activity without posting a notice")
+        controller.expireAgentSessions(now: .now.addingTimeInterval(60))
+        check(controller.activeAgentSessions.contains("codex:pet-work"), "a recent session keeps the pet active")
+        controller.expireAgentSessions(now: .now.addingTimeInterval(NotchController.agentSessionTimeout))
+        check(controller.activeAgentSessions.isEmpty, "a session with no end event stops pet activity after the timeout")
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
+        for _ in 0..<40 where controller.activeAgentSessions.isEmpty {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
         NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"pet-work"}"#.utf8))
         for _ in 0..<40 where !controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))

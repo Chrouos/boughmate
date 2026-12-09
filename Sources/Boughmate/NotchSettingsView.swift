@@ -186,7 +186,16 @@ struct NotchSettingsView: View {
                     .tag(minutes)
                 }
             }
-            Text(tr("開啟 AI Usage 或首頁的 Codex 卡片時自動更新用量。"))
+            Text(tr("開啟 AI Usage 或首頁的 AI 額度卡片時自動更新 Codex 用量。"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            // One Home card lists every chosen service, so adding services never adds cards.
+            // The last service stays on so the card always has something to show.
+            Toggle(tr("首頁卡片顯示 Codex"), isOn: $controller.homeShowsCodex)
+                .disabled(controller.homeShowsCodex && !controller.homeShowsClaude)
+            Toggle(tr("首頁卡片顯示 Claude Code"), isOn: $controller.homeShowsClaude)
+                .disabled(controller.homeShowsClaude && !controller.homeShowsCodex)
+            Text(tr("首頁只有一張 AI 額度卡片，勾選的服務都會列在裡面；卡片越大，顯示的細節越多。"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }

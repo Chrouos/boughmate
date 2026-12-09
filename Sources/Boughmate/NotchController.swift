@@ -281,6 +281,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     @Published private(set) var activeAgentSessions: Set<String> = []
+    /// When each active session started. A session whose end event never arrives (the agent was
+    /// killed, or no Interrupt hook is registered) is dropped after this long so the pet can rest.
+    private var agentSessionStarts: [String: Date] = [:]
+    private var agentSessionExpiry: Task<Void, Never>?
+    static let agentSessionTimeout: TimeInterval = 3 * 60 * 60
     /// The collapsed notch opens the detail banner only when the notification is selected.
     static let noticeSizeRange: ClosedRange<CGFloat> = 20...60
     static let defaultNoticeSize: CGFloat = 24
@@ -405,6 +410,48 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if changedVisibleNotice { refreshNotice() }
     }
 
+    /// Drops sessions that outlived the timeout, then waits for the next one to expire.
+    func expireAgentSessions(now: Date = .now) {
+        let expired = agentSessionStarts.filter { now.timeIntervalSince($0.value) >= Self.agentSessionTimeout }.map(\.key)
+        guard !expired.isEmpty else { return }
+        for key in expired { agentSessionStarts[key] = nil }
+        activeAgentSessions.subtract(expired)
+    }
+
+    private func scheduleAgentSessionExpiry() {
+        agentSessionExpiry?.cancel()
+        agentSessionExpiry = nil
+        guard let oldest = agentSessionStarts.values.min() else { return }
+        let delay = max(1, oldest.addingTimeInterval(Self.agentSessionTimeout).timeIntervalSinceNow)
+        agentSessionExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.expireAgentSessions()
+            self.scheduleAgentSessionExpiry()
+        }
+    }
+
+    // MARK: Claude Code usage
+
+    /// The last limits Claude Code reported, shared by AI Usage and the Home card.
+    @Published private(set) var claudeUsage: ClaudeUsage.Snapshot?
+
+    func reloadClaudeUsage() {
+        claudeUsage = try? ClaudeUsage.load()
+    }
+
+    @objc private func receiveClaudeUsage(_ notification: Notification) {
+        reloadClaudeUsage()
+    }
+
+    /// Which services the Home AI usage card lists; one card covers every service so the gallery does not grow.
+    @Published var homeShowsCodex: Bool {
+        didSet { defaults.set(homeShowsCodex, forKey: "home.ai.codex") }
+    }
+    @Published var homeShowsClaude: Bool {
+        didSet { defaults.set(homeShowsClaude, forKey: "home.ai.claude") }
+    }
+
     @objc private func receiveCodexEvent(_ event: Notification) {
         guard let rawKind = event.userInfo?["kind"] as? String else { return }
         let source = (event.userInfo?["source"] as? String).flatMap(NotchNotice.Source.init(rawValue:)) ?? .codex
@@ -413,8 +460,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             switch rawKind {
             case "UserPromptSubmit":
                 if !activeAgentSessions.contains(key) { activeAgentSessions.insert(key) }
+                agentSessionStarts[key] = .now
+                scheduleAgentSessionExpiry()
             case "Stop", "Interrupt", "SessionEnd":
                 if activeAgentSessions.contains(key) { activeAgentSessions.remove(key) }
+                agentSessionStarts[key] = nil
+                scheduleAgentSessionExpiry()
             default: break
             }
         }
@@ -826,6 +877,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let savedApps = defaults.stringArray(forKey: Self.pinnedAppsKey)
         pinnedApps = savedApps.map { names in NotchTab.apps.filter { names.contains($0.rawValue) } }
             ?? NotchTab.defaultPinnedApps
+        homeShowsCodex = defaults.object(forKey: "home.ai.codex") as? Bool ?? true
+        homeShowsClaude = defaults.object(forKey: "home.ai.claude") as? Bool ?? true
         let savedRefreshInterval = defaults.integer(forKey: "codex.usage.refreshMinutes")
         codexRefreshMinutes = CodexUsage.refreshIntervals.contains(savedRefreshInterval)
             ? savedRefreshInterval : CodexUsage.defaultRefreshInterval
@@ -994,6 +1047,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(receiveCodexEvent(_:)), name: NotchNotice.agentEvent, object: nil
         )
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(receiveClaudeUsage(_:)), name: ClaudeUsage.updated, object: nil
+        )
+        reloadClaudeUsage()
         installStatusItem()
         updatePanelObservation()
         updateRevealMonitors()
@@ -1008,6 +1065,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func applicationWillTerminate(_ notification: Notification) {
         DistributedNotificationCenter.default().removeObserver(self)
+        agentSessionExpiry?.cancel()
         noticeTimeout?.cancel()
         cancelNoticeExit()
         toggleTransition?.cancel()

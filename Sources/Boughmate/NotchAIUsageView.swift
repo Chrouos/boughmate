@@ -2,7 +2,6 @@ import SwiftUI
 
 struct NotchAIUsageView: View {
     @ObservedObject var controller: NotchController
-    private var claudeUsage = State<ClaudeUsage.Snapshot?>(wrappedValue: nil)
 
     static let contentHeight: CGFloat = 184
     static let tint = Color(red: 0.57, green: 0.88, blue: 0.75)
@@ -21,10 +20,7 @@ struct NotchAIUsageView: View {
         .scrollIndicators(.hidden)
         .foregroundStyle(.white)
         .task(id: controller.codexRefreshMinutes) { await controller.monitorCodexUsage() }
-        .task { reloadClaudeUsage() }
-        .onReceive(DistributedNotificationCenter.default().publisher(for: ClaudeUsage.updated)) { _ in
-            reloadClaudeUsage()
-        }
+        .task { controller.reloadClaudeUsage() }
     }
 
     /// The page's cards without the scroll view, so previews can render them.
@@ -35,10 +31,6 @@ struct NotchAIUsageView: View {
                 claudeRow(now: context.date)
             }
         }
-    }
-
-    private func reloadClaudeUsage() {
-        claudeUsage.wrappedValue = try? ClaudeUsage.load()
     }
 
     // MARK: Rows
@@ -80,7 +72,7 @@ struct NotchAIUsageView: View {
     }
 
     private func claudeRow(now: Date) -> some View {
-        let snapshot = claudeUsage.wrappedValue
+        let snapshot = controller.claudeUsage
         let windows = snapshot?.windows ?? []
         let identity = identity(symbol: "asterisk", tint: Self.claudeTint, name: "Claude Code", badge: nil,
                                 subtitle: snapshot.map { updated($0.updatedAt, now: now) },
