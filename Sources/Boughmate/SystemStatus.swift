@@ -58,8 +58,17 @@ final class SystemStatus: ObservableObject {
             var sent: UInt64 = 0
             for (name, current) in counters {
                 guard let old = previous.counters[name] else { continue }
-                received += UInt64(current.received &- old.received)
-                sent += UInt64(current.sent &- old.sent)
+                // The 32-bit counters wrap, so a reading just below the last one is real traffic past
+                // the wrap. Falling far below it, from near the top of the range to near zero, would
+                // also look like a wrap; that is an interface restarting, so skip it for this sample.
+                func restarted(_ current: UInt32, _ old: UInt32) -> Bool {
+                    current < old && old - current < UInt32.max / 2
+                }
+                guard !restarted(current.received, old.received), !restarted(current.sent, old.sent) else { continue }
+                let receivedDelta = current.received &- old.received
+                let sentDelta = current.sent &- old.sent
+                received += UInt64(receivedDelta)
+                sent += UInt64(sentDelta)
             }
             return NetworkRate(download: Double(received) / elapsed, upload: Double(sent) / elapsed)
         }
@@ -164,10 +173,14 @@ final class SystemStatus: ObservableObject {
     }
 
     private static func readDisk() -> Disk? {
-        let path = FileManager.default.homeDirectoryForCurrentUser.path
-        guard let attributes = try? FileManager.default.attributesOfFileSystem(forPath: path),
-              let total = (attributes[.systemSize] as? NSNumber)?.uint64Value, total > 0,
-              let free = (attributes[.systemFreeSize] as? NSNumber)?.uint64Value else { return nil }
+        // "Available for important usage" counts purgeable space, matching what Finder reports;
+        // the raw free size leaves it out and can raise a low-space warning on a roomy disk.
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        guard let values = try? home.resourceValues(forKeys: [.volumeTotalCapacityKey,
+                                                              .volumeAvailableCapacityForImportantUsageKey]),
+              let total = values.volumeTotalCapacity.map(UInt64.init), total > 0,
+              let free = values.volumeAvailableCapacityForImportantUsage.map({ UInt64(max(0, $0)) })
+        else { return nil }
         return Disk(free: min(free, total), total: total)
     }
 

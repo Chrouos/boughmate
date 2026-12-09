@@ -74,31 +74,49 @@ enum ClaudeUsage {
         }
     }
 
-    @discardableResult
-    static func record(_ input: Data, at file: URL = file, now: Date = .now) throws -> Snapshot? {
+    /// The limits in one status line payload, or nil when it carries none.
+    static func parse(_ input: Data, now: Date = .now) throws -> Snapshot? {
         let limits = try JSONDecoder().decode(StatusLine.self, from: input).rate_limits
         let windows = [limits?.fiveHour?.usage(duration: 300), limits?.sevenDay?.usage(duration: 10_080)]
             .compactMap { $0 }
-        guard !windows.isEmpty else { return nil }
+        return windows.isEmpty ? nil : Snapshot(updatedAt: now, windows: windows)
+    }
 
-        let snapshot = Snapshot(updatedAt: now, windows: windows)
+    static func save(_ snapshot: Snapshot, at file: URL = file) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
+    }
+
+    @discardableResult
+    static func record(_ input: Data, at file: URL = file, now: Date = .now) throws -> Snapshot? {
+        guard let snapshot = try parse(input, now: now) else { return nil }
+        try save(snapshot, at: file)
         return snapshot
     }
 
+    /// Runs as Claude Code's status line command. It always prints a line, so the status line
+    /// never goes blank when a reply carries no limits or the cache cannot be written.
     static func runStatusLine(input: Data) {
-        do {
-            guard let snapshot = try record(input) else { return }
-            DistributedNotificationCenter.default().postNotificationName(updated, object: nil, deliverImmediately: true)
-            let readings = snapshot.windows.map { window in
-                let period = window.windowDurationMins == 300 ? "5h" : "7d"
-                let remaining = Int((100 - window.usedPercent).rounded())
-                return "\(period) \(remaining)% remaining"
+        let fresh = try? parse(input)
+        if let fresh {
+            do {
+                try save(fresh)
+                DistributedNotificationCenter.default().postNotificationName(updated, object: nil, deliverImmediately: true)
+            } catch {
+                FileHandle.standardError.write(Data("Boughmate could not save Claude Code usage.\n".utf8))
             }
-            print(readings.joined(separator: " · "))
-        } catch {
-            FileHandle.standardError.write(Data("Boughmate could not save Claude Code usage.\n".utf8))
         }
+        print(statusLine(for: fresh ?? (try? load())))
+    }
+
+    /// Readings from a window that has already reset are left out, since they no longer apply.
+    static func statusLine(for snapshot: Snapshot?, now: Date = .now) -> String {
+        let windows = snapshot?.windows.filter { !$0.isExpired(at: now) } ?? []
+        guard !windows.isEmpty else { return "Boughmate: usage not reported yet" }
+        return windows.map { window in
+            let period = window.windowDurationMins == 300 ? "5h" : "7d"
+            let remaining = Int((100 - window.usedPercent).rounded())
+            return "\(period) \(remaining)% remaining"
+        }.joined(separator: " · ")
     }
 }

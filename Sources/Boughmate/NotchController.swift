@@ -238,17 +238,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var petWidth: CGFloat = 0
     @Published private(set) var petDiameter: CGFloat = 0
     @Published private(set) var petBottomSpace: CGFloat = 0
-    /// The largest pet the collapsed bar can show; the size setting stops here so every step is visible.
-    @Published private(set) var petSizeLimit: CGFloat = petSizeRange.upperBound
+    /// The pet fills the collapsed bar's row, so it follows the bar's thickness instead of a
+    /// separate size setting. Thin bars keep a recognisable minimum; thick ones stop at the maximum.
     static let petSizeRange: ClosedRange<CGFloat> = 24...60
-    static let defaultPetSize: CGFloat = 30
-    @Published var petSize: CGFloat {
-        didSet {
-            defaults.set(Double(petSize), forKey: "pet.size")
-            positionPanel()
-            if petEnabled { peek() }
-        }
-    }
+    /// The left record and the right pet grow with the bar up to this size.
+    static let compactSideMaximum: CGFloat = 60
     @Published var petEnabled: Bool {
         didSet {
             defaults.set(petEnabled, forKey: "pet.enabled")
@@ -264,8 +258,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         petCatalog.pets.first { $0.id == selectedPetID } ?? petCatalog.pets.first
     }
 
+    /// When Settings last reloaded the pets, so the button visibly confirms it ran.
+    @Published private(set) var petsReloadedAt: Date?
+
     func reloadPets(from directory: URL = NotchPetCatalog.userDirectory) {
         petCatalog = NotchPetCatalog.load(userDirectory: directory)
+        petsReloadedAt = .now
         positionPanel()
     }
     @Published var automaticNoticeBanner: Bool {
@@ -285,7 +283,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let defaultNoticeSize: CGFloat = 24
     var noticeBannerHeight: CGFloat { noticeSize + 10 }
     static let noticeBannerGap: CGFloat = 6
-    static let noticeBannerWidth: CGFloat = 260
+    static let baseNoticeBannerWidth: CGFloat = 260
+    /// The banner's contents grow with the size setting, so a larger banner is larger text and
+    /// icons rather than the same contents in a taller capsule. 1 at the default size.
+    var noticeBannerScale: CGFloat { noticeBannerHeight / (Self.defaultNoticeSize + 10) }
+    var noticeBannerWidth: CGFloat { Self.baseNoticeBannerWidth * noticeBannerScale }
     @Published private(set) var noticeBannerSpace: CGFloat = 0
     @Published private(set) var noticeBannerInset: CGFloat = 0
     @Published var codexNoticesEnabled: Bool {
@@ -314,6 +316,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         return nil
     }
     @Published private(set) var codexUsageUpdatedAt: Date?
+    /// The latest refresh failed while an earlier reading is still shown; the reading stays so a
+    /// brief outage does not blank the gauges.
+    @Published private(set) var codexUsageRefreshFailed = false
     @Published var codexRefreshMinutes: Int {
         didSet { defaults.set(codexRefreshMinutes, forKey: "codex.usage.refreshMinutes") }
     }
@@ -362,14 +367,20 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             try Task.checkCancellation()
             codexUsage = .loaded(snapshot)
             codexUsageUpdatedAt = .now
+            codexUsageRefreshFailed = false
         } catch CodexUsage.Failure.executableNotFound {
             guard !Task.isCancelled else { return }
             codexUsage = .executableNotFound
+            codexUsageRefreshFailed = false
         } catch is CancellationError {
             return
         } catch {
             guard !Task.isCancelled else { return }
-            codexUsage = .unavailable
+            if codexSnapshot == nil {
+                codexUsage = .unavailable
+            } else {
+                codexUsageRefreshFailed = true
+            }
         }
         lastCodexUsageAttempt = .now
     }
@@ -541,10 +552,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var compactDiscDiameter: CGFloat {
         switch resolvedCompactContent {
+        // Like the pet on the right, the record fills the bar's row so both sides follow its thickness.
         case .status:
-            min(Self.compactDiscBackgroundSize, compactStatusBaseHeight)
+            min(Self.compactSideMaximum, compactStatusBaseHeight)
         case .none:
-            min(Self.compactDiscBackgroundSize, thickness)
+            min(Self.compactSideMaximum, thickness)
         case .automatic, .music:
             Self.compactDiscBackgroundSize
         }
@@ -728,7 +740,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var isEditingHome = false {
         didSet {
             guard isEditingHome != oldValue else { return }
-            if !isEditingHome { isShowingCardGallery = false }
+            if !isEditingHome {
+                isShowingCardGallery = false
+                homeLayout.removeLeadingEmptyRows()
+            }
             if isExpanded && selectedTab == .home { positionPanel() }
         }
     }
@@ -923,6 +938,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         defaults.removeObject(forKey: Self.compactStatusIconsOnlyKey)
         defaults.removeObject(forKey: "pet.noticeAlerts") // The pet now always carries new notices.
+        defaults.removeObject(forKey: "pet.size") // The pet now follows the bar's thickness.
         compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
         let oldLyricsKeys = ["notch.browserLyricsEnabled", "notch.lyricsEnabled"]
         let previousLyricsPreference = oldLyricsKeys.lazy.compactMap { defaults.object(forKey: $0) as? Bool }.first
@@ -958,11 +974,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         lastAgentEventDates = savedEventDates
         petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
-        let savedPetSize = defaults.object(forKey: "pet.size") as? Double
-        petSize = savedPetSize.flatMap { value in
-            guard value.isFinite else { return nil }
-            return min(Self.petSizeRange.upperBound, max(Self.petSizeRange.lowerBound, CGFloat(value.rounded())))
-        } ?? Self.defaultPetSize
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")
         let savedNoticeSize = defaults.object(forKey: "notifications.size") as? Double
@@ -1016,6 +1027,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.acceptsMouseMovedEvents = true
+        // Every theme draws white content on a dark surface; keep system controls such as
+        // spinners and context menus dark too when macOS is in Light mode.
+        panel.appearance = NSAppearance(named: .darkAqua)
         let hostingView = NotchHostingView(rootView: NotchView(controller: self))
         hostingView.sizingOptions = []
         hostingView.safeAreaRegions = []
@@ -1227,7 +1241,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard let self, self.isExpanded else { return event }
             if event.type == .keyDown {
                 guard event.keyCode == 53 else { return event }
-                self.setExpanded(false)
+                self.handleEscape()
                 return nil
             }
             if let window = event.window, window === self.panel || window === self.settingsWindow {
@@ -1242,9 +1256,18 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         let globalEscape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == 53, let self, self.isExpanded else { return }
-            self.setExpanded(false)
+            self.handleEscape()
         }
         dismissalMonitors = [local, outsideClick, globalEscape].compactMap { $0 }
+    }
+
+    /// Escape steps back one level: it leaves Home editing first, then collapses the panel.
+    private func handleEscape() {
+        if isEditingHome {
+            isEditingHome = false
+        } else {
+            setExpanded(false)
+        }
     }
 
     @objc func showSettings() {
@@ -1495,19 +1518,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                          (automaticNoticeBanner && notices.visible != nil))
         let baseWidth = mainWidth + compactDiscSpace
         let bannerSpace = showsBanner ? noticeBannerHeight + Self.noticeBannerGap : 0
-        let bannerWidth = min(Self.noticeBannerWidth, availableMainWidth)
-        let bannerInset = showsBanner ? max(0, (bannerWidth - mainWidth) / 2) : 0
+        let bannerWidth = min(noticeBannerWidth, availableMainWidth)
+        // Whole points keep the widened panel symmetric, so its centre never drifts by half a point.
+        let bannerInset = showsBanner ? max(0, ((bannerWidth - mainWidth) / 2).rounded(.up)) : 0
         if noticeBannerSpace != bannerSpace { noticeBannerSpace = bannerSpace }
         if noticeBannerInset != bannerInset { noticeBannerInset = bannerInset }
         let sideSpace = max(0, (availableWidth - mainWidth) / 2 - bannerInset)
         // The pet stays inside the collapsed bar's row instead of hanging below it, keeping a
         // recognisable minimum on the thinnest bars, and keeps that size when the panel expands.
         let compactRowHeight = showsStatusSummary ? compactStatusBaseHeight : compactHeight
-        let sizeLimit = min(Self.petSizeRange.upperBound, max(Self.petSizeRange.lowerBound, compactRowHeight))
-        if petSizeLimit != sizeLimit { petSizeLimit = sizeLimit }
-        let availablePetHeight = isExpanded ? max(0, expandedHeight - topInset - 8) : sizeLimit
+        let rowSize = min(Self.petSizeRange.upperBound, max(Self.petSizeRange.lowerBound, compactRowHeight))
+        let availablePetHeight = isExpanded ? max(0, expandedHeight - topInset - 8) : rowSize
         let diameter = petEnabled && selectedPet != nil
-            ? min(petSize, sizeLimit, availablePetHeight, max(0, sideSpace - Self.noticeGap)) : 0
+            ? min(rowSize, availablePetHeight, max(0, sideSpace - Self.noticeGap)) : 0
         let petSpace = diameter > 0 ? diameter + Self.noticeGap : 0
         let compactBodyHeight = compactHeight + bannerSpace
         let bottomSpace = isExpanded ? 0 : max(0, diameter - compactBodyHeight)
@@ -1577,6 +1600,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             caption.backgroundColor = .clear
             caption.hasShadow = false
             caption.ignoresMouseEvents = true
+            caption.appearance = NSAppearance(named: .darkAqua)
             caption.hidesOnDeactivate = false
             caption.level = level
             caption.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]

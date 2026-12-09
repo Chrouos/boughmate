@@ -132,23 +132,7 @@ struct NotchSettingsView: View {
                 }
                 .disabled(!controller.petEnabled)
             }
-            let petLimit = controller.petSizeLimit
-            let petMinimum = NotchController.petSizeRange.lowerBound
-            let shownPetSize = min(controller.petSize, petLimit)
-            LabeledContent(tr("大小")) {
-                HStack {
-                    if petLimit > petMinimum {
-                        // The range ends at what the bar can show, so the whole track changes the pet.
-                        Slider(value: Binding(get: { shownPetSize }, set: { controller.petSize = $0 }),
-                               in: petMinimum...petLimit, step: 1)
-                            .accessibilityLabel(tr("寵物大小"))
-                            .accessibilityValue(points(shownPetSize))
-                    }
-                    measurement(points(shownPetSize))
-                }
-            }
-            .disabled(!controller.petEnabled)
-            Text(tr("最大尺寸依收合橫條的高度而定。"))
+            Text(tr("寵物大小會跟著收合橫條的厚度自動調整，可在「瀏海」設定厚度。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -187,7 +171,30 @@ struct NotchSettingsView: View {
                 }
             }
             if !controller.petCatalog.rejectedFiles.isEmpty {
-                LabeledContent(tr("未載入的檔案"), value: controller.petCatalog.rejectedFiles.joined(separator: ", "))
+                LabeledContent(tr("未載入的檔案")) {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        ForEach(controller.petCatalog.rejectedFiles, id: \.self) { file in
+                            VStack(alignment: .trailing, spacing: 1) {
+                                Text(verbatim: file)
+                                if let problem = controller.petCatalog.problems[file] {
+                                    Text(problem.message(in: controller.settingsLanguage))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .multilineTextAlignment(.trailing)
+                            .textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+            if let reloaded = controller.petsReloadedAt {
+                Text(controller.settingsLanguage.format("已於 %@ 重新載入，共 %@ 個角色",
+                                                        reloaded.formatted(.dateTime.hour().minute().second()
+                                                            .locale(controller.settingsLanguage.locale)),
+                                                        "\(controller.petCatalog.pets.count)"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }

@@ -87,7 +87,7 @@ enum InteractionCheck {
               "fixed status preview keeps its position while the playing disc appears on the left")
         controller.compactStatusHeight = NotchController.compactStatusHeightRange.lowerBound
         let thinStatusHeight = controller.cameraWidth > 0 ? controller.cameraInset : 16
-        check(controller.compactDiscDiameter == min(NotchController.compactDiscBackgroundSize, thinStatusHeight) &&
+        check(controller.compactDiscDiameter == min(NotchController.compactSideMaximum, thinStatusHeight) &&
               panel.frame.height == thinStatusHeight &&
               panel.frame.width == controller.collapsedWidth + controller.compactDiscSpace,
               "the detached record scales to the thinnest icon strip")
@@ -297,23 +297,26 @@ enum InteractionCheck {
             controller.compactStatusHeight = NotchController.compactStatusHeightRange.lowerBound
             let compactWithoutPet = panel.frame
             controller.petEnabled = true
-            let petLimit = max(controller.compactStatusBaseHeight, NotchController.petSizeRange.lowerBound)
-            for size: CGFloat in [24, 30, 60] {
-                controller.petSize = size
-                let expected = min(size, petLimit)
-                check(controller.petSizeLimit == petLimit && controller.petDiameter == expected &&
-                      controller.petBottomSpace == max(0, expected - compactWithoutPet.height) &&
-                      panel.frame.height == max(compactWithoutPet.height, expected) &&
-                      panel.frame.minX == compactWithoutPet.minX && panel.frame.maxY == compactWithoutPet.maxY,
-                      "pet diameter \(size) stays within the compact row on \(screen.localizedName)")
+            let expected = max(controller.compactStatusBaseHeight, NotchController.petSizeRange.lowerBound)
+            check(controller.petDiameter == expected &&
+                  controller.petBottomSpace == max(0, expected - compactWithoutPet.height) &&
+                  panel.frame.height == max(compactWithoutPet.height, expected) &&
+                  panel.frame.minX == compactWithoutPet.minX && panel.frame.maxY == compactWithoutPet.maxY,
+                  "the pet keeps a recognisable minimum on the thinnest row on \(screen.localizedName)")
+            if controller.cameraWidth == 0 {
+                for height: CGFloat in [30, 44, 60, 72] {
+                    controller.compactStatusHeight = height
+                    let size = min(NotchController.petSizeRange.upperBound, height)
+                    check(controller.petDiameter == size && controller.petBottomSpace == 0 &&
+                          controller.compactDiscDiameter == min(NotchController.compactSideMaximum, height),
+                          "pet and record follow a \(height)-point bar on \(screen.localizedName)")
+                }
             }
             controller.resetCompactStatusSize()
-            controller.petSize = NotchController.petSizeRange.upperBound
             check(controller.petDiameter == max(controller.compactStatusBaseHeight, NotchController.petSizeRange.lowerBound) &&
                   controller.petBottomSpace == 0,
-                  "the largest pet fits the default status row on \(screen.localizedName) without hanging below it")
+                  "the pet fills the default status row on \(screen.localizedName) without hanging below it")
             controller.petEnabled = false
-            controller.petSize = NotchController.defaultPetSize
             controller.resetCompactStatusSize()
             controller.compactContent = .none
             if controller.cameraWidth > 0 {
@@ -322,7 +325,8 @@ enum InteractionCheck {
                 controller.compactDiscEnabled = true
                 controller.compactContent = .none
                 controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Record","duration":60,"elapsed":3}"#.utf8))
-                check(panel.frame.width == controller.collapsedWidth + recordSpace &&
+                check(panel.frame.width == controller.collapsedWidth + controller.compactDiscSpace &&
+                      controller.compactDiscDiameter == min(NotchController.compactSideMaximum, controller.thickness) &&
                       controller.collapsedWidth >= controller.cameraWidth &&
                       panel.frame.height == controller.cameraInset + controller.thickness,
                       "detached record fits left of the built-in notch without increasing height")

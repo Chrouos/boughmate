@@ -55,6 +55,7 @@ enum LyricsCheck {
         precondition(playback.connection == .helperUnavailable)
         precondition(playback.track == nil && playback.lyrics == nil)
         checkPlaybackClock()
+        try await checkSlowMediaKeepsTrack()
         try await checkLookupLifecycle()
         print("PASS timed lyrics, playback commands, connection states, and stale playback cleanup")
     }
@@ -75,6 +76,30 @@ enum LyricsCheck {
         playback.consume(Data(#"{"type":"nowPlaying","title":"Example","duration":60,"elapsed":5,"playing":false}"#.utf8),
                          receivedAt: receivedAt)
         precondition(playback.position(at: twoSecondsLater) == 5, "Paused snapshots do not advance")
+    }
+
+    /// A slow MediaRemote reply keeps the song; stopping playback still clears it soon after.
+    @MainActor private static func checkSlowMediaKeepsTrack() async throws {
+        var lookups = 0
+        let playback = LyricsPlayback { _ in
+            lookups += 1
+            return nil
+        }
+        let song = Data(#"{"type":"nowPlaying","title":"Example","artist":"Artist","duration":60,"elapsed":3}"#.utf8)
+        playback.consume(song)
+        playback.setLyricsEnabled(true)
+        try await Task.sleep(for: .milliseconds(700))
+        precondition(lookups == 1)
+        playback.consume(Data(#"{"type":"connection","state":"timedOut"}"#.utf8))
+        try await Task.sleep(for: .milliseconds(1_200))
+        precondition(playback.connection == .timedOut && playback.track?.title == "Example")
+        playback.consume(song)
+        try await Task.sleep(for: .milliseconds(700))
+        precondition(playback.connection == .connected && lookups == 1, "Recovering must not fetch lyrics again")
+        playback.consume(Data(#"{"type":"connection","state":"timedOut"}"#.utf8))
+        playback.consume(Data(#"{"type":"connection","state":"waitingForPlayback"}"#.utf8))
+        try await Task.sleep(for: .milliseconds(1_200))
+        precondition(playback.track == nil, "Stopped playback clears at the shorter delay")
     }
 
     @MainActor private static func checkLookupLifecycle() async throws {

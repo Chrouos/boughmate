@@ -21,6 +21,11 @@ enum StatusCheck {
         ])
         precondition(nextNetwork.rate(since: firstNetwork) == .init(download: 100, upload: 150))
         precondition(firstNetwork.rate(since: firstNetwork) == nil)
+        let restarted = SystemStatus.NetworkSample(time: 5, counters: ["en0": .init(received: 10, sent: 10)])
+        precondition(restarted.rate(since: nextNetwork) == .init(download: 0, upload: 0))
+        let heavy = SystemStatus.NetworkSample(time: 7, counters: ["en0": .init(received: 10 + 2_500_000_000, sent: 10)])
+        precondition(heavy.rate(since: restarted) == .init(download: 1_250_000_000, upload: 0),
+                     "a saturated 10GbE link is not mistaken for a restart")
 
         precondition(StatusTone.battery(.init(fraction: 0.19, isCharging: false)) == .warning)
         precondition(StatusTone.battery(.init(fraction: 0.10, isCharging: false)) == .critical)

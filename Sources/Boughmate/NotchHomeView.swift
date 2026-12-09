@@ -416,7 +416,7 @@ struct NotchHomeView: View {
                 .padding(2)
             }
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.8))
                     .frame(width: 25, height: 25)
@@ -528,6 +528,8 @@ struct NotchHomeView: View {
                 .overlay { shape.fill(tone.cardFill) }
                 .overlay { shape.strokeBorder(tone.cardBorder) }
         }
+        // Content that outgrows a small card must not draw over its neighbour.
+        .clipShape(shape)
         .contentShape(shape)
     }
 
@@ -706,15 +708,22 @@ struct NotchHomeView: View {
                                         .lineLimit(1)
                                 }
                             } else {
-                                ForEach(readings.indices, id: \.self) { index in
-                                    codexWindowRow(readings[index], labelsService: labelsService, format: format,
-                                                   showsReset: height >= 160, now: context.date)
+                                // List as many readings as the height holds, tightest first.
+                                let showsReset = height >= 160
+                                let spacing: CGFloat = height >= 160 ? 10 : 7
+                                let rowHeight: CGFloat = showsReset ? 36 : 22
+                                let fitting = max(1, Int((height - 18 - 15 + 1) / (rowHeight + spacing)))
+                                let listed = Array(readings.sorted { $0.window.usedPercent > $1.window.usedPercent }
+                                    .prefix(fitting))
+                                ForEach(listed.indices, id: \.self) { index in
+                                    codexWindowRow(listed[index], labelsService: labelsService, format: format,
+                                                   showsReset: showsReset, now: context.date)
                                 }
                             }
                         }
                         .padding(.vertical, 9)
                         .frame(maxHeight: .infinity, alignment: .top)
-                    } else if width >= 195, height >= 44 {
+                    } else if width >= 30 + CGFloat(readings.count) * 80, height >= 44 {
                         // One row: each reading gets its value and meter; four or more columns add the reset time.
                         HStack(spacing: 10) {
                             aiIcon(names.count == 1 ? lead : nil, tone: tone)
@@ -781,6 +790,7 @@ struct NotchHomeView: View {
                 Text(verbatim: format.percent(window.usedPercent))
                     .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(tone.valueColor)
+                    .layoutPriority(1)
             }
             codexMeter(window)
             if showsReset, let reset = format.reset(window, now: now) {

@@ -272,7 +272,10 @@ struct NotchAIUsageView: View {
     /// problems replace it because they explain why there is no reading.
     private func codexSubtitle(now: Date) -> String? {
         if let snapshot, !snapshot.accountAvailable || snapshot.account == nil { return accountLabel(snapshot) }
-        return controller.codexUsageUpdatedAt.map { updated($0, now: now) }
+        guard let updatedAt = controller.codexUsageUpdatedAt else { return nil }
+        return controller.codexUsageRefreshFailed
+            ? language.format("更新失敗 · 顯示 %@ 的資料", format.relative(updatedAt, now: now))
+            : updated(updatedAt, now: now)
     }
 
     private func updated(_ date: Date, now: Date) -> String {

@@ -85,10 +85,17 @@ struct HomeLayout: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey { case cards }
 
+    private struct LossyCard: Decodable {
+        let card: Card?
+        init(from decoder: Decoder) throws { card = try? Card(from: decoder) }
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if let cards = try? container.decode([Card].self, forKey: .cards) {
-            self.init(cards: cards)
+        // Decode card by card so one unknown kind (after a downgrade, say) drops only that card.
+        if let cards = try? container.decode([LossyCard].self, forKey: .cards),
+           cards.contains(where: { $0.card != nil }) || cards.isEmpty {
+            self.init(cards: cards.compactMap(\.card))
             return
         }
 
@@ -113,6 +120,13 @@ struct HomeLayout: Codable, Equatable {
     }
 
     var occupiedRows: Int { cards.map { $0.row + $0.height }.max() ?? 0 }
+
+    /// Moves every card up by the number of empty rows above the first one, so the panel does
+    /// not open with a blank band once editing ends.
+    mutating func removeLeadingEmptyRows() {
+        guard let top = cards.map(\.row).min(), top > 0 else { return }
+        for index in cards.indices { cards[index].row -= top }
+    }
 
     var hasRoom: Bool {
         availablePositions(for: Card(kind: .music), among: cards).first != nil

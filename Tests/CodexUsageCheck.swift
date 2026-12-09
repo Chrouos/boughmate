@@ -33,6 +33,28 @@ enum CodexUsageCheck {
         precondition(snapshot.mostUsed?.windowDurationMins == 300)
         print("PASS Codex app-server handshake, unordered replies, and invalid quota filtering")
 
+        // A launcher that needs a sibling program (like npm's `env node` script) works with Finder's short PATH.
+        let launcherFolder = directory.appendingPathComponent("npm-bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: launcherFolder, withIntermediateDirectories: false)
+        try FileManager.default.copyItem(at: executable, to: launcherFolder.appendingPathComponent("fake-node"))
+        let launcher = launcherFolder.appendingPathComponent("codex")
+        try "#!/bin/bash\nexec fake-node \"$@\"\n".write(to: launcher, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: launcher.path)
+        let launched = try CodexUsage.read(executable: launcher.path, environment: ["PATH": "/usr/bin:/bin"],
+                                           home: directory)
+        precondition(launched.windows.first?.usedPercent == 42)
+
+        let nvm = directory.appendingPathComponent(".nvm/versions/node", isDirectory: true)
+        for version in ["v9.0.0", "v20.1.0", "v18.2.0"] {
+            try FileManager.default.createDirectory(at: nvm.appendingPathComponent(version + "/bin"),
+                                                    withIntermediateDirectories: true)
+        }
+        let search = CodexUsage.searchPath(environment: ["PATH": "/usr/bin:/opt/homebrew/bin"], home: directory)
+        precondition(search.filter { $0 == "/opt/homebrew/bin" }.count == 1)
+        precondition(search.filter { $0.contains(".nvm") }.map { URL(fileURLWithPath: $0).deletingLastPathComponent().lastPathComponent }
+            == ["v20.1.0", "v18.2.0", "v9.0.0"])
+        print("PASS Codex CLI found and launched from npm, Homebrew, and nvm folders")
+
         let file = directory.appendingPathComponent("claude-usage.json")
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let payload = Data(#"{"rate_limits":{"five_hour":{"used_percentage":0,"resets_at":1800000300},"seven_day":{"used_percentage":42.5}},"session_id":"private"}"#.utf8)
@@ -54,6 +76,12 @@ enum CodexUsageCheck {
         precondition(claude?.windows.first?.isExpired(at: now) == false)
         precondition(claude?.windows.first?.isExpired(at: now.addingTimeInterval(300)) == true)
         precondition(claude?.windows.last?.isExpired(at: now.addingTimeInterval(300)) == false)
+        precondition(ClaudeUsage.statusLine(for: nil) == "Boughmate: usage not reported yet")
+        precondition(ClaudeUsage.statusLine(for: nextReading) == "7d 0% remaining")
+        precondition(ClaudeUsage.statusLine(for: claude, now: now.addingTimeInterval(300)) == "7d 58% remaining",
+                     "a window that has reset drops out of the cached status line")
+        let emptyLimits = try ClaudeUsage.parse(Data(#"{"rate_limits":{}}"#.utf8))
+        precondition(emptyLimits == nil)
         print("PASS Claude status line quota, sanitized cache, and retention on missing readings")
     }
 }

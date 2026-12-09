@@ -49,24 +49,47 @@ enum CodexUsage {
         let codexHome = environment["CODEX_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? home.appendingPathComponent(".codex", isDirectory: true)
         let candidates = [environment["CODEX_CLI_PATH"]].compactMap { $0 }
-            + (environment["PATH"] ?? "").split(separator: ":").map { "\($0)/codex" }
-            + [home.appendingPathComponent(".local/bin/codex").path,
-               codexHome.appendingPathComponent("packages/standalone/current/bin/codex").path,
-               "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
+            + searchPath(environment: environment, home: home).map { "\($0)/codex" }
+            + [codexHome.appendingPathComponent("packages/standalone/current/bin/codex").path,
                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"]
         guard let executable = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw Failure.executableNotFound
         }
-        return try read(executable: executable)
+        return try read(executable: executable, environment: environment, home: home)
     }
 
-    static func read(executable: String) throws -> Snapshot {
+    /// Folders where an npm, Homebrew, nvm or Volta install keeps `codex` and the `node` it runs on.
+    /// An app opened from Finder inherits only `/usr/bin:/bin:/usr/sbin:/sbin`, so a launcher script
+    /// starting `#!/usr/bin/env node` would otherwise exit at once.
+    static func searchPath(environment: [String: String], home: URL,
+                           fileManager: FileManager = .default) -> [String] {
+        let nvmVersions = home.appendingPathComponent(".nvm/versions/node", isDirectory: true)
+        let nvmBins = ((try? fileManager.contentsOfDirectory(atPath: nvmVersions.path)) ?? [])
+            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+            .map { nvmVersions.appendingPathComponent("\($0)/bin").path }
+        let folders = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+            + [home.appendingPathComponent(".local/bin").path, "/opt/homebrew/bin", "/usr/local/bin"]
+            + [".npm-global/bin", ".volta/bin", ".bun/bin"].map { home.appendingPathComponent($0).path }
+            + nvmBins
+        var seen: Set<String> = []
+        return folders.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    static func read(executable: String,
+                     environment: [String: String] = ProcessInfo.processInfo.environment,
+                     home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Snapshot {
         try Task.checkCancellation()
         let process = Process()
         let input = Pipe()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: executable)
+        // Put the CLI's own folder first so its `node` is found, then the usual install folders.
+        var childEnvironment = environment
+        let ownFolder = URL(fileURLWithPath: executable).resolvingSymlinksInPath().deletingLastPathComponent().path
+        childEnvironment["PATH"] = ([ownFolder, URL(fileURLWithPath: executable).deletingLastPathComponent().path]
+            + searchPath(environment: environment, home: home)).joined(separator: ":")
+        process.environment = childEnvironment
         process.arguments = ["app-server"]
         // Keep the read end open until the handshake is written, even if the child exits early.
         process.standardInput = input.fileHandleForReading

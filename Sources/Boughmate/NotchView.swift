@@ -373,43 +373,44 @@ struct NotchView: View {
         let tint = sourceTint(notice.source)
         let status = noticeTint(notice.kind)
         let height = controller.noticeBannerHeight
+        let scale = controller.noticeBannerScale
         return Button(action: controller.dismissNotice) {
-            HStack(spacing: 8) {
+            HStack(spacing: 8 * scale) {
                 Image(systemName: notice.source.icon)
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 11 * scale, weight: .bold))
                     .foregroundStyle(tint)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 24 * scale, height: 24 * scale)
                     .background(tint.opacity(0.18), in: Circle())
                 Text(verbatim: notice.source.name)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
                     .foregroundStyle(tint)
                 + Text(verbatim: " " + language.text(notice.kind == .reply ? "已回覆" : "等待批准"))
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
-                Spacer(minLength: 6)
+                Spacer(minLength: 6 * scale)
                 TimelineView(.periodic(from: notice.date, by: 15)) { context in
                     Text(verbatim: relativeTime(notice.date, now: context.date))
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .font(.system(size: 10 * scale, weight: .medium).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.5))
                 }
                 Image(systemName: notice.kind == .approval ? "exclamationmark" : "checkmark")
-                    .font(.system(size: 9, weight: .black))
+                    .font(.system(size: 9 * scale, weight: .black))
                     .foregroundStyle(.black)
-                    .frame(width: 18, height: 18)
+                    .frame(width: 18 * scale, height: 18 * scale)
                     .background(status.gradient, in: Circle())
             }
             .lineLimit(1)
-            .padding(.leading, 5)
-            .padding(.trailing, 8)
-            .frame(width: min(NotchController.noticeBannerWidth,
+            .padding(.leading, 5 * scale)
+            .padding(.trailing, 8 * scale)
+            .frame(width: min(controller.noticeBannerWidth,
                               max(0, controller.shapeSize.width - controller.compactDiscSpace)), height: height)
             .background(.black, in: Capsule())
             .overlay {
                 Capsule().strokeBorder(
                     LinearGradient(colors: [tint.opacity(0.9), status.opacity(0.7)], startPoint: .leading, endPoint: .trailing),
-                    lineWidth: 1.2)
+                    lineWidth: 1.2 * max(1, scale))
             }
-            .shadow(color: tint.opacity(0.35), radius: 6, y: 1)
+            .shadow(color: tint.opacity(0.35), radius: 6 * scale, y: 1)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

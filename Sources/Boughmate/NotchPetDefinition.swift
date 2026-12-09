@@ -67,20 +67,21 @@ struct NotchPetDefinition: Decodable, Identifiable {
         guard version == 1, validID, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               name.count <= 60, (8...32).contains(size),
               motions.keys.allSatisfy({ NotchPetPose(rawValue: $0) != nil }) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid pet metadata"))
+            throw NotchPetProblem.metadata
         }
         for pose in NotchPetPose.allCases {
             if pose == .poke && motions[pose.rawValue] == nil { continue }
-            guard let motion = motions[pose.rawValue], (1...16).contains(motion.frames.count),
-                  (80...2000).contains(motion.frameMilliseconds ?? 160), (motion.label?.count ?? 0) <= 40,
-                  motion.frames.allSatisfy({ frame in
-                      frame.count == size && frame.allSatisfy { row in
-                          row.utf8.count == size && row.utf8.allSatisfy { $0 == 35 || $0 == 46 }
-                      }
-                  }) else {
-                throw DecodingError.dataCorruptedError(forKey: .motions, in: values,
-                                                       debugDescription: "Invalid \(pose.rawValue) frames")
+            guard let motion = motions[pose.rawValue] else { throw NotchPetProblem.missingMotion(pose.rawValue) }
+            guard (1...16).contains(motion.frames.count) else { throw NotchPetProblem.frameCount(pose.rawValue) }
+            if let milliseconds = motion.frameMilliseconds, !(80...2000).contains(milliseconds) {
+                throw NotchPetProblem.frameInterval(pose.rawValue, milliseconds)
             }
+            guard (motion.label?.count ?? 0) <= 40 else { throw NotchPetProblem.labelLength(pose.rawValue) }
+            guard motion.frames.allSatisfy({ frame in
+                frame.count == size && frame.allSatisfy { row in
+                    row.utf8.count == size && row.utf8.allSatisfy { $0 == 35 || $0 == 46 }
+                }
+            }) else { throw NotchPetProblem.grid(pose.rawValue, size) }
         }
     }
 
@@ -93,36 +94,86 @@ struct NotchPetDefinition: Decodable, Identifiable {
     func label(for pose: NotchPetPose) -> String { motion(pose)?.label ?? pose.title }
 }
 
+/// Why a pet file was not loaded, worded so its author can fix the file.
+enum NotchPetProblem: Error, Equatable {
+    case tooLarge, unreadable, metadata, duplicateID
+    case missingMotion(String)
+    case frameCount(String)
+    case frameInterval(String, Int)
+    case labelLength(String)
+    case grid(String, Int)
+
+    func message(in language: SettingsLanguage) -> String {
+        switch self {
+        case .tooLarge: language.text("檔案超過 160 KB")
+        case .unreadable: language.text("不是有效的 JSON，或缺少必要欄位")
+        case .metadata: language.text("version、id、name 或 size 不符合規格")
+        case .duplicateID: language.text("id 與先載入的角色重複")
+        case .missingMotion(let pose): language.format("缺少 %@ 動作", pose)
+        case .frameCount(let pose): language.format("%@ 動作需有 1 到 16 格", pose)
+        case .frameInterval(let pose, let milliseconds):
+            language.format("%@ 動作的 frameMilliseconds 需介於 80 到 2000（目前 %@）", pose, "\(milliseconds)")
+        case .labelLength(let pose): language.format("%@ 動作的名稱最多 40 字", pose)
+        case .grid(let pose, let size):
+            language.format("%@ 動作每格需為 %@ 行、每行 %@ 個 # 或 .", pose, "\(size)", "\(size)")
+        }
+    }
+}
+
 struct NotchPetCatalog {
     static let userDirectory = URL.applicationSupportDirectory.appending(path: "Boughmate/Pets", directoryHint: .isDirectory)
 
     let pets: [NotchPetDefinition]
     let rejectedFiles: [String]
+    /// Why each rejected file was skipped, keyed by file name.
+    var problems: [String: NotchPetProblem] = [:]
+
+    /// The built-in pets. A source build (`run.sh`, running from `.build/`) reads the repository's
+    /// `Resources/Pets` directly, so Reload shows edits to a built-in pet without rebuilding.
+    static var bundledDirectory: URL? {
+        let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
+        if !isAppBundle, let folder = Bundle.main.executableURL?.deletingLastPathComponent() {
+            let source = folder.deletingLastPathComponent().appending(path: "Resources/Pets", directoryHint: .isDirectory)
+            if FileManager.default.fileExists(atPath: source.path) { return source }
+        }
+        return Bundle.main.url(forResource: "Pets", withExtension: nil)
+            ?? Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "Pets", directoryHint: .isDirectory)
+    }
 
     static func load(userDirectory: URL = userDirectory) -> NotchPetCatalog {
         let decoder = JSONDecoder()
-        let bundled = Bundle.main.url(forResource: "Pets", withExtension: nil)
-            ?? Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "Pets", directoryHint: .isDirectory)
+        let bundled = bundledDirectory
         var pets: [NotchPetDefinition] = []
         var ids: Set<String> = []
         var rejected: [String] = []
+        var problems: [String: NotchPetProblem] = [:]
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
         for directory in [bundled, userDirectory].compactMap({ $0 }) {
             let files = (try? FileManager.default.contentsOfDirectory(at: directory,
                           includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
             for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
                 where file.pathExtension.lowercased() == "json" {
-                guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true,
-                      let bytes = values.fileSize, bytes <= 160_000,
-                      let data = try? Data(contentsOf: file), data.count <= 160_000,
-                      let pet = try? decoder.decode(NotchPetDefinition.self, from: data),
-                      ids.insert(pet.id).inserted else {
+                guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { continue }
+                do {
+                    guard let bytes = values.fileSize, bytes <= 160_000 else { throw NotchPetProblem.tooLarge }
+                    guard let data = try? Data(contentsOf: file) else { throw NotchPetProblem.unreadable }
+                    guard data.count <= 160_000 else { throw NotchPetProblem.tooLarge }
+                    let pet: NotchPetDefinition
+                    do {
+                        pet = try decoder.decode(NotchPetDefinition.self, from: data)
+                    } catch let problem as NotchPetProblem {
+                        throw problem
+                    } catch {
+                        throw NotchPetProblem.unreadable
+                    }
+                    guard ids.insert(pet.id).inserted else { throw NotchPetProblem.duplicateID }
+                    pets.append(pet)
+                } catch {
                     rejected.append(file.lastPathComponent)
-                    continue
+                    problems[file.lastPathComponent] = error as? NotchPetProblem ?? .unreadable
                 }
-                pets.append(pet)
             }
         }
-        return NotchPetCatalog(pets: pets, rejectedFiles: rejected)
+        return NotchPetCatalog(pets: pets, rejectedFiles: rejected, problems: problems)
     }
 }

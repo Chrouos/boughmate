@@ -297,7 +297,10 @@ final class LyricsPlayback {
         if packet.type == "connection", let state = packet.state {
             switch state {
             case .connected: return // Wait for a valid now-playing packet.
-            case .waitingForPlayback, .timedOut: schedulePlaybackClear()
+            case .waitingForPlayback: schedulePlaybackClear(after: Self.stoppedClearDelay)
+            // A slow MediaRemote reply is not the end of the song: keep the track and its lyrics
+            // for a while so they neither flicker away nor get downloaded again on recovery.
+            case .timedOut: schedulePlaybackClear(after: Self.timedOutClearDelay)
             default: clearCurrentPlayback()
             }
             updateConnection(state)
@@ -306,12 +309,13 @@ final class LyricsPlayback {
         guard packet.type == "nowPlaying",
               let current = try? JSONDecoder().decode(PlayingTrack.self, from: data) else { return }
         guard current.hasPlaybackPosition else {
-            schedulePlaybackClear()
+            schedulePlaybackClear(after: Self.stoppedClearDelay)
             if connection != .waitingForPlayback { updateConnection(.waitingForPlayback) }
             return
         }
         clearPlayback?.cancel()
         clearPlayback = nil
+        clearDeadline = nil
         let previousSong = track?.song
         let artworkChanged = packet.artworkKey != artworkKey || packet.artwork != nil
         let trackChanged = current != track
@@ -363,10 +367,19 @@ final class LyricsPlayback {
         didChange?()
     }
 
-    private func schedulePlaybackClear() {
-        guard track != nil, clearPlayback == nil else { return }
+    static let stoppedClearDelay: Duration = .milliseconds(900)
+    static let timedOutClearDelay: Duration = .seconds(12)
+    private var clearDeadline: ContinuousClock.Instant?
+
+    /// Clears the track after `delay`, or sooner if a clear is already due earlier.
+    private func schedulePlaybackClear(after delay: Duration) {
+        guard track != nil else { return }
+        let deadline = ContinuousClock.now + delay
+        if clearPlayback != nil, let clearDeadline, clearDeadline <= deadline { return }
+        clearPlayback?.cancel()
+        clearDeadline = deadline
         clearPlayback = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(900)) } catch { return }
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             guard !Task.isCancelled, let self else { return }
             self.clearCurrentPlayback()
             self.didChange?()
@@ -376,6 +389,7 @@ final class LyricsPlayback {
     private func clearCurrentPlayback() {
         clearPlayback?.cancel()
         clearPlayback = nil
+        clearDeadline = nil
         lookup?.cancel()
         lookup = nil
         track = nil
