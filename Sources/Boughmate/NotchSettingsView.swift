@@ -79,8 +79,8 @@ struct NotchSettingsView: View {
 
     private var notificationSettings: some View {
         Section(tr("通知")) {
-            Toggle(tr("Codex 通知"), isOn: $controller.codexNoticesEnabled)
-            Toggle(tr("Claude 通知"), isOn: $controller.claudeNoticesEnabled)
+            Toggle(isOn: $controller.codexNoticesEnabled) { sourceToggleLabel(tr("Codex 通知"), source: .codex) }
+            Toggle(isOn: $controller.claudeNoticesEnabled) { sourceToggleLabel(tr("Claude 通知"), source: .claude) }
             Toggle(tr("自動展開通知橫幅"), isOn: $controller.automaticNoticeBanner)
             LabeledContent(tr("通知大小")) {
                 HStack {
@@ -570,6 +570,29 @@ struct NotchSettingsView: View {
         .clipShape(border)
         .overlay { border.strokeBorder(.quaternary) }
         .accessibilityHidden(true)
+    }
+
+    /// Shows when the source last reached Boughmate, so a missing hook is visible here
+    /// instead of looking like notifications from the other source.
+    private func sourceToggleLabel(_ title: String, source: NotchNotice.Source) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                Text(hookStatus(source, now: context.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func hookStatus(_ source: NotchNotice.Source, now: Date) -> String {
+        guard let date = controller.lastAgentEventDates[source] else {
+            return tr("尚未收到事件，請確認已設定 hook。")
+        }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = controller.settingsLanguage.locale
+        formatter.dateTimeStyle = .named
+        return controller.settingsLanguage.format("上次收到事件 %@", formatter.localizedString(for: min(date, now), relativeTo: now))
     }
 
     private func tr(_ text: String) -> String {

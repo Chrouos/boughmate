@@ -378,7 +378,8 @@ enum InteractionCheck {
         check(NotchController(defaults: defaults).preferredDisplayID == nil, "automatic selection persists")
         let beforeNotice = panel.frame
         controller.testNotice(kind: .approval)
-        check(controller.lastCodexEventDates.isEmpty, "a built-in preview does not count as a Codex hook event")
+        check(controller.lastCodexEventDates.isEmpty && controller.lastAgentEventDates.isEmpty,
+              "a built-in preview does not count as a hook event")
         controller.codexNoticesEnabled = true
         NotchNotice.postCodexEvent(input: Data(
             #"{"hook_event_name":"PermissionRequest","session_id":"interaction","turn_id":"approval"}"#.utf8
@@ -417,6 +418,8 @@ enum InteractionCheck {
               controller.notices.visible?.kind == .reply && controller.noticeWidth > 0 &&
               controller.lastCodexEventDates[.reply] != nil,
               "a new Codex event immediately replaces an alert from another turn")
+        check(controller.lastAgentEventDates[.codex] != nil && controller.lastAgentEventDates[.claude] == nil,
+              "Settings records which source sent the hook event")
         check(panel.frame.minX == beforeNotice.minX && panel.frame.maxY == beforeNotice.maxY &&
               panel.frame.height == beforeNotice.height && controller.noticeBannerSpace == 0,
               "the owl appears without moving or raising the compact notch")

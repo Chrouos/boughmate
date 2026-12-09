@@ -310,6 +310,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet { defaults.set(noticeStyle.rawValue, forKey: "notifications.style") }
     }
     @Published private(set) var lastCodexEventDates: [NotchNotice.Kind: Date] = [:]
+    /// When each source last sent any hook event, kept across launches so Settings can show
+    /// whether a source's hooks are connected at all.
+    @Published private(set) var lastAgentEventDates: [NotchNotice.Source: Date] = [:]
     @Published private(set) var codexUsage = CodexUsage.State.idle
     @Published private(set) var isRefreshingCodexUsage = false
     var codexSnapshot: CodexUsage.Snapshot? {
@@ -455,6 +458,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @objc private func receiveCodexEvent(_ event: Notification) {
         guard let rawKind = event.userInfo?["kind"] as? String else { return }
         let source = (event.userInfo?["source"] as? String).flatMap(NotchNotice.Source.init(rawValue:)) ?? .codex
+        lastAgentEventDates[source] = .now
+        defaults.set(Date.now.timeIntervalSince1970, forKey: "notifications.lastEvent." + source.rawValue)
         if let session = event.userInfo?["session"] as? String, !session.isEmpty, session.utf8.count <= 256 {
             let key = source.rawValue + ":" + session
             switch rawKind {
@@ -951,6 +956,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
         codexNoticesEnabled = defaults.bool(forKey: "notifications.codex")
         claudeNoticesEnabled = defaults.bool(forKey: "notifications.claude")
+        var savedEventDates: [NotchNotice.Source: Date] = [:]
+        for source in NotchNotice.Source.allCases {
+            let seconds = defaults.double(forKey: "notifications.lastEvent." + source.rawValue)
+            if seconds > 0 { savedEventDates[source] = Date(timeIntervalSince1970: seconds) }
+        }
+        lastAgentEventDates = savedEventDates
         petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
         let savedPetSize = defaults.object(forKey: "pet.size") as? Double
         petSize = savedPetSize.flatMap { value in

@@ -62,6 +62,8 @@
 "已回覆" = "replied";
 "等待批准" = "needs approval";
 "Claude 通知" = "Claude notifications";
+"上次收到事件 %@" = "Last event %@";
+"尚未收到事件，請確認已設定 hook。" = "No events yet. Check that the hook is set up.";
 "使用電池" = "On battery";
 "系統散熱狀態" = "System thermal state";
 "即時速率" = "Live rate";
