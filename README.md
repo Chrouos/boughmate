@@ -89,7 +89,7 @@ Use **Settings → General → Check for Updates** to compare your build with th
 
 Open **AI Usage** from **App Manager**. Boughmate reads usage through the local Codex CLI with your existing ChatGPT sign-in, and Claude Code reports its limits through its status line. Hover over the Codex name to see the signed-in account. While the page or the Home card is visible, Codex usage refreshes every five minutes by default. In **Settings → AI Usage**, change the interval and choose which services the Home card shows.
 
-In **Settings → Notifications**, choose a style for the banner: Glass Reflection, Soft Fade, Quick Slide, Gentle Bounce, or Static. Changing the style plays a preview, and **Test Notification** plays it again. Day to day, the pet carries notifications; click it to open the banner, or enable automatic banners. Enable each source you want to use and configure its completion and approval hooks. [Hook setup guide](docs/module/ai.md)
+In **Settings → Notifications → Banner**, choose an animation: Glass Reflection, Soft Fade, Quick Slide, Gentle Bounce, or Static. Changing the animation plays a preview, and **Test Notification** plays it again. Day to day, the pet carries notifications; click it to open the banner, or turn on **Expand Automatically**. Enable each source you want to use and configure its completion and approval hooks. [Hook setup guide](docs/module/ai.md)
 
 ## Privacy and permissions
 

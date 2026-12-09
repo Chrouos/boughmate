@@ -268,12 +268,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         petCatalog = NotchPetCatalog.load(userDirectory: directory)
         positionPanel()
     }
-    @Published var petNoticeAlerts: Bool {
-        didSet {
-            defaults.set(petNoticeAlerts, forKey: "pet.noticeAlerts")
-            positionPanel()
-        }
-    }
     @Published var automaticNoticeBanner: Bool {
         didSet {
             defaults.set(automaticNoticeBanner, forKey: "notifications.automaticBanner")
@@ -928,6 +922,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             statusHeightPreference = min(range.upperBound, max(range.lowerBound, savedStatusHeight))
         }
         defaults.removeObject(forKey: Self.compactStatusIconsOnlyKey)
+        defaults.removeObject(forKey: "pet.noticeAlerts") // The pet now always carries new notices.
         compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
         let oldLyricsKeys = ["notch.browserLyricsEnabled", "notch.lyricsEnabled"]
         let previousLyricsPreference = oldLyricsKeys.lazy.compactMap { defaults.object(forKey: $0) as? Bool }.first
@@ -969,7 +964,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             return min(Self.petSizeRange.upperBound, max(Self.petSizeRange.lowerBound, CGFloat(value.rounded())))
         } ?? Self.defaultPetSize
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
-        petNoticeAlerts = defaults.object(forKey: "pet.noticeAlerts") as? Bool ?? true
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")
         let savedNoticeSize = defaults.object(forKey: "notifications.size") as? Double
         let legacyNoticeSize: [String: CGFloat] = ["small": 20, "regular": 24, "large": 30]
@@ -1522,7 +1516,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if petBottomSpace != bottomSpace { petBottomSpace = bottomSpace }
         let noticeSpace: CGFloat
         if showsBanner || (notices.visible == nil && notices.unread == nil && closingNotice == nil) ||
-            (petSpace > Self.noticeGap && petNoticeAlerts && !notices.isReviewing && closingNotice == nil) {
+            (petSpace > Self.noticeGap && !notices.isReviewing && closingNotice == nil) {
             noticeSpace = 0
         } else {
             let rowHeight = isExpanded ? expandedNoticeRowHeight : (showsStatusSummary ? compactStatusBaseHeight : compactHeight)

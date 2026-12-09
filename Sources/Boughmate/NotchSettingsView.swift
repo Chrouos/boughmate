@@ -54,35 +54,41 @@ struct NotchSettingsView: View {
 
     @ViewBuilder
     private var generalSettings: some View {
-        Section(tr("一般")) {
+        Section {
             Picker(tr("語言"), selection: $controller.settingsLanguage) {
                 ForEach(SettingsLanguage.allCases) { language in
                     Text(verbatim: language.name).tag(language)
                 }
             }
+            let preferredMissing = controller.preferredDisplayID.map { preferred in
+                !controller.displayOptions.contains(where: { $0.id == preferred })
+            } ?? false
             Picker(tr("顯示螢幕"), selection: $controller.preferredDisplayID) {
-                Text(tr("自動")).tag(nil as String?)
+                // Automatic names the screen it picked, so no separate row is needed.
+                Text(controller.activeDisplayName.map { controller.settingsLanguage.format("自動（%@）", $0) } ?? tr("自動"))
+                    .tag(nil as String?)
                 ForEach(controller.displayOptions) { display in
                     Text(display.name).tag(Optional(display.id))
                 }
-                if let preferred = controller.preferredDisplayID,
-                   !controller.displayOptions.contains(where: { $0.id == preferred }) {
+                if preferredMissing, let preferred = controller.preferredDisplayID {
                     Text(tr("指定螢幕未連線")).tag(Optional(preferred))
                 }
             }
-            if let current = controller.activeDisplayName {
+            if preferredMissing, let current = controller.activeDisplayName {
                 LabeledContent(tr("目前使用"), value: current)
             }
         }
         updateSettings
     }
 
-    private var notificationSettings: some View {
-        Section(tr("通知")) {
-            Toggle(isOn: $controller.codexNoticesEnabled) { sourceToggleLabel(tr("Codex 通知"), source: .codex) }
-            Toggle(isOn: $controller.claudeNoticesEnabled) { sourceToggleLabel(tr("Claude 通知"), source: .claude) }
-            Toggle(tr("自動展開通知橫幅"), isOn: $controller.automaticNoticeBanner)
-            LabeledContent(tr("通知大小")) {
+    @ViewBuilder private var notificationSettings: some View {
+        Section(tr("來源")) {
+            Toggle(isOn: $controller.codexNoticesEnabled) { sourceToggleLabel("Codex", source: .codex) }
+            Toggle(isOn: $controller.claudeNoticesEnabled) { sourceToggleLabel("Claude Code", source: .claude) }
+        }
+        Section(tr("橫幅")) {
+            Toggle(tr("收到時自動展開"), isOn: $controller.automaticNoticeBanner)
+            LabeledContent(tr("大小")) {
                 HStack {
                     Slider(value: $controller.noticeSize, in: NotchController.noticeSizeRange, step: 1)
                         .accessibilityLabel(tr("通知大小"))
@@ -90,7 +96,7 @@ struct NotchSettingsView: View {
                     measurement(points(controller.noticeSize))
                 }
             }
-            Picker(tr("通知風格"), selection: Binding(
+            Picker(tr("動畫"), selection: Binding(
                 get: { controller.noticeStyle },
                 set: { style in
                     controller.noticeStyle = style
@@ -101,23 +107,35 @@ struct NotchSettingsView: View {
                     Text(tr(style.title)).tag(style)
                 }
             }
-            Text(tr("風格套用在通知橫幅出現與收起的動畫，切換時會預覽一次。"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Button(tr("測試通知")) { controller.previewNotice() }
-                .help(tr("隨機預覽批准或完成通知"))
+            LabeledContent {
+                Button(tr("測試通知")) { controller.previewNotice() }
+                    .help(tr("隨機預覽批准或完成通知"))
+            } label: {
+                Text(tr("切換動畫時會自動預覽一次。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
     @ViewBuilder private var petSettings: some View {
-        Section(tr("寵物")) {
+        Section {
             Toggle(tr("顯示寵物"), isOn: $controller.petEnabled)
-            Toggle(tr("由寵物叼信提醒"), isOn: $controller.petNoticeAlerts)
+            if let selected = controller.selectedPet {
+                Picker(tr("角色"), selection: Binding(
+                    get: { controller.selectedPet?.id ?? selected.id },
+                    set: { controller.selectedPetID = $0 }
+                )) {
+                    ForEach(controller.petCatalog.pets) { pet in
+                        Text(tr(pet.name)).tag(pet.id)
+                    }
+                }
                 .disabled(!controller.petEnabled)
+            }
             let petLimit = controller.petSizeLimit
             let petMinimum = NotchController.petSizeRange.lowerBound
             let shownPetSize = min(controller.petSize, petLimit)
-            LabeledContent(tr("寵物大小")) {
+            LabeledContent(tr("大小")) {
                 HStack {
                     if petLimit > petMinimum {
                         // The range ends at what the bar can show, so the whole track changes the pet.
@@ -131,18 +149,8 @@ struct NotchSettingsView: View {
             }
             .disabled(!controller.petEnabled)
             Text(tr("最大尺寸依收合橫條的高度而定。"))
-                .font(.callout)
+                .font(.caption)
                 .foregroundStyle(.secondary)
-            if let selected = controller.selectedPet {
-                Picker(tr("角色"), selection: Binding(
-                    get: { controller.selectedPet?.id ?? selected.id },
-                    set: { controller.selectedPetID = $0 }
-                )) {
-                    ForEach(controller.petCatalog.pets) { pet in
-                        Text(tr(pet.name)).tag(pet.id)
-                    }
-                }
-            }
         }
         if let pet = controller.selectedPet {
             Section(tr("動作預覽")) {
@@ -162,23 +170,41 @@ struct NotchSettingsView: View {
             }
         }
         Section(tr("自訂寵物")) {
-            Button(tr("開啟寵物資料夾")) {
-                do {
-                    try FileManager.default.createDirectory(at: NotchPetCatalog.userDirectory, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(NotchPetCatalog.userDirectory)
-                } catch {
-                    NSApp.presentError(error)
+            LabeledContent(tr("寵物資料夾")) {
+                HStack {
+                    Button(tr("開啟")) {
+                        do {
+                            try FileManager.default.createDirectory(at: NotchPetCatalog.userDirectory,
+                                                                    withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(NotchPetCatalog.userDirectory)
+                        } catch {
+                            NSApp.presentError(error)
+                        }
+                    }
+                    .accessibilityLabel(tr("開啟寵物資料夾"))
+                    Button(tr("重新載入")) { controller.reloadPets() }
+                        .accessibilityLabel(tr("重新載入寵物"))
                 }
             }
-            Button(tr("重新載入寵物")) { controller.reloadPets() }
             if !controller.petCatalog.rejectedFiles.isEmpty {
                 LabeledContent(tr("未載入的檔案"), value: controller.petCatalog.rejectedFiles.joined(separator: ", "))
             }
         }
     }
 
-    private var aiUsageSettings: some View {
-        Section("AI Usage") {
+    @ViewBuilder private var aiUsageSettings: some View {
+        Section(tr("首頁卡片")) {
+            // One Home card lists every chosen service, so adding services never adds cards.
+            // The last service stays on so the card always has something to show.
+            Toggle("Codex", isOn: $controller.homeShowsCodex)
+                .disabled(controller.homeShowsCodex && !controller.homeShowsClaude)
+            Toggle("Claude Code", isOn: $controller.homeShowsClaude)
+                .disabled(controller.homeShowsClaude && !controller.homeShowsCodex)
+            Text(tr("勾選的服務會列在同一張卡片，卡片越大顯示越多細節。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        Section(tr("Codex 用量")) {
             Picker(tr("自動更新間隔"), selection: $controller.codexRefreshMinutes) {
                 ForEach(CodexUsage.refreshIntervals, id: \.self) { minutes in
                     Text(Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide)
@@ -186,17 +212,8 @@ struct NotchSettingsView: View {
                     .tag(minutes)
                 }
             }
-            Text(tr("開啟 AI Usage 或首頁的 AI 額度卡片時自動更新 Codex 用量。"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            // One Home card lists every chosen service, so adding services never adds cards.
-            // The last service stays on so the card always has something to show.
-            Toggle(tr("首頁卡片顯示 Codex"), isOn: $controller.homeShowsCodex)
-                .disabled(controller.homeShowsCodex && !controller.homeShowsClaude)
-            Toggle(tr("首頁卡片顯示 Claude Code"), isOn: $controller.homeShowsClaude)
-                .disabled(controller.homeShowsClaude && !controller.homeShowsCodex)
-            Text(tr("首頁只有一張 AI 額度卡片，勾選的服務都會列在裡面；卡片越大，顯示的細節越多。"))
-                .font(.callout)
+            Text(tr("只在 AI Usage 頁面或首頁卡片開啟時更新。"))
+                .font(.caption)
                 .foregroundStyle(.secondary)
         }
     }
@@ -260,22 +277,16 @@ struct NotchSettingsView: View {
                     Text(tr(theme.title)).tag(theme)
                 }
             }
-        }
-
-        Section(tr("收合內容")) {
-            Picker(tr("顯示內容"), selection: $controller.compactContent) {
+            Picker(tr("收合時顯示"), selection: $controller.compactContent) {
                 ForEach(CompactContent.allCases, id: \.self) { option in
                     Text(tr(option.title)).tag(option)
                 }
             }
             if controller.compactContent == .automatic {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(controller.settingsLanguage.format("目前顯示：%@", tr(controller.resolvedCompactContent.title)))
-                        .font(.callout)
-                    Text(tr("播放音樂時顯示音樂，其餘時間顯示狀態摘要。"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(controller.settingsLanguage.format("播放音樂時顯示音樂，其餘時間顯示狀態摘要。目前：%@",
+                                                        tr(controller.resolvedCompactContent.title)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
 
@@ -288,12 +299,8 @@ struct NotchSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 statusSizeControls
-                if controller.compactStatusSizeIsDefault {
-                    Label(tr("目前使用自動尺寸"), systemImage: "checkmark.circle")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Button(tr("恢復自動尺寸"), action: controller.resetCompactStatusSize)
-                }
+                Button(tr("恢復自動尺寸"), action: controller.resetCompactStatusSize)
+                    .disabled(controller.compactStatusSizeIsDefault)
             }
             .id(SettingsAnchor.statusSize)
         }
@@ -420,7 +427,7 @@ struct NotchSettingsView: View {
             .frame(height: height)
             Text(allowsReordering && layout.metrics.count > 1
                  ? tr("範例資料 · 拖曳指標可交換位置")
-                 : tr("範例資料 · 預覽會依視窗寬度縮放"))
+                 : tr("範例資料"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -473,11 +480,41 @@ struct NotchSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Toggle(tr("在收合面板左側顯示唱片"), isOn: $controller.compactDiscEnabled)
+            Toggle(tr("在左側顯示唱片"), isOn: $controller.compactDiscEnabled)
+        }
+
+        Section(tr("歌詞")) {
+            Toggle(isOn: $controller.lyricsEnabled) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("同步歌詞"))
+                    Text(tr("開啟後，曲名與演出者會送至 LRCLIB 查詢。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let message = controller.lyrics.lyricsMessage {
+                LabeledContent {
+                    if controller.lyrics.connection.canReconnect {
+                        Button(tr("重新偵測"), action: controller.reconnectPlayback)
+                    } else if controller.lyrics.status == .offline {
+                        Button(tr("重試歌詞"), action: controller.lyrics.retryLyrics)
+                    }
+                } label: {
+                    Text(tr(message))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Picker(tr("歌詞換行"), selection: $controller.lyricTransition) {
+                ForEach(LyricTransition.allCases, id: \.self) { option in
+                    Text(tr(option.title)).tag(option)
+                }
+            }
+            .disabled(!controller.lyricsEnabled)
         }
 
         Section(tr("播放面板")) {
-            LabeledContent(tr("播放面板主題")) {
+            LabeledContent(tr("主題")) {
                 HStack(spacing: 8) {
                     Circle()
                         .fill(controller.playbackTheme.accent)
@@ -491,36 +528,6 @@ struct NotchSettingsView: View {
                         }
                     }
                     .labelsHidden()
-                }
-            }
-        }
-
-        Section(tr("音樂")) {
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle(isOn: $controller.lyricsEnabled) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(tr("同步歌詞"))
-                        Text(tr("開啟後，曲名與演出者會送至 LRCLIB 查詢。"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if let message = controller.lyrics.lyricsMessage {
-                    HStack {
-                        Text(tr(message))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        if controller.lyrics.connection.canReconnect {
-                            Button(tr("重新偵測"), action: controller.reconnectPlayback)
-                        } else if controller.lyrics.status == .offline {
-                            Button(tr("重試歌詞"), action: controller.lyrics.retryLyrics)
-                        }
-                    }
-                }
-            }
-            Picker(tr("歌詞換行"), selection: $controller.lyricTransition) {
-                ForEach(LyricTransition.allCases, id: \.self) { option in
-                    Text(tr(option.title)).tag(option)
                 }
             }
         }

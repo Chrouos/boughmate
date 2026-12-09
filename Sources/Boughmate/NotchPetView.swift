@@ -120,8 +120,7 @@ struct NotchPetBadge: View {
     private var hovering = State(wrappedValue: false)
 
     private var notice: NotchNotice? {
-        guard controller.petNoticeAlerts else { return nil }
-        return controller.notices.visible ?? controller.notices.unread
+        controller.notices.visible ?? controller.notices.unread
     }
     private var mail: NotchNotice? { controller.notices.isReviewing ? nil : notice }
 
