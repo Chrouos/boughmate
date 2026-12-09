@@ -9,13 +9,17 @@ struct NotchHomeView: View {
     @GestureState private var galleryDrag: GalleryDrag?
     // Use the property wrapper with the Command Line Tools SDK.
     private typealias WidthState = State<CGFloat>
+    private typealias GalleryNavigationState = State<GalleryNavigation>
     @WidthState private var contentWidth: CGFloat = 0
+    @GalleryNavigationState private var galleryNavigation = GalleryNavigation()
     private static let rowHeight: CGFloat = 54
     private static let gap: CGFloat = 10
     private static let headerHeight: CGFloat = 28
     private static let bottomInset: CGFloat = 16
     private static let galleryHeaderHeight: CGFloat = 22
     private static let galleryItemWidth: CGFloat = 132
+    private static let galleryItemSpacing: CGFloat = 8
+    private static let galleryDividerWidth: CGFloat = 1
     private static let galleryStripHeight: CGFloat = rowHeight + 18
 
     private struct CardDrag {
@@ -27,6 +31,11 @@ struct NotchHomeView: View {
         let kind: HomeLayout.Kind
         let location: CGPoint
         let target: HomeLayout.Card?
+    }
+
+    private struct GalleryNavigation: Equatable {
+        var previous: HomeLayout.Kind?
+        var next: HomeLayout.Kind?
     }
 
     private var isEditing: Bool { controller.isEditingHome }
@@ -130,17 +139,48 @@ struct NotchHomeView: View {
 
     // A widget gallery: live previews that can be clicked or dragged onto a cell of the grid.
     private var cardGallery: some View {
-        let groups = HomeLayout.Kind.Group.allCases.compactMap { group in
-            let kinds = availableCards.filter { $0.group == group }
-            return kinds.isEmpty ? nil : kinds
+        let cards = availableCards
+        let groupStarts = Set(zip(cards, cards.dropFirst()).compactMap { previous, next in
+            previous.group == next.group ? nil : next
+        })
+        var itemEnd: CGFloat = 0
+        let items = cards.map { kind in
+            let start = itemEnd + (kind == cards.first ? 0 : Self.galleryItemSpacing)
+            let divider = groupStarts.contains(kind) ? Self.galleryDividerWidth + Self.galleryItemSpacing : 0
+            let width = Self.galleryItemWidth + divider
+            itemEnd = start + width
+            return (kind: kind, start: start, end: itemEnd)
         }
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+        return ScrollViewReader { scroll in
+            galleryContent(cards, groupStarts: groupStarts, overflows: itemEnd > contentWidth + 0.5, scroll: scroll) { offset in
+                GalleryNavigation(
+                    previous: items.last { $0.start < offset - 0.5 }?.kind,
+                    next: items.first { $0.end > offset + contentWidth + 0.5 }?.kind
+                )
+            }
+        }
+        .onDisappear { galleryNavigation = GalleryNavigation() }
+    }
+
+    private func galleryContent(
+        _ cards: [HomeLayout.Kind], groupStarts: Set<HomeLayout.Kind>, overflows: Bool,
+        scroll: ScrollViewProxy, navigationAt: @escaping (CGFloat) -> GalleryNavigation
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
                 Text(language.text("小工具"))
+                    .fixedSize()
                 Text(language.text(controller.homeLayout.hasRoom ? "點選或拖曳到下方格線" : "首頁沒有足夠空間"))
                     .font(.system(size: 10, weight: .regular))
                     .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
                 Spacer(minLength: 0)
+                if overflows {
+                    galleryScrollButton(galleryNavigation.previous, icon: "chevron.left", title: "上一個小工具",
+                                        anchor: .leading, scroll: scroll)
+                    galleryScrollButton(galleryNavigation.next, icon: "chevron.right", title: "下一個小工具",
+                                        anchor: .trailing, scroll: scroll)
+                }
                 Button {
                     withAnimation(animatesHover ? .easeOut(duration: 0.18) : nil) { controller.isShowingCardGallery = false }
                 } label: {
@@ -156,24 +196,60 @@ struct NotchHomeView: View {
             .frame(height: Self.galleryHeaderHeight)
 
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 8) {
-                    ForEach(groups.indices, id: \.self) { index in
-                        if index > 0 {
-                            Capsule()
-                                .fill(.white.opacity(0.14))
-                                .frame(width: 1, height: Self.rowHeight - 14)
-                                .padding(.top, 7)
-                                .accessibilityHidden(true)
-                        }
-                        ForEach(groups[index]) { kind in
+                HStack(alignment: .top, spacing: Self.galleryItemSpacing) {
+                    ForEach(cards) { kind in
+                        HStack(alignment: .top, spacing: Self.galleryItemSpacing) {
+                            if groupStarts.contains(kind) {
+                                Capsule()
+                                    .fill(.white.opacity(0.14))
+                                    .frame(width: Self.galleryDividerWidth, height: Self.rowHeight - 14)
+                                    .padding(.top, 7)
+                                    .accessibilityHidden(true)
+                            }
                             galleryItem(kind)
+                                .frame(width: Self.galleryItemWidth)
                         }
+                        .id(kind)
                     }
                 }
+                .background {
+                    if overflows {
+                        HomeGalleryWheelScroll()
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .onGeometryChange(for: GalleryNavigation.self) { geometry in
+                    navigationAt(-geometry.frame(in: .named("homeGallery")).minX)
+                } action: { navigation in
+                    galleryNavigation = navigation
+                }
             }
+            .coordinateSpace(name: "homeGallery")
             .scrollIndicators(.never)
             .frame(height: Self.galleryStripHeight)
         }
+    }
+
+    private func galleryScrollButton(
+        _ target: HomeLayout.Kind?, icon: String, title: String, anchor: UnitPoint, scroll: ScrollViewProxy
+    ) -> some View {
+        Button {
+            guard let target else { return }
+            withAnimation(animatesHover ? .easeOut(duration: 0.18) : nil) {
+                scroll.scrollTo(target, anchor: anchor)
+            }
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .bold))
+                .frame(width: 22, height: 22)
+                .modifier(HomeEditHover(animates: animatesHover))
+        }
+        .buttonStyle(.plain)
+        .disabled(target == nil)
+        .opacity(target == nil ? 0.35 : 1)
+        .help(language.text(title))
+        .accessibilityLabel(language.text(title))
     }
 
     private func galleryItem(_ kind: HomeLayout.Kind) -> some View {

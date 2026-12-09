@@ -988,7 +988,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func updatePanelObservation() {
         let statusIsVisible = isExpanded && selectedTab == .status
-        let homeKinds = visibleHomeCards.map(\.kind) + visibleGalleryKinds
+        let homeCards = visibleHomeCards
+        let homeKinds = homeCards.map(\.kind) + visibleGalleryKinds
         let displaysStatus = statusIsVisible || homeKinds.contains { $0 != .music && $0 != .codex } ||
             (!isExpanded && resolvedCompactContent == .status)
         let compactShowsDetails = !isExpanded && resolvedCompactContent == .status &&
@@ -996,7 +997,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let homeShowsDetails = homeKinds.contains(.disk) || homeKinds.contains(.network)
         systemStatus.setActive(displaysStatus,
                                includesStorageAndNetwork: statusIsVisible || compactShowsDetails || homeShowsDetails,
-                               showsTrends: homeKinds.contains { $0 == .cpu || $0 == .memory || $0 == .network })
+                               showsTrends: homeCards.contains { card in
+                                   card.width >= 3 && [.cpu, .memory, .network].contains(card.kind)
+                               })
         lyrics.setLyricsEnabled(lyricsEnabled)
         if observesPlayback {
             if lyrics.connection == .off { lyrics.start() }

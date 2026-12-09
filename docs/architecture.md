@@ -10,6 +10,17 @@
 - [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI Usage 頁面或首頁 Codex 卡片顯示時，控制器按設定的間隔更新。
 - [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，透過 macOS 分散式通知交給執行中的 App。控制器依來源開關顯示提示，保留最近一則未讀。
 
+## 專案與資料位置
+
+| 內容 | 位置 |
+| --- | --- |
+| Swift 應用程式與 Objective-C 媒體橋接 | `Sources/Boughmate/` 與 `Sources/SystemMedia/` |
+| 行為驗證與卡片預覽 | `Tests/` |
+| App 圖示與文件截圖 | `Resources/` 與 `docs/images/` |
+| 本機編譯產物、Swift 模組快取與打包產物 | `.build/`、`.build/module-cache/` 與 `.build/releases/`，由 Git 忽略 |
+| 首頁配置與 App 偏好 | macOS `UserDefaults` |
+| 狀態趨勢與本次讀到的 Codex 額度 | App 程序記憶體 |
+
 ## 參考版本
 
 - 上游 `main` 為 `9c5dd4d`，可見的最新正式版是 2026-11-09 的 1.5.0。以這個 commit 作為穩定參考點。[上游版本](https://github.com/shandilyaswagat/dynamic_ledge/releases/tag/v1.5.0)

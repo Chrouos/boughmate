@@ -24,7 +24,7 @@ staging_dir="$(mktemp -d "$release_dir/.staging.XXXXXXXX")"
 trap 'rm -rf "$staging_dir"' EXIT
 
 build_dir="$staging_dir/build"
-BOUGHMATE_BUILD_DIR="$build_dir" bash run.sh --build-only
+BOUGHMATE_BUILD_DIR="$build_dir" BOUGHMATE_RELEASE_BUILD=1 bash run.sh --build-only
 
 app="$staging_dir/Boughmate.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

@@ -72,6 +72,8 @@ enum SettingsLanguage: String, CaseIterable, Identifiable {
         "小工具": "Widgets",
         "點選或拖曳到下方格線": "Click, or drag onto the grid below",
         "收起小工具": "Hide Widgets",
+        "上一個小工具": "Previous Widget",
+        "下一個小工具": "Next Widget",
         "點選上方小工具或拖曳到這裡": "Click a widget above or drag it here",
         "5 小時": "5h",
         "每週": "Weekly",

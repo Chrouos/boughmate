@@ -5,6 +5,10 @@ cd "$(dirname "$0")"
 build_dir="${BOUGHMATE_BUILD_DIR:-.build}"
 mkdir -p "$build_dir"
 target="$(uname -m)-apple-macosx14.0"
+swift_flags=(-parse-as-library)
+if [[ "${BOUGHMATE_RELEASE_BUILD:-0}" == 1 ]]; then
+    swift_flags+=(-O)
+fi
 xcrun clang -target "$target" -dynamiclib -fobjc-arc -framework Foundation \
     Sources/SystemMedia/SystemMedia.m -o "$build_dir/libBoughmateMedia.dylib"
 build_revision=""
@@ -17,7 +21,8 @@ if [[ "$build_revision" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 printf 'enum BuildRevision { static let current: String? = %s }\n' "$revision_literal" > "$build_dir/BuildRevision.swift"
 swiftc -target "$target" -module-cache-path "$build_dir/module-cache" \
-    -parse-as-library Sources/Boughmate/*.swift "$build_dir/BuildRevision.swift" -o "$build_dir/Boughmate"
+    "${swift_flags[@]}" Sources/Boughmate/*.swift \
+    "$build_dir/BuildRevision.swift" -o "$build_dir/Boughmate"
 cp Resources/AppIcon-transparent.png "$build_dir/AppIcon.png"
 if [[ "${1:-}" == "--build-only" ]]; then
     exit 0
