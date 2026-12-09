@@ -4,6 +4,10 @@ import AppKit
 enum Boughmate {
     @MainActor
     static func main() {
+        if CommandLine.arguments.dropFirst().elementsEqual([ClaudeUsage.flag]) {
+            ClaudeUsage.runStatusLine(input: FileHandle.standardInput.readDataToEndOfFile())
+            return
+        }
         if CommandLine.arguments.count == 2,
            let source = NotchNotice.Source.allCases.first(where: { $0.flag == CommandLine.arguments[1] }) {
             NotchNotice.postEvent(from: source, input: FileHandle.standardInput.readDataToEndOfFile())

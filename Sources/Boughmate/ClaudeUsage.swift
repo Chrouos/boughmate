@@ -1,0 +1,104 @@
+import Foundation
+
+struct AIUsageWindow: Codable {
+    let usedPercent: Double
+    let windowDurationMins: Int?
+    let resetsAt: Double?
+
+    func isExpired(at date: Date) -> Bool {
+        guard let resetsAt else { return false }
+        return resetsAt <= date.timeIntervalSince1970
+    }
+}
+
+enum ClaudeUsage {
+    static let flag = "--claude-usage"
+    static let updated = Notification.Name("local.boughmate.claude.usage")
+
+    struct Snapshot: Codable {
+        let updatedAt: Date
+        let windows: [AIUsageWindow]
+    }
+
+    private struct StatusLine: Decodable {
+        let rate_limits: Limits?
+
+        struct Limits: Decodable {
+            let fiveHour: Window?
+            let sevenDay: Window?
+
+            private enum CodingKeys: String, CodingKey {
+                case fiveHour = "five_hour"
+                case sevenDay = "seven_day"
+            }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                fiveHour = try? values.decode(Window.self, forKey: .fiveHour)
+                sevenDay = try? values.decode(Window.self, forKey: .sevenDay)
+            }
+        }
+
+        struct Window: Decodable {
+            let usedPercent: Double
+            let resetsAt: Double?
+
+            private enum CodingKeys: String, CodingKey {
+                case usedPercent = "used_percentage"
+                case resetsAt = "resets_at"
+            }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                usedPercent = try values.decode(Double.self, forKey: .usedPercent)
+                resetsAt = try? values.decode(Double.self, forKey: .resetsAt)
+            }
+
+            func usage(duration: Int) -> AIUsageWindow? {
+                guard (0...100).contains(usedPercent) else { return nil }
+                return AIUsageWindow(usedPercent: usedPercent, windowDurationMins: duration,
+                                     resetsAt: resetsAt.flatMap { $0 > 0 ? $0 : nil })
+            }
+        }
+    }
+
+    static var file: URL {
+        URL.applicationSupportDirectory.appending(path: "Boughmate/claude-usage.json")
+    }
+
+    static func load(from file: URL = file) throws -> Snapshot? {
+        do {
+            return try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: file))
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+    @discardableResult
+    static func record(_ input: Data, at file: URL = file, now: Date = .now) throws -> Snapshot? {
+        let limits = try JSONDecoder().decode(StatusLine.self, from: input).rate_limits
+        let windows = [limits?.fiveHour?.usage(duration: 300), limits?.sevenDay?.usage(duration: 10_080)]
+            .compactMap { $0 }
+        guard !windows.isEmpty else { return nil }
+
+        let snapshot = Snapshot(updatedAt: now, windows: windows)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
+        return snapshot
+    }
+
+    static func runStatusLine(input: Data) {
+        do {
+            guard let snapshot = try record(input) else { return }
+            DistributedNotificationCenter.default().postNotificationName(updated, object: nil, deliverImmediately: true)
+            let readings = snapshot.windows.map { window in
+                let period = window.windowDurationMins == 300 ? "5h" : "7d"
+                let remaining = Int((100 - window.usedPercent).rounded())
+                return "\(period) \(remaining)% remaining"
+            }
+            print(readings.joined(separator: " · "))
+        } catch {
+            FileHandle.standardError.write(Data("Boughmate could not save Claude Code usage.\n".utf8))
+        }
+    }
+}

@@ -13,19 +13,13 @@ enum CodexUsage {
     struct Snapshot {
         let account: Account?
         let accountAvailable: Bool
-        let windows: [Window]
+        let windows: [AIUsageWindow]
     }
 
     struct Account: Decodable {
         let type: String
         let email: String?
         let planType: String?
-    }
-
-    struct Window: Decodable {
-        let usedPercent: Double
-        let windowDurationMins: Int?
-        let resetsAt: Double?
     }
 
     private struct Response: Decodable {
@@ -38,8 +32,8 @@ enum CodexUsage {
         }
 
         struct Limits: Decodable {
-            let primary: Window?
-            let secondary: Window?
+            let primary: AIUsageWindow?
+            let secondary: AIUsageWindow?
         }
     }
 
@@ -106,7 +100,7 @@ enum CodexUsage {
         let decoder = JSONDecoder()
         var accountResult: Response.Result?
         var receivedAccount = false
-        var windows: [Window]?
+        var windows: [AIUsageWindow]?
         var initialized = false
         responseLoop: while ContinuousClock.now < deadline, buffer.count < 1_048_576 {
             try Task.checkCancellation()
@@ -145,7 +139,7 @@ enum CodexUsage {
 }
 
 extension CodexUsage.Snapshot {
-    var mostUsed: CodexUsage.Window? { windows.max { $0.usedPercent < $1.usedPercent } }
+    var mostUsed: AIUsageWindow? { windows.max { $0.usedPercent < $1.usedPercent } }
 }
 
 extension StatusTone {

@@ -727,7 +727,7 @@ struct NotchHomeView: View {
             .accessibilityHidden(true)
     }
 
-    private func codexWindowRow(_ window: CodexUsage.Window, format: CodexUsageFormat,
+    private func codexWindowRow(_ window: AIUsageWindow, format: CodexUsageFormat,
                                 showsReset: Bool, now: Date) -> some View {
         let tone = StatusTone.codex(window.usedPercent)
         return VStack(alignment: .leading, spacing: 3) {
@@ -751,7 +751,7 @@ struct NotchHomeView: View {
         .minimumScaleFactor(0.8)
     }
 
-    private func codexMeter(_ window: CodexUsage.Window) -> some View {
+    private func codexMeter(_ window: AIUsageWindow) -> some View {
         let tone = StatusTone.codex(window.usedPercent)
         return GeometryReader { geometry in
             ZStack(alignment: .leading) {

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NotchAIUsageView: View {
     @ObservedObject var controller: NotchController
+    private var claudeUsage = State<ClaudeUsage.Snapshot?>(wrappedValue: nil)
 
     static let contentHeight: CGFloat = 258
     static let tint = Color(red: 0.57, green: 0.88, blue: 0.75)
@@ -17,6 +18,7 @@ struct NotchAIUsageView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         accountHeader(now: context.date)
                         usageSection(width: geometry.size.width - 32, now: context.date)
+                        claudeSection(width: geometry.size.width - 32, now: context.date)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -26,6 +28,50 @@ struct NotchAIUsageView: View {
         }
         .foregroundStyle(.white)
         .task(id: controller.codexRefreshMinutes) { await controller.monitorCodexUsage() }
+        .task { reloadClaudeUsage() }
+        .onReceive(DistributedNotificationCenter.default().publisher(for: ClaudeUsage.updated)) { _ in
+            reloadClaudeUsage()
+        }
+    }
+
+    private func reloadClaudeUsage() {
+        claudeUsage.wrappedValue = try? ClaudeUsage.load()
+    }
+
+    private func claudeSection(width: CGFloat, now: Date) -> some View {
+        let snapshot = claudeUsage.wrappedValue
+        let tint = Color(red: 1, green: 0.66, blue: 0.48)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "asterisk")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 34, height: 34)
+                    .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: "Claude Code")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    if let snapshot {
+                        Text(verbatim: language.text("上次回報") + " " + format.relative(snapshot.updatedAt, now: now))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .help(format.date(snapshot.updatedAt))
+                    }
+                }
+            }
+            if let snapshot {
+                usageCards(snapshot.windows, width: width, now: now, marksExpiredReadings: true)
+            } else {
+                Text(language.text("設定 Claude Code 的 statusLine 後，完成一輪對話以取得額度。"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
     }
 
     private func accountHeader(now: Date) -> some View {
@@ -93,22 +139,29 @@ struct NotchAIUsageView: View {
     @ViewBuilder
     private func usageSection(width: CGFloat, now: Date) -> some View {
         if let snapshot, !snapshot.windows.isEmpty {
-            let sideBySide = snapshot.windows.count > 1 && width >= 380
-            let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
-            layout {
-                ForEach(snapshot.windows.indices, id: \.self) { index in
-                    usageCard(snapshot.windows[index], now: now)
-                }
-            }
+            usageCards(snapshot.windows, width: width, now: now)
         } else {
             statusCard
         }
     }
 
-    private func usageCard(_ window: CodexUsage.Window, now: Date) -> some View {
-        let tone = StatusTone.codex(window.usedPercent)
+    private func usageCards(_ windows: [AIUsageWindow], width: CGFloat, now: Date,
+                            marksExpiredReadings: Bool = false) -> some View {
+        let sideBySide = windows.count > 1 && width >= 380
+        let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
+        return layout {
+            ForEach(windows.indices, id: \.self) { index in
+                let window = windows[index]
+                usageCard(window, now: now, isExpired: marksExpiredReadings && window.isExpired(at: now))
+            }
+        }
+    }
+
+    private func usageCard(_ window: AIUsageWindow, now: Date, isExpired: Bool) -> some View {
+        let tone: StatusTone = isExpired ? .unavailable : .codex(window.usedPercent)
         let shape = RoundedRectangle(cornerRadius: 14)
         let remaining = max(0, 100 - window.usedPercent)
+        let reset = isExpired ? language.text("讀值已過期") : format.reset(window, now: now)
         return HStack(spacing: 12) {
             CodexUsageRing(fraction: window.usedPercent / 100, tint: tone.tint, lineWidth: 5) {
                 Text(verbatim: format.percent(window.usedPercent, symbol: false))
@@ -124,7 +177,7 @@ struct NotchAIUsageView: View {
                 Text(verbatim: language.text("剩餘") + " " + format.percent(remaining))
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.72))
-                if let reset = format.reset(window, now: now) {
+                if let reset {
                     Text(verbatim: reset)
                         .font(.system(size: 10).monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -140,7 +193,7 @@ struct NotchAIUsageView: View {
         .background(tone.cardFill, in: shape)
         .overlay { shape.strokeBorder(tone.cardBorder).allowsHitTesting(false) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(format.accessibilitySummary(window, now: now))
+        .accessibilityLabel(format.accessibilitySummary(window, detail: reset))
     }
 
     private var statusCard: some View {
@@ -227,7 +280,7 @@ struct CodexUsageRing<Label: View>: View {
 struct CodexUsageFormat {
     let language: SettingsLanguage
 
-    func title(_ window: CodexUsage.Window) -> String {
+    func title(_ window: AIUsageWindow) -> String {
         switch window.windowDurationMins {
         case 300: language.text("5 小時額度")
         case 10_080: language.text("每週額度")
@@ -236,7 +289,7 @@ struct CodexUsageFormat {
         }
     }
 
-    func shortTitle(_ window: CodexUsage.Window) -> String {
+    func shortTitle(_ window: AIUsageWindow) -> String {
         switch window.windowDurationMins {
         case 300: language.text("5 小時")
         case 10_080: language.text("每週")
@@ -257,13 +310,13 @@ struct CodexUsageFormat {
         }
     }
 
-    func reset(_ window: CodexUsage.Window, now: Date) -> String? {
+    func reset(_ window: AIUsageWindow, now: Date) -> String? {
         guard let reset = window.resetsAt, reset > 0 else { return nil }
         let relative = relative(Date(timeIntervalSince1970: reset), now: now)
         return language == .english ? "Resets \(relative)" : "\(relative)重設"
     }
 
-    func resetDate(_ window: CodexUsage.Window) -> String? {
+    func resetDate(_ window: AIUsageWindow) -> String? {
         guard let reset = window.resetsAt, reset > 0 else { return nil }
         return "\(language.text("重設時間")) \(date(Date(timeIntervalSince1970: reset)))"
     }
@@ -280,8 +333,12 @@ struct CodexUsageFormat {
         date.formatted(.dateTime.month().day().hour().minute().locale(language.locale))
     }
 
-    func accessibilitySummary(_ window: CodexUsage.Window, now: Date) -> String {
-        [title(window), language.text("已使用") + " " + percent(window.usedPercent), reset(window, now: now)]
+    func accessibilitySummary(_ window: AIUsageWindow, now: Date) -> String {
+        accessibilitySummary(window, detail: reset(window, now: now))
+    }
+
+    func accessibilitySummary(_ window: AIUsageWindow, detail: String?) -> String {
+        [title(window), language.text("已使用") + " " + percent(window.usedPercent), detail]
             .compactMap { $0 }
             .joined(separator: ", ")
     }

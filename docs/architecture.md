@@ -8,6 +8,7 @@
 - 媒體橋接依可見頁面、收合內容、唱片或同步歌詞的需求啟停。LRCLIB 查詢由同步歌詞開關控制。[SystemStatus](../Sources/Boughmate/SystemStatus.swift) 依可見的 Status 或首頁指標啟停採樣。行事曆仍在後續規劃。
 - [HomeLayout](../Sources/Boughmate/HomeLayout.swift) 儲存卡片的格線位置與尺寸，並讀取舊版配置。[NotchHomeView](../Sources/Boughmate/NotchHomeView.swift) 負責小工具預覽及編輯，[HomeMetricCard](../Sources/Boughmate/HomeMetricCard.swift) 依可用空間顯示指標。
 - [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI Usage 頁面或首頁 Codex 卡片顯示時，控制器按設定的間隔更新。
+- [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知讓 AI Usage 更新。
 - [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，透過 macOS 分散式通知交給執行中的 App。控制器依來源開關顯示提示，保留最近一則未讀。
 
 ## 專案與資料位置
@@ -20,6 +21,7 @@
 | 本機編譯產物、Swift 模組快取與打包產物 | `.build/`、`.build/module-cache/` 與 `.build/releases/`，由 Git 忽略 |
 | 首頁配置與 App 偏好 | macOS `UserDefaults` |
 | 狀態趨勢與本次讀到的 Codex 額度 | App 程序記憶體 |
+| 最近一次 Claude Code 額度回報 | `~/Library/Application Support/Boughmate/claude-usage.json` |
 
 ## 參考版本
 
