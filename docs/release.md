@@ -11,7 +11,7 @@ bash package-release.sh 0.1.0-preview.1 2
 
 腳本會在 `.build/releases/` 下為每次打包建立獨立目錄，並印出 `Boughmate.app` 和 ZIP 的完整路徑。打包會採用目前終端機執行的架構，Apple Silicon 原生終端機產出的 ZIP 檔名會以 `-macOS-arm64.zip` 結尾。
 
-打包完成後，從 ZIP 解壓縮並在 Finder 開啟 `Boughmate.app`，確認圖示與啟動正常。
+打包完成後，從 ZIP 解壓縮並在 Finder 開啟 `Boughmate.app`，確認圖示與啟動正常。打包會一併放入 `Resources/Pets/` 與 `Resources/Localization/`，可在 **設定 → 寵物** 看到內建雪雀，並在 **設定 → 一般** 切換各語言確認翻譯有載入。
 
 App 的 **設定 → 一般 → 檢查更新**使用 GitHub 上的原始碼提交比對目前建置。若要更新已安裝的 App，請從 Releases 下載新版 ZIP。
 

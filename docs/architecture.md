@@ -7,9 +7,18 @@
 - 偏好保存在 `UserDefaults`，包含顯示器、收合尺寸、背景主題、首頁配置、通知與語言。[SettingsLanguage](../Sources/Boughmate/SettingsLanguage.swift) 提供面板、選單與設定共用的字串。
 - 媒體橋接依可見頁面、收合內容、唱片或同步歌詞的需求啟停。LRCLIB 查詢由同步歌詞開關控制。[SystemStatus](../Sources/Boughmate/SystemStatus.swift) 依可見的 Status 或首頁指標啟停採樣。行事曆仍在後續規劃。
 - [HomeLayout](../Sources/Boughmate/HomeLayout.swift) 儲存卡片的格線位置與尺寸，並讀取舊版配置。[NotchHomeView](../Sources/Boughmate/NotchHomeView.swift) 負責小工具預覽及編輯，[HomeMetricCard](../Sources/Boughmate/HomeMetricCard.swift) 依可用空間顯示指標。
-- [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI Usage 頁面或首頁 Codex 卡片顯示時，控制器按設定的間隔更新。
-- [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知讓 AI Usage 更新。
-- [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，透過 macOS 分散式通知交給執行中的 App。控制器依來源開關顯示提示，保留最近一則未讀。
+- [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI Usage 頁面或首頁 AI 額度卡片顯示時，控制器按設定的間隔更新。
+- [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知。控制器重新讀取後，AI Usage 頁面與首頁卡片共用同一份資料。
+- [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，透過 macOS 分散式通知交給執行中的 App。控制器依來源開關顯示提示，保留最近一則未讀，並依 `UserPromptSubmit` 與結束事件追蹤進行中的工作階段，超過 3 小時未結束就自動清除。
+- [NotchPetDefinition](../Sources/Boughmate/NotchPetDefinition.swift) 讀取並驗證內建與自訂寵物的 JSON，[NotchPetView](../Sources/Boughmate/NotchPetView.swift) 依通知、點擊、系統狀態與工作階段選出動作，並以共用比例繪製像素圖。
+
+## 介面語言
+
+介面文字直接以繁體中文寫在程式中，同時作為翻譯的鍵。其他語言的翻譯放在 [`Resources/Localization/<語言代碼>.lproj/Localizable.strings`](../Resources/Localization/)，建置時由 `run.sh` 複製到 App 內。
+
+- 一般文字用 `language.text("…")`。含數值的文字用 `language.format("上次更新 %@", 時間)`，讓各語言自行決定數值的位置，不要用 `+` 拼接。
+- 新增語言時，在 `SettingsLanguage` 加一個 case，再複製一份 `en.lproj` 改成新的語言代碼並翻譯。
+- `Tests/LocalizationCheck.swift` 會檢查每段介面文字都有各語言的翻譯、沒有留下已不使用的翻譯，以及 `%@` 的數量一致。舊版設定值等非介面文字，在該行加上 `// i18n-ignore`。
 
 ## 專案與資料位置
 
@@ -18,10 +27,13 @@
 | Swift 應用程式與 Objective-C 媒體橋接 | `Sources/Boughmate/` 與 `Sources/SystemMedia/` |
 | 行為驗證與卡片預覽 | `Tests/` |
 | App 圖示與文件截圖 | `Resources/` 與 `docs/images/` |
+| 內建寵物與翻譯 | `Resources/Pets/` 與 `Resources/Localization/`，建置時複製到 App |
+| 文件與範例 | `docs/`，各功能說明在 `docs/module/`，自訂寵物範例在 `docs/examples/` |
 | 本機編譯產物、Swift 模組快取與打包產物 | `.build/`、`.build/module-cache/` 與 `.build/releases/`，由 Git 忽略 |
 | 首頁配置與 App 偏好 | macOS `UserDefaults` |
 | 狀態趨勢與本次讀到的 Codex 額度 | App 程序記憶體 |
 | 最近一次 Claude Code 額度回報 | `~/Library/Application Support/Boughmate/claude-usage.json` |
+| 自訂寵物 | `~/Library/Application Support/Boughmate/Pets/` |
 
 ## 參考版本
 
@@ -56,4 +68,4 @@
 
 ## 開發路線
 
-Boughmate 參考 Dynamic Ledge 的瀏海視窗、同步歌詞和狀態切換行為，自行設計程式、介面、圖示和互動。首頁目前可配置音樂、系統指標和 Codex 卡片，後續規劃加入本機行事曆。開源授權與第三方來源的處理見 [開源授權](open-source.md)。
+Boughmate 參考 Dynamic Ledge 的瀏海視窗、同步歌詞和狀態切換行為，自行設計程式、介面、圖示和互動。首頁目前可配置音樂、系統指標和 AI 額度卡片，後續規劃加入本機行事曆。開源授權與第三方來源的處理見 [開源授權](open-source.md)。

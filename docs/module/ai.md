@@ -1,5 +1,7 @@
 # AI Usage 與瀏海通知
 
+像素寵物的動作與自製方式見 [像素寵物](pet.md)。
+
 ## 查看 Codex 額度
 
 安裝 Codex CLI 並用 ChatGPT 帳號登入後，在 Boughmate 的 **App 總管**開啟 **AI Usage**。可在總管釘選分頁，也可從 **首頁 → 編輯 → 新增小工具**加上「AI 額度」卡片。
@@ -32,51 +34,142 @@ AI Usage 為 Codex 和 Claude Code 各顯示一排：左側是方案與上次更
 ## 開啟 Codex 或 Claude Code 通知
 
 1. 開啟 Boughmate，在 **設定 → 通知**啟用想用的來源。
-2. 將 `Stop` 和 `PermissionRequest` 的 hook 加到對應助理的設定檔，並將命令中的路徑換成 Boughmate 執行檔的絕對路徑。從原始碼建置時，執行檔在 `.build/Boughmate`。安裝版則在 `Boughmate.app/Contents/MacOS/Boughmate`。[Codex hook 範例](../superpowers/plans/2026-12-08-notch-notifications.md#codex-接線) · [Claude Code hook 範例](../superpowers/plans/2026-12-08-notch-notifications.md#claude-code-接線)
+2. 將下方的 hook 加到對應助理的設定檔，並將命令中的路徑換成 Boughmate 執行檔的絕對路徑。從原始碼建置時，執行檔在 `.build/Boughmate`。安裝版則在 `Boughmate.app/Contents/MacOS/Boughmate`。
 3. 按 **測試通知**可預覽批准或回覆橫幅。要確認 hook 有接通，可在助理中完成一輪操作，查看瀏海是否收到回覆通知。
 
-收到通知時，瀏海右側的像素寵物會叼著信。點寵物可查看來源與內容。在 **設定 → 通知** 可開啟自動橫幅，並調整橫幅尺寸與風格。收到批准提醒時，回原本的助理介面處理。
-
-## 設定寵物
-
-在 **設定 → 寵物** 可以預覽內建雪雀或選擇自訂角色。寵物的底色跟著 **設定 → 瀏海** 選的背景，看起來和瀏海是同一塊面板。
-
-### 什麼時候出現哪個動作
-
-寵物一次只做一個動作。同時符合多個條件時，依表格由上往下，取第一個符合的動作。「雪雀」欄是內建雪雀在設定頁顯示的動作名稱。
-
-| 動作 | 雪雀 | 出現時機 | 持續多久 |
-| --- | --- | --- | --- |
-| `mail` | 叼信 | Codex 或 Claude Code 送來新通知，或還有未讀通知。需開啟「由寵物叼信提醒」。 | 收到通知的前 1.2 秒播放動畫，之後停在叼信的畫面，直到打開通知。點寵物會開信。 |
-| `poke` | 戳一下 | 沒有通知時點一下寵物。角色沒有提供 `poke` 時，點擊沒有反應。 | 每格各播一次後結束。雪雀 8 格、每格 120 毫秒，約 1 秒。 |
-| `run` | 飛行 | Status 連續 4 秒出現以下任一狀況：CPU 使用率達 90%、散熱狀態為「過熱」、電池未充電且電量 10% 以下、磁碟可用空間 5% 以下。 | 1.2 秒。之後即使狀況持續，也要隔 60 秒才會再出現。 |
-| `walk` | 雙腳跳步 | Codex 或 Claude Code 有任一工作階段正在處理。`UserPromptSubmit` hook 開始，`Stop`、`SessionEnd` 或 Codex 的 `Interrupt` hook 結束。 | 直到所有工作階段都結束。 |
-| `sleep` | 閉眼縮身睡覺 | 以上都不符合，也就是閒置時。 | 持續到其他條件成立。 |
-
-若要讓寵物跟著助理的工作狀態活動，可把原本的 `--codex-notify` 或 `--claude-notify` 命令也註冊為 `UserPromptSubmit` 和 `SessionEnd` hook。既有的 `Stop` hook 會結束工作狀態。Codex 也可加上 `Interrupt` hook，在手動中斷時結束工作狀態。若助理被強制結束、沒送出結束事件，工作狀態會在開始 3 小時後自動清除。
-
-瀏海收進螢幕上緣，或開啟系統的「減少動態效果」時，寵物會停在固定畫面，不播放動畫，但仍會依上表切換動作。
-
-### 寵物大小
-
-「寵物大小」最小 24 點，最大到收合橫條放得下的高度。寵物不會超出橫條，展開面板時也維持同樣大小。在有實體瀏海的螢幕顯示 Status 收合摘要時，上限就是瀏海高度。其他情況可在 **設定 → 瀏海** 加厚橫條，讓寵物變大。
-
-### 自製像素寵物
-
-1. 複製一份 [自訂寵物 JSON 範例](../examples/custom-pet.json)，改成自己的 `id` 和顯示名稱 `name`。
-2. 修改 `motions` 中的像素格。`#` 代表白色，`.` 代表透明。畫布 `size` 可選 8 至 32，每一格圖都必須有 `size` 列、每列 `size` 個字元。內建雪雀使用 20。
-3. 在 **設定 → 寵物 → 開啟寵物資料夾**，把 JSON 放進 `~/Library/Application Support/Boughmate/Pets/`。按 **重新載入寵物**，再從角色選單選取，就能預覽。
-
-| 欄位 | 格式 |
-| --- | --- |
-| `version` | 目前填 `1`。 |
-| `id` | 唯一識別碼，最多 64 字元，可用英數字、連字號及底線。內建雪雀使用 `snowSparrow`。 |
-| `name` | 角色名稱，最多 60 字。 |
-| `motions` | 必備 `sleep`、`walk`、`run`、`mail`。可另外提供 `poke` 來設定點擊反應。每個動作的 `frames` 可放 1 到 16 格。 |
-| 動作選填欄位 | `label` 自訂動作名稱，例如把 `walk` 顯示為「跳步」。`frameMilliseconds` 設定每格停留時間，可用 80 到 2000 毫秒。 |
-
-分享時傳這一份 JSON 就好。重複的 ID 或不合規格的檔案會列在「未載入的檔案」。刪除正在使用的自訂角色後重新載入，會暫時切回內建角色。
-
-內建角色從專案的 [`Resources/Pets/`](../../Resources/Pets/) 載入，格式與自訂角色相同。要新增或修改內建角色，直接在這個資料夾新增或編輯 JSON。從原始碼建置或重新打包時，腳本會同步整個資料夾。
+收到通知時，瀏海右側的[像素寵物](pet.md)會叼著信。點寵物可查看來源與內容。在 **設定 → 通知** 可開啟自動橫幅，並選擇橫幅出現的風格。收到批准提醒時，回原本的助理介面處理。Boughmate 只讀取事件類型、工作階段和回合識別碼，不會讀取對話內容。
 
 ![收合面板下方的 Codex 等待批准通知](../images/notification.png)
+
+### 各事件的用途
+
+| Hook 事件 | 用途 | 必要 |
+| --- | --- | --- |
+| `Stop` | 回覆完成時送出通知，並結束寵物的工作狀態。 | 是 |
+| `PermissionRequest` | 等待批准時送出通知。 | 是 |
+| `UserPromptSubmit` | 送出提示時讓寵物開始跳步。 | 選用 |
+| `SessionEnd` | 工作階段結束時讓寵物回去休息。 | 選用 |
+| `Interrupt` | 僅 Codex。手動中斷時讓寵物回去休息。 | 選用 |
+
+### Codex
+
+在使用者層級的 `~/.codex/hooks.json` 加入下列設定。不需要寵物跟著工作時，可省略選用的事件。已有其他 hooks 時，把 handler 加進對應事件的陣列。加好後在 Codex 執行 `/hooks` 檢查並信任這些 hook。[Codex Hooks](https://learn.chatgpt.com/docs/hooks)
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/absolute/path/to/Boughmate' --codex-notify",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/absolute/path/to/Boughmate' --codex-notify",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/absolute/path/to/Boughmate' --codex-notify",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/absolute/path/to/Boughmate' --codex-notify",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/absolute/path/to/Boughmate' --codex-notify",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+### Claude Code
+
+在 `~/.claude/settings.json` 加入下列設定。不需要寵物跟著工作時，可省略選用的事件。已有其他 hooks 時，把 handler 加進對應事件的陣列。Claude 通知使用自己的圖示與顏色，不會顯示成 Codex。
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/absolute/path/to/Boughmate' --claude-notify",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/absolute/path/to/Boughmate' --claude-notify",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/absolute/path/to/Boughmate' --claude-notify",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/absolute/path/to/Boughmate' --claude-notify",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
+```

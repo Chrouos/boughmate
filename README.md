@@ -28,7 +28,7 @@ Boughmate puts music controls, Mac status, and Codex usage at the top of your sc
 - **Choose what stays visible.** Automatic mode shows music during playback and system metrics the rest of the time. You can also fix the preview category and choose individual metrics in Status settings. The preview adapts from icons to values, labels, and progress bars as space allows. With the record enabled, it spins to the left of the panel during playback, including alongside a fixed Status preview.
 - **Follow the lyrics.** Enable synced lyrics in Music settings and choose whether they appear inside or below the notch. The same page controls the record, playback theme, and lyric transitions. The theme picker shows a swatch for the current theme.
 - **Check AI usage.** AI Usage gives Codex and Claude Code one row each, with the share used, what remains, and when each limit resets. Rings turn yellow below 20% remaining and red below 10%. Add the AI Usage card to Home to see both services at a glance. [Claude Code setup](docs/module/ai.md#查看-claude-code-額度)
-- **Keep a pixel pet.** A small pet sits beside the notch. It sleeps when idle, hops while Codex or Claude Code is working, flies briefly when your Mac is under strain, and carries new notifications in its beak. Click it to read a notice, or enable automatic banners. You can draw your own pet, too. [Poses and custom pets](docs/module/ai.md#設定寵物) (Traditional Chinese)
+- **Keep a pixel pet.** A small pet sits beside the notch. It sleeps when idle, hops while Codex or Claude Code is working, flies briefly when your Mac is under strain, and carries new notifications in its beak. Click it to read a notice, or enable automatic banners. You can draw your own pet, too. [Poses and custom pets](docs/module/pet.md) (Traditional Chinese)
 - **Set up your display.** Use the built-in notch or an external display. Choose click or hover to expand, or enable Auto-Hide to reveal the panel when the pointer moves to the top center of the screen. Select Classic Black, Frosted Glass, Transparent, or Light Snow in **Settings → Notch → Background Theme**.
 
 <p align="center">
@@ -66,7 +66,7 @@ cd boughmate
 bash run.sh
 ```
 
-The panel appears at the top of your selected display. In automatic mode, Boughmate keeps its current display when possible. Open **Settings → General** to see the active display or switch between English and Traditional Chinese. The choice applies to the panel, menu, and settings and is saved for the next launch.
+The panel appears at the top of your selected display. In automatic mode, Boughmate keeps its current display when possible. Open **Settings → General** to see the active display or switch between English, Traditional Chinese, and Japanese. The choice applies to the panel, menu, and settings and is saved for the next launch.
 
 Use **Settings → General → Check for Updates** to compare your build with the latest source commit on GitHub. Download packaged updates from Releases.
 
@@ -74,7 +74,7 @@ Use **Settings → General → Check for Updates** to compare your build with th
 | --- | --- |
 | Open the panel | Click it, or hover if you've enabled hover to open. |
 | Collapse it | Click again, press Esc, or click outside the panel and settings window. |
-| Open settings | Click the menu bar icon or right-click the panel, then choose **Settings…** (**設定⋯** in Traditional Chinese). |
+| Open settings | Click the menu bar icon or right-click the panel, then choose **Settings…** (**設定⋯** in Traditional Chinese, **設定…** in Japanese). |
 | Quit | Choose **Quit Boughmate** from either menu, or press Control-C in the terminal that launched it. |
 
 ### Customize the collapsed panel
