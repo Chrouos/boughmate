@@ -68,10 +68,6 @@ enum PlaybackTheme: String, CaseIterable {
         }
     }
 
-    var panelFill: LinearGradient {
-        LinearGradient(colors: [.clear, accent.opacity(0.10)],
-                       startPoint: .top, endPoint: .bottom)
-    }
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {

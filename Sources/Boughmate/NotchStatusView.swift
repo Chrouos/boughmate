@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct NotchStatusView: View {
+    static let tint = Color(red: 0.51, green: 0.79, blue: 1)
+
     @ObservedObject var status: SystemStatus
     var language: SettingsLanguage = .traditionalChinese
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

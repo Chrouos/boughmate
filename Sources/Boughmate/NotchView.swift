@@ -168,6 +168,14 @@ struct NotchView: View {
     private var language: SettingsLanguage { controller.settingsLanguage }
 
     private var accent: Color { controller.playbackTheme.accent }
+
+    private func pageTint(_ tab: NotchTab) -> Color {
+        switch tab {
+        case .music: accent
+        case .aiUsage: NotchAIUsageView.tint
+        default: NotchStatusView.tint
+        }
+    }
     static let headerHeight: CGFloat = 56
     static let appManagerWidth: CGFloat = 420
     static let appManagerHeight: CGFloat = 100
@@ -188,9 +196,16 @@ struct NotchView: View {
             NotchBackground(theme: controller.backgroundTheme, outline: outline,
                             animateSnow: controller.motion != .off && !controller.isTucked)
                 .overlay {
-                    outline.fill(controller.playbackTheme.panelFill)
-                        .opacity(controller.isExpanded && controller.selectedTab == .music ? 1 : 0)
-                        .animation(tabMotion, value: controller.selectedTab)
+                    // Each app page washes the panel in its own colour; the layers cross-fade on tab changes.
+                    ZStack {
+                        ForEach(NotchTab.apps, id: \.self) { app in
+                            outline.fill(LinearGradient(colors: [.clear, pageTint(app).opacity(0.10)],
+                                                        startPoint: .top, endPoint: .bottom))
+                                .opacity(controller.isExpanded && controller.selectedTab == app ? 1 : 0)
+                        }
+                    }
+                    .animation(tabMotion, value: controller.selectedTab)
+                    .allowsHitTesting(false)
                 }
                 .contentShape(outline)
         }
@@ -560,11 +575,7 @@ struct NotchView: View {
             ForEach(NotchTab.apps, id: \.self) { app in
                 let pinned = controller.pinnedApps.contains(app)
                 let pinLabel = language.format(pinned ? "取消釘選%@" : "釘選%@", language.text(app.rawValue))
-                let tint = switch app {
-                case .music: accent
-                case .aiUsage: NotchAIUsageView.tint
-                default: Color(red: 0.51, green: 0.79, blue: 1)
-                }
+                let tint = pageTint(app)
                 let tile = RoundedRectangle(cornerRadius: 18)
                 ZStack(alignment: .topTrailing) {
                     Button {
