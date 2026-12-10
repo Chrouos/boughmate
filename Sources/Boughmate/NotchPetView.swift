@@ -127,6 +127,8 @@ struct NotchPetBadge: View {
     /// Memory above this share of the total also makes the pet run. It is read in every sample
     /// already, so watching it costs no extra sampling.
     static let memoryWarningFraction = 0.8
+    /// The least time between two runs, even while the strain lasts.
+    static let warningCooldown: TimeInterval = 60
 
     private var warning: Bool {
         guard let snapshot = status.snapshot else { return false }
@@ -201,12 +203,22 @@ struct NotchPetBadge: View {
         }
         .task(id: warning) {
             guard warning else { return }
-            do { try await Task.sleep(for: .seconds(4)) } catch { return }
-            if let last = lastWarning.wrappedValue, Date().timeIntervalSince(last) < 60 { return }
-            lastWarning.wrappedValue = .now
-            running.wrappedValue = true
             defer { running.wrappedValue = false }
-            try? await Task.sleep(for: .seconds(1.2))
+            do {
+                try await Task.sleep(for: .seconds(4))
+                // While the strain lasts, the pet runs again once each cooldown has passed;
+                // the task ends when the readings settle.
+                while true {
+                    if let last = lastWarning.wrappedValue {
+                        let wait = Self.warningCooldown - Date().timeIntervalSince(last)
+                        if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+                    }
+                    lastWarning.wrappedValue = .now
+                    running.wrappedValue = true
+                    try await Task.sleep(for: .seconds(1.2))
+                    running.wrappedValue = false
+                }
+            } catch {}
         }
     }
 }
