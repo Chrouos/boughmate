@@ -27,6 +27,17 @@ enum StatusCheck {
         precondition(heavy.rate(since: restarted) == .init(download: 1_250_000_000, upload: 0),
                      "a saturated 10GbE link is not mistaken for a restart")
 
+        let now = Date(timeIntervalSince1970: 1_000)
+        let quotas = CompactAIReadings(
+            codex: [.init(usedPercent: 30, windowDurationMins: 300, resetsAt: 900),
+                    .init(usedPercent: 55, windowDurationMins: 10_080, resetsAt: nil)],
+            claude: [.init(usedPercent: 90, windowDurationMins: 300, resetsAt: 900),
+                     .init(usedPercent: 20, windowDurationMins: 10_080, resetsAt: 2_000)])
+        precondition(quotas.tightest(.codex, at: now)?.usedPercent == 55, "the summary shows the tightest Codex window")
+        precondition(quotas.tightest(.claude, at: now)?.usedPercent == 20,
+                     "a Claude Code reading past its reset is not shown as current")
+        precondition(CompactAIReadings().tightest(.claude, at: now) == nil)
+
         precondition(StatusTone.battery(.init(fraction: 0.19, isCharging: false)) == .warning)
         precondition(StatusTone.battery(.init(fraction: 0.10, isCharging: false)) == .critical)
         precondition(StatusTone.battery(.init(fraction: 0.10, isCharging: true)) == .normal)

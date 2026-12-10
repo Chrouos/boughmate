@@ -82,8 +82,8 @@ Use **Settings → General → Check for Updates** to compare your build with th
 
 ### Customize the collapsed panel
 
-1. In **Settings → Notch**, choose **Automatic**, **Music**, **Status**, or **None**. Automatic shows music during playback and the system summary otherwise.
-2. In **Settings → Status**, turn metrics on or off and drag the sample preview to swap their positions. The list below the preview keeps a fixed order for easy selection.
+1. In **Settings → Notch**, choose **Automatic**, **Music**, **Status**, **AI Usage**, or **None**. Automatic shows music during playback and the system summary otherwise. AI Usage shows what is left of the Codex and Claude Code quotas in the same summary layout.
+2. In **Settings → Status**, turn metrics on or off, including Codex and Claude to mix the quotas with system readings, and drag the sample preview to swap their positions. The list below the preview keeps a fixed order for easy selection.
 3. Use **Adjust Summary Size** to open the width and height controls in **Notch**. Restore Automatic Size returns to the dimensions calculated for your selected metrics and display. On a MacBook with a physical notch, some metrics can appear on an additional row below the camera area when you hover.
 
 4. In **Settings → Pet**, turn the pet on or off, choose a character, and preview each pose. The pet can grow up to the height of the collapsed bar, and its background follows the notch's background theme.

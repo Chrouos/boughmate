@@ -104,6 +104,14 @@ enum PreferencesCheck {
         compact.setCompactStatusMetric(.cpu, enabled: true)
         let reordered = NotchController(defaults: defaults)
         precondition(reordered.compactStatusMetrics == [.network, .battery, .thermal, .memory, .cpu])
+        reordered.compactContent = .aiUsage
+        let aiSummary = NotchController(defaults: defaults)
+        precondition(aiSummary.compactContent == .aiUsage && aiSummary.showsStatusSummary)
+        precondition(aiSummary.displayedCompactMetrics == [.codex, .claude],
+                     "the AI quota summary shows both services")
+        precondition(aiSummary.compactStatusMetrics == [.network, .battery, .thermal, .memory, .cpu],
+                     "choosing the AI summary keeps the Status metrics for later")
+        aiSummary.compactContent = .status
         var allStatusCards = HomeLayout(cards: [])
         for kind in HomeLayout.Kind.allCases {
             allStatusCards.add(kind)

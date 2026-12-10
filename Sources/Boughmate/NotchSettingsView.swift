@@ -302,7 +302,7 @@ struct NotchSettingsView: View {
                     .tag(minutes)
                 }
             }
-            Text(tr("只在 AI Usage 頁面或首頁卡片開啟時更新。"))
+            Text(tr("只在 AI Usage 頁面、首頁卡片或收合摘要顯示時更新。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -383,7 +383,7 @@ struct NotchSettingsView: View {
         if controller.hasStatusPreview {
             Section(tr("狀態摘要尺寸")) {
                 statusPreview(allowsReordering: false)
-                if controller.resolvedCompactContent != .status {
+                if !controller.showsStatusSummary {
                     Text(tr("切換到狀態摘要時會套用這組尺寸。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -395,7 +395,8 @@ struct NotchSettingsView: View {
             .id(SettingsAnchor.statusSize)
         }
 
-        if controller.compactContent != .status {
+        if controller.compactContent == .automatic || controller.compactContent == .music ||
+            controller.compactContent == .none {
             Section(controller.compactContent == .none ? tr("收合尺寸") : tr("音樂收合尺寸")) {
                 compactSizePreview
                 LabeledContent(tr("寬度")) {
@@ -511,15 +512,23 @@ struct NotchSettingsView: View {
         network: .init(download: 68_000, upload: 12_000)
     )
 
+    private static let aiSample = CompactAIReadings(
+        codex: [AIUsageWindow(usedPercent: 40, windowDurationMins: 10_080, resetsAt: nil)],
+        claude: [AIUsageWindow(usedPercent: 66, windowDurationMins: 10_080, resetsAt: nil)]
+    )
+
     private func statusPreview(allowsReordering: Bool) -> some View {
         let width = controller.compactStatusWidth
-        let layout = controller.compactStatusLayout
+        // The Status page edits its own metrics; the notch page previews what the bar shows now.
+        let layout = allowsReordering
+            ? CompactStatusLayout(metrics: controller.compactStatusMetrics, cameraWidth: controller.cameraWidth)
+            : controller.compactStatusLayout
         let showsSupplemental = layout.hasCamera && !layout.supplemental.isEmpty
         let height = controller.compactStatusBaseHeight + (showsSupplemental ? controller.compactStatusRevealHeight : 0)
         var preview = CompactStatusPreview(status: controller.systemStatus, layout: layout,
                                            cameraInset: controller.cameraInset, rowHeight: controller.compactStatusHeight,
                                            showsSupplemental: showsSupplemental, previewSample: Self.statusSample,
-                                           language: controller.settingsLanguage)
+                                           aiReadings: Self.aiSample, language: controller.settingsLanguage)
         if allowsReordering {
             preview.swapMetrics = { controller.swapCompactStatusMetrics($0, $1) }
         }

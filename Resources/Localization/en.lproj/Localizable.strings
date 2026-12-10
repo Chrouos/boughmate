@@ -254,7 +254,7 @@
 "來源" = "Sources";
 "動畫" = "Animation";
 "勾選的服務會列在同一張卡片，卡片越大顯示越多細節。" = "Checked services share one card; a larger card shows more detail.";
-"只在 AI Usage 頁面或首頁卡片開啟時更新。" = "Updates only while AI Usage or the Home card is open.";
+"只在 AI Usage 頁面、首頁卡片或收合摘要顯示時更新。" = "Updates only while AI Usage, the Home card, or the collapsed summary shows it.";
 "在左側顯示唱片" = "Show Disc on the Left";
 "大小" = "Size";
 "寵物資料夾" = "Pet Folder";

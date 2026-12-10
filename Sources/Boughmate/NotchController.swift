@@ -122,13 +122,14 @@ enum NotchTab: String, CaseIterable {
 }
 
 enum CompactContent: String, CaseIterable {
-    case automatic, music, status, none
+    case automatic, music, status, aiUsage, none
 
     var title: String {
         switch self {
         case .automatic: "自動"
         case .music: "音樂"
         case .status: "狀態"
+        case .aiUsage: "AI 額度"
         case .none: "無"
         }
     }
@@ -157,9 +158,12 @@ enum CompactLyricsPlacement: String, CaseIterable {
 }
 
 enum CompactStatusMetric: String, CaseIterable, Identifiable {
-    case cpu, memory, battery, thermal, disk, network
+    case cpu, memory, battery, thermal, disk, network, codex, claude
 
     var id: Self { self }
+
+    /// Read from SystemStatus; the AI quotas come from Codex and Claude Code instead.
+    var isSystem: Bool { self != .codex && self != .claude }
 
     var title: String {
         switch self {
@@ -169,6 +173,8 @@ enum CompactStatusMetric: String, CaseIterable, Identifiable {
         case .thermal: "散熱"
         case .disk: "磁碟"
         case .network: "網路"
+        case .codex: "Codex"
+        case .claude: "Claude"
         }
     }
 
@@ -180,6 +186,8 @@ enum CompactStatusMetric: String, CaseIterable, Identifiable {
         case .thermal: "thermometer.medium"
         case .disk: "internaldrive"
         case .network: "network"
+        case .codex: "terminal"
+        case .claude: "asterisk"
         }
     }
 }
@@ -569,13 +577,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     var showsCompactDisc: Bool {
-        compactDiscEnabled && (resolvedCompactContent == .status ? isCompactTrackPlaying : hasCompactTrack)
+        compactDiscEnabled && (showsStatusSummary ? isCompactTrackPlaying : hasCompactTrack)
     }
 
     var compactDiscDiameter: CGFloat {
         switch resolvedCompactContent {
         // Like the pet on the right, the record fills the bar's row so both sides follow its thickness.
-        case .status:
+        case .status, .aiUsage:
             min(Self.compactSideMaximum, compactStatusBaseHeight)
         case .none:
             min(Self.compactSideMaximum, thickness)
@@ -601,7 +609,24 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     @Published private(set) var compactStatusMetrics: [CompactStatusMetric]
 
-    var hasStatusPreview: Bool { compactContent == .automatic || compactContent == .status }
+    var compactAIReadings: CompactAIReadings {
+        CompactAIReadings(codex: codexSnapshot?.windows ?? [], claude: claudeUsage?.windows ?? [])
+    }
+
+    /// Codex is asked for its quota only while the collapsed summary shows it and someone can read it.
+    var compactCodexRefreshInterval: Int? {
+        displayedCompactMetrics.contains(.codex) && canReadPanel ? codexRefreshMinutes : nil
+    }
+
+    var hasStatusPreview: Bool { compactContent != .music && compactContent != .none }
+
+    /// The status and AI quota summaries share one layout, sized by the same width and thickness.
+    var showsStatusSummary: Bool { resolvedCompactContent == .status || resolvedCompactContent == .aiUsage }
+
+    /// What the collapsed summary shows: the chosen Status metrics, or both AI quotas.
+    var displayedCompactMetrics: [CompactStatusMetric] {
+        compactContent == .aiUsage ? [.codex, .claude] : compactStatusMetrics
+    }
 
     var configuredMusicPreviewWidth: CGFloat {
         let automaticWidth = cameraWidth > 0 ? cameraWidth + 2 * Self.compactMusicSideWidth : 220
@@ -609,7 +634,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     var compactStatusLayout: CompactStatusLayout {
-        CompactStatusLayout(metrics: compactStatusMetrics, cameraWidth: cameraWidth)
+        CompactStatusLayout(metrics: displayedCompactMetrics, cameraWidth: cameraWidth)
     }
 
     var compactStatusBaseHeight: CGFloat {
@@ -627,8 +652,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var supplementalStatusClosingUntil: ContinuousClock.Instant?
 
     private var canShowSupplementalStatus: Bool {
-        !isExpanded && !isTucked && resolvedCompactContent == .status &&
-            cameraWidth > 0 && compactStatusMetrics.count > 2
+        !isExpanded && !isTucked && showsStatusSummary &&
+            cameraWidth > 0 && displayedCompactMetrics.count > 2
     }
 
     private var automaticStatusWidth: CGFloat { compactStatusLayout.automaticWidth }
@@ -656,7 +681,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             guard compactStatusWidthOffset != oldValue else { return }
             defaults.set(compactStatusWidthOffset, forKey: Self.compactStatusWidthOffsetKey)
-            if !isExpanded && resolvedCompactContent == .status { updatePanelSize() }
+            if !isExpanded && showsStatusSummary { updatePanelSize() }
         }
     }
 
@@ -674,7 +699,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             guard statusHeightPreference != oldValue else { return }
             defaults.set(statusHeightPreference, forKey: Self.compactStatusHeightKey)
-            if !isExpanded && resolvedCompactContent == .status { updatePanelSize() }
+            if !isExpanded && showsStatusSummary { updatePanelSize() }
         }
     }
 
@@ -712,11 +737,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         compactStatusMetrics = ordered
         defaults.set(ordered.map(\.rawValue), forKey: Self.compactStatusMetricsKey)
         updatePanelObservation()
-        if !isExpanded && resolvedCompactContent == .status { updatePanelSize() }
+        if !isExpanded && showsStatusSummary { updatePanelSize() }
     }
 
     var showsCompactPlayback: Bool { showsCompactDisc || showsCompactMusicText }
-    var showsCompactText: Bool { resolvedCompactContent == .status || showsCompactMusicText }
+    var showsCompactText: Bool { showsStatusSummary || showsCompactMusicText }
 
     private var observesCompactMusic: Bool {
         compactDiscEnabled || compactContent == .automatic || compactContent == .music
@@ -1341,9 +1366,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     /// The displays are off, or another user has the session, so nothing on screen can show a reading.
-    private var areScreensAsleep = false
-    private var isSessionInactive = false
-    private var canReadPanel: Bool { !areScreensAsleep && !isSessionInactive }
+    @Published private var areScreensAsleep = false
+    @Published private var isSessionInactive = false
+    var canReadPanel: Bool { !areScreensAsleep && !isSessionInactive }
 
     @objc private func workspaceVisibilityChanged(_ notification: Notification) {
         let couldRead = canReadPanel
@@ -1362,9 +1387,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let homeCards = visibleHomeCards
         let homeKinds = homeCards.map(\.kind) + visibleGalleryKinds
         let displaysStatus = statusIsVisible || homeKinds.contains { $0 != .music && $0 != .codex } ||
-            (!isExpanded && resolvedCompactContent == .status)
-        let compactShowsDetails = !isExpanded && resolvedCompactContent == .status &&
-            (compactStatusMetrics.contains(.disk) || compactStatusMetrics.contains(.network))
+            (!isExpanded && showsStatusSummary && displayedCompactMetrics.contains(where: \.isSystem))
+        let compactShowsDetails = !isExpanded && showsStatusSummary &&
+            (displayedCompactMetrics.contains(.disk) || displayedCompactMetrics.contains(.network))
         let homeShowsDetails = homeKinds.contains(.disk) || homeKinds.contains(.network)
         // Sampling stops while the displays sleep: no one can read the panel, and it saves power.
         systemStatus.setActive(displaysStatus && canReadPanel,
@@ -1695,7 +1720,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             supplementalStatusClosingUntil = nil
         }
         let preferredWidth = max(minimumWidth, automaticWidth + widthAdjustment)
-        let showsStatusSummary = resolvedCompactContent == .status
         let availableMainWidth = max(minimumWidth, availableWidth - 2 * compactDiscSpace)
         let nextCollapsedWidth = showsStatusSummary ? compactStatusWidth :
             min(availableMainWidth, showsCompactMusicText ? configuredMusicPreviewWidth : preferredWidth)

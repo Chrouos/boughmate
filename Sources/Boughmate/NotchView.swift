@@ -258,7 +258,7 @@ struct NotchView: View {
         }
         .clipShape(outline)
         .padding(.leading, controller.compactDiscSpace)
-        .overlay(alignment: controller.resolvedCompactContent == .status ? .topLeading : .leading) {
+        .overlay(alignment: controller.showsStatusSummary ? .topLeading : .leading) {
             if controller.compactDiscSpace > 0 && !controller.isResizingForToggle {
                 let diameter = controller.compactDiscDiameter
                 Button(action: controller.toggle) {
@@ -269,7 +269,7 @@ struct NotchView: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .padding(.top, controller.resolvedCompactContent == .status
+                .padding(.top, controller.showsStatusSummary
                          ? (controller.compactStatusBaseHeight - diameter) / 2
                          : 0)
                 .accessibilityLabel(controller.lyrics.track?.playing == true ? language.text("播放中，展開 Boughmate") : language.text("已暫停，展開 Boughmate"))
@@ -297,7 +297,7 @@ struct NotchView: View {
                 let isLeaving = controller.closingNotice != nil
                 let showsSummary = controller.notices.isReviewing || isLeaving
                 let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
-                    : (controller.resolvedCompactContent == .status ? controller.compactStatusBaseHeight
+                    : (controller.showsStatusSummary ? controller.compactStatusBaseHeight
                        : controller.shapeSize.height - controller.petBottomSpace)
                 let badgeHeight = min(rowHeight, controller.noticeSize)
                 let gap = min(NotchController.noticeGap, max(0, controller.noticeWidth - badgeHeight))
@@ -318,7 +318,7 @@ struct NotchView: View {
             if controller.petWidth > NotchController.noticeGap, !controller.isResizingForToggle,
                let pet = controller.selectedPet {
                 let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
-                    : (controller.resolvedCompactContent == .status ? controller.compactStatusBaseHeight
+                    : (controller.showsStatusSummary ? controller.compactStatusBaseHeight
                        : controller.shapeSize.height - controller.noticeBannerSpace - controller.petBottomSpace)
                 NotchPetBadge(controller: controller, status: controller.systemStatus, diameter: controller.petDiameter,
                               theme: controller.backgroundTheme, pet: pet)
@@ -682,16 +682,23 @@ struct NotchView: View {
 
     @ViewBuilder
     private var compactContent: some View {
-        if controller.resolvedCompactContent == .status {
+        if controller.showsStatusSummary {
             CompactStatusPreview(status: controller.systemStatus,
                                  layout: controller.compactStatusLayout,
                                  cameraInset: controller.cameraInset,
                                  rowHeight: controller.compactStatusHeight,
                                  showsSupplemental: controller.showsSupplementalStatus,
                                  supplementalAnimation: tabMotion == nil ? nil : .easeOut(duration: 0.12),
+                                 aiReadings: controller.compactAIReadings,
                                  language: controller.settingsLanguage)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
+                .task(id: controller.compactCodexRefreshInterval) {
+                    if controller.compactCodexRefreshInterval != nil { await controller.monitorCodexUsage() }
+                }
+                .task(id: controller.displayedCompactMetrics.contains(.claude)) {
+                    if controller.displayedCompactMetrics.contains(.claude) { controller.reloadClaudeUsage() }
+                }
         } else {
             Group {
                 if controller.showsCompactMusicBesideCamera {

@@ -231,6 +231,19 @@ struct CompactStatusLayout {
     }
 }
 
+/// The AI quotas the collapsed summary can show beside the system readings.
+struct CompactAIReadings {
+    var codex: [AIUsageWindow] = []
+    var claude: [AIUsageWindow] = []
+
+    /// The window closest to running out. Claude Code only reports during a session, so its
+    /// readings past their reset are dropped rather than shown as current.
+    func tightest(_ metric: CompactStatusMetric, at date: Date) -> AIUsageWindow? {
+        let windows = metric == .codex ? codex : claude.filter { !$0.isExpired(at: date) }
+        return windows.max { $0.usedPercent < $1.usedPercent }
+    }
+}
+
 struct CompactStatusPreview: View {
     static let supplementalPadding: CGFloat = 5
 
@@ -241,6 +254,7 @@ struct CompactStatusPreview: View {
     let showsSupplemental: Bool
     var supplementalAnimation: Animation?
     var previewSample: SystemStatus.Snapshot?
+    var aiReadings = CompactAIReadings()
     var language: SettingsLanguage = .traditionalChinese
     var swapMetrics: ((CompactStatusMetric, CompactStatusMetric) -> Bool)?
 
@@ -366,7 +380,7 @@ struct CompactStatusPreview: View {
 
     private func row(_ metrics: [CompactStatusMetric], besideCamera: Bool = false, lifted: Bool = false) -> some View {
         CompactStatusSummary(status: status, metrics: metrics, previewSample: previewSample,
-                             language: language, besideCamera: besideCamera, editableOrder: layout.metrics,
+                             aiReadings: aiReadings, language: language, besideCamera: besideCamera, editableOrder: layout.metrics,
                              swapMetrics: lifted ? nil : swapMetrics,
                              draggedMetric: lifted ? nil : drag?.source.metric,
                              highlightedMetric: lifted ? nil : drag?.target)
@@ -378,6 +392,7 @@ struct CompactStatusSummary: View {
     let metrics: [CompactStatusMetric]
     var cameraInset: CGFloat = 0
     var previewSample: SystemStatus.Snapshot?
+    var aiReadings = CompactAIReadings()
     var language: SettingsLanguage = .traditionalChinese
     var besideCamera = false
     var editableOrder: [CompactStatusMetric] = []
@@ -477,6 +492,12 @@ struct CompactStatusSummary: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        case .codex, .claude:
+            // Like the AI Usage rings, the reading is what is left of the tightest window.
+            let window = aiReadings.tightest(metric, at: .now)
+            let remaining = window.map { min(1, max(0, 1 - $0.usedPercent / 100)) }
+            metricValue(metric, value: NotchStatusView.percent(remaining), tone: .codex(window?.usedPercent),
+                        layout: layout, fraction: remaining)
         }
     }
 
