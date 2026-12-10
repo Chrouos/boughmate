@@ -13,6 +13,7 @@ enum MotionCheck {
         let suite = "Boughmate.check." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "onboarding.completed")
         let controller = NotchController(defaults: defaults)
         controller.autoHide = false
         controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))

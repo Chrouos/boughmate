@@ -2,7 +2,7 @@ import Foundation
 
 @main
 enum NotificationCheck {
-    static func main() {
+    static func main() throws {
         let first = NotchNotice(id: "first", source: .codex, date: .now)
         let second = NotchNotice(id: "second", source: .codex, date: .now)
         var notices = NotchNotices()
@@ -84,6 +84,79 @@ enum NotificationCheck {
         precondition(NotchNotice.projectName(fromWorkingDirectory: "relative/path") == nil)
         precondition(NotchNotice.projectName(fromWorkingDirectory: "/" + String(repeating: "x", count: 200))?.count ==
                      NotchNotice.projectNameLimit)
+
+        let path = "/Applications/Bough's Mate.app/Contents/MacOS/Boughmate"
+        precondition(HookSetup.command("--codex-notify", executable: path) ==
+                     #"'/Applications/Bough'\''s Mate.app/Contents/MacOS/Boughmate' --codex-notify"#)
+        for source in NotchNotice.Source.allCases {
+            let data = Data(HookSetup.hooks(for: source, executable: path).utf8)
+            let root = try? JSONSerialization.jsonObject(with: data) as? [String: [String: [[String: Any]]]]
+            let hooks = root?["hooks"]
+            precondition(hooks.map { Set($0.keys) } == Set(HookSetup.events(for: source)), "\(source) lists every event")
+            let handler = (hooks?["Stop"]?.first?["hooks"] as? [[String: Any]])?.first
+            precondition((handler?["command"] as? String)?.hasSuffix(source.flag) == true)
+            precondition(hooks?["PermissionRequest"]?.first?["matcher"] as? String == "*")
+        }
+        let statusLine = try? JSONSerialization.jsonObject(with: Data(HookSetup.claudeStatusLine(executable: path).utf8))
+        precondition(((statusLine as? [String: [String: String]])?["statusLine"]?["command"])?.hasSuffix(ClaudeUsage.flag) == true)
+
+        // Writing the hooks keeps the rest of the file, never duplicates them, and follows a moved app.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let settings = folder.appendingPathComponent(".claude/settings.json")
+        try? FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data(#"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#.utf8)
+            .write(to: settings)
+        precondition(HookSetup.hookState(for: .claude, file: settings, executable: path) == .notInstalled)
+        for _ in 0..<2 { try? HookSetup.installHooks(for: .claude, file: settings, executable: path) }
+        precondition(HookSetup.hookState(for: .claude, file: settings, executable: path) == .installed)
+        let written = (try? JSONSerialization.jsonObject(with: Data(contentsOf: settings))) as? [String: Any]
+        let stopHandlers = ((written?["hooks"] as? [String: Any])?["Stop"] as? [[String: Any]])?
+            .flatMap { $0["hooks"] as? [[String: Any]] ?? [] }.compactMap { $0["command"] as? String }
+        precondition(written?["model"] as? String == "opus" && stopHandlers?.count == 2 &&
+                     stopHandlers?.first == "say done", "other settings and hooks stay, Boughmate's appear once")
+        precondition(FileManager.default.fileExists(atPath: settings.path + ".boughmate-backup"))
+        let backup = settings.appendingPathExtension("boughmate-backup")
+        let originalBackup = try Data(contentsOf: backup)
+        try Data(#"{"model":"newer"}"#.utf8).write(to: settings)
+        try HookSetup.installHooks(for: .claude, file: settings, executable: path)
+        let retainedBackup = try Data(contentsOf: backup)
+        precondition(retainedBackup == originalBackup, "reinstalling hooks preserves the original pre-install backup")
+        let moved = "/Applications/Boughmate.app/Contents/MacOS/Boughmate"
+        precondition(HookSetup.hookState(for: .claude, file: settings, executable: moved) == .outdated)
+        try? HookSetup.installHooks(for: .claude, file: settings, executable: moved)
+        precondition(HookSetup.hookState(for: .claude, file: settings, executable: moved) == .installed &&
+                     HookSetup.hookState(for: .claude, file: settings, executable: path) == .outdated)
+        let renamed = "/Applications/Bough's Mate.app/Contents/MacOS/Boughmate"
+        precondition(HookSetup.hookState(for: .claude, file: settings, executable: renamed) == .outdated,
+                     "legacy command is recognized when the app path contains an apostrophe")
+        try HookSetup.installHooks(for: .claude, file: settings, executable: renamed)
+        precondition(HookSetup.hookState(for: .claude, file: settings, executable: renamed) == .installed)
+
+        precondition(HookSetup.statusLineState(file: settings, executable: moved) == .notInstalled)
+        try? HookSetup.installStatusLine(file: settings, executable: moved)
+        precondition(HookSetup.statusLineState(file: settings, executable: moved) == .installed)
+        let custom = folder.appendingPathComponent("custom.json")
+        try? Data(#"{"statusLine":{"type":"command","command":"my-line"}}"#.utf8).write(to: custom)
+        do {
+            try HookSetup.installStatusLine(file: custom, executable: moved)
+            preconditionFailure("another status line is left alone")
+        } catch {
+            precondition(error as? HookSetup.InstallError == .statusLineTaken)
+        }
+        let broken = folder.appendingPathComponent("broken.json")
+        try? Data("{ not json".utf8).write(to: broken)
+        do {
+            try HookSetup.installHooks(for: .codex, file: broken, executable: moved)
+            preconditionFailure("an unreadable file is left alone")
+        } catch {
+            precondition(error as? HookSetup.InstallError == .unreadable &&
+                         (try? String(contentsOf: broken, encoding: .utf8)) == "{ not json")
+        }
+        let fresh = folder.appendingPathComponent(".codex/hooks.json")
+        try? HookSetup.installHooks(for: .codex, file: fresh, executable: moved)
+        precondition(HookSetup.hookState(for: .codex, file: fresh, executable: moved) == .installed,
+                     "a missing file and folder are created")
         print("Notification checks passed")
     }
 }

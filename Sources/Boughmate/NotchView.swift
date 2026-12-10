@@ -502,7 +502,7 @@ struct NotchView: View {
     /// The label never spreads to the other tabs, so the selector keeps one shape across pages.
     /// The label slot is as wide as the longest label, so switching tabs never resizes the selector.
     private func tabSelector(labelsSelected: Bool) -> some View {
-        let tabs: [NotchTab] = [.home] + controller.pinnedApps + [.appManager]
+        let tabs = controller.selectorTabs
         return HStack(spacing: 2) {
             ForEach(tabs, id: \.self) { tab in
                 let selected = controller.selectedTab == tab

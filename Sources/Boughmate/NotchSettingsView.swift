@@ -54,6 +54,7 @@ struct NotchSettingsView: View {
 
     @ViewBuilder
     private var generalSettings: some View {
+        if controller.showsOnboarding { onboarding }
         Section {
             Picker(tr("語言"), selection: $controller.settingsLanguage) {
                 ForEach(SettingsLanguage.allCases) { language in
@@ -78,14 +79,97 @@ struct NotchSettingsView: View {
                 LabeledContent(tr("目前使用"), value: current)
             }
         }
+        loginItemSettings
         updateSettings
     }
 
-    @ViewBuilder private var notificationSettings: some View {
-        Section(tr("來源")) {
-            Toggle(isOn: $controller.codexNoticesEnabled) { sourceToggleLabel("Codex", source: .codex) }
-            Toggle(isOn: $controller.claudeNoticesEnabled) { sourceToggleLabel("Claude Code", source: .claude) }
+    /// A first-launch checklist of the steps that need the person: a permission, and choices that
+    /// live on other pages. It stays until they press Done.
+    private var onboarding: some View {
+        Section {
+            Text(tr("Boughmate 住在螢幕頂端的瀏海。點一下展開，右鍵或選單列圖示可回到設定。"))
+                .fixedSize(horizontal: false, vertical: true)
+            LabeledContent {
+                if controller.isAccessibilityTrusted {
+                    Label(tr("已允許"), systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    Button(tr("開啟系統設定"), action: controller.openAccessibilitySettings)
+                }
+            } label: {
+                onboardingStep(tr("輔助使用權限"), detail: tr("在其他 App 中也能按 Esc 收合面板。"))
+            }
+            LabeledContent {
+                Button(tr("前往瀏海設定")) { controller.settingsCategory = .notch }
+            } label: {
+                onboardingStep(tr("收合時顯示"), detail: tr("選擇收合時顯示音樂、系統狀態或兩者自動切換。"))
+            }
+            LabeledContent {
+                Button(tr("前往通知設定")) { controller.settingsCategory = .notifications }
+            } label: {
+                onboardingStep(tr("AI 通知"), detail: tr("開啟來源就會自動設定 hook，Codex 或 Claude Code 回覆、等待批准時通知你。"))
+            }
+            HStack {
+                Spacer()
+                Button(tr("完成"), action: controller.finishOnboarding)
+                    .keyboardShortcut(.defaultAction)
+            }
+        } header: {
+            Text(tr("開始使用"))
         }
+        .onAppear(perform: controller.refreshAccessibilityTrust)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            controller.refreshAccessibilityTrust()
+        }
+    }
+
+    private func onboardingStep(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var loginItemSettings: some View {
+        Section(tr("啟動")) {
+            let state = controller.loginItemState
+            Toggle(isOn: Binding(
+                get: { state == .on || state == .needsApproval },
+                set: { controller.setLaunchAtLogin($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("登入時開啟"))
+                    if let note = loginItemNote(state) {
+                        Text(tr(note))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .disabled(state == .unavailable)
+            if state == .needsApproval {
+                Button(tr("開啟登入項目設定"), action: LoginItem.openSystemSettings)
+            }
+        }
+        .onAppear(perform: controller.refreshLoginItemState)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            controller.refreshLoginItemState()
+        }
+    }
+
+    private func loginItemNote(_ state: LoginItem.State) -> String? {
+        if controller.loginItemFailed { return "無法變更登入項目，請稍後再試。" }
+        return switch state {
+        case .unavailable: "從原始碼執行時無法使用，請改用打包好的 App。"
+        case .needsApproval: "請在「系統設定 → 一般 → 登入項目」允許 Boughmate。"
+        case .off, .on: nil
+        }
+    }
+
+    @ViewBuilder private var notificationSettings: some View {
         Section(tr("橫幅")) {
             Toggle(tr("收到時自動展開"), isOn: $controller.automaticNoticeBanner)
             LabeledContent(tr("大小")) {
@@ -96,25 +180,31 @@ struct NotchSettingsView: View {
                     measurement(points(controller.noticeSize))
                 }
             }
-            Picker(tr("動畫"), selection: Binding(
-                get: { controller.noticeStyle },
-                set: { style in
-                    controller.noticeStyle = style
-                    controller.previewNotice()
-                }
-            )) {
-                ForEach(NoticeStyle.allCases, id: \.self) { style in
-                    Text(tr(style.title)).tag(style)
+            // Choosing a style plays it once, so the picker needs no explanation.
+            LabeledContent(tr("動畫")) {
+                HStack {
+                    Picker(tr("動畫"), selection: Binding(
+                        get: { controller.noticeStyle },
+                        set: { style in
+                            controller.noticeStyle = style
+                            controller.previewNotice()
+                        }
+                    )) {
+                        ForEach(NoticeStyle.allCases, id: \.self) { style in
+                            Text(tr(style.title)).tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    Button(tr("測試通知")) { controller.previewNotice() }
+                        .help(tr("隨機預覽批准或完成通知"))
                 }
             }
-            LabeledContent {
-                Button(tr("測試通知")) { controller.previewNotice() }
-                    .help(tr("隨機預覽批准或完成通知"))
-            } label: {
-                Text(tr("切換動畫時會自動預覽一次。"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        }
+        // One row per agent: switching it on writes the hooks, so setup is a single step.
+        Section(tr("來源")) {
+            AgentSourceRow(controller: controller, source: .codex, isOn: $controller.codexNoticesEnabled)
+            AgentSourceRow(controller: controller, source: .claude, isOn: $controller.claudeNoticesEnabled)
         }
     }
 
@@ -210,6 +300,9 @@ struct NotchSettingsView: View {
             Text(tr("勾選的服務會列在同一張卡片，卡片越大顯示越多細節。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+        Section("Claude Code") {
+            ClaudeStatusLineRow(language: controller.settingsLanguage)
         }
         Section(tr("Codex 用量")) {
             Picker(tr("自動更新間隔"), selection: $controller.codexRefreshMinutes) {
@@ -348,6 +441,27 @@ struct NotchSettingsView: View {
                     Text(tr("平常收在螢幕頂端，滑鼠移到上緣中央時滑出，移開後收回。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            }
+            Toggle(isOn: $controller.hidesInFullScreen) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("全螢幕時隱藏"))
+                    Text(tr("全螢幕 App 或影片蓋住這個螢幕時收到頂端。滑鼠移到上緣中央或收到通知時再出現。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Picker(selection: $controller.panelShortcut) {
+                ForEach(PanelShortcut.allCases, id: \.self) { shortcut in
+                    Text(shortcut == .off ? tr(shortcut.title) : shortcut.title).tag(shortcut)
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("鍵盤快速鍵"))
+                    Text(tr(controller.panelShortcutFailed ? "這組快速鍵無法使用，請換一組。"
+                            : "在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘5 可切換分頁，Esc 可收合。"))
+                        .font(.caption)
+                        .foregroundStyle(controller.panelShortcutFailed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 }
             }
             Picker(tr("展開方式"), selection: $controller.trigger) {
@@ -586,29 +700,6 @@ struct NotchSettingsView: View {
         .accessibilityHidden(true)
     }
 
-    /// Shows when the source last reached Boughmate, so a missing hook is visible here
-    /// instead of looking like notifications from the other source.
-    private func sourceToggleLabel(_ title: String, source: NotchNotice.Source) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                Text(hookStatus(source, now: context.date))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func hookStatus(_ source: NotchNotice.Source, now: Date) -> String {
-        guard let date = controller.lastAgentEventDates[source] else {
-            return tr("尚未收到事件，請確認已設定 hook。")
-        }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = controller.settingsLanguage.locale
-        formatter.dateTimeStyle = .named
-        return controller.settingsLanguage.format("上次收到事件 %@", formatter.localizedString(for: min(date, now), relativeTo: now))
-    }
-
     private func tr(_ text: String) -> String {
         controller.settingsLanguage.text(text)
     }
@@ -629,5 +720,158 @@ struct NotchSettingsView: View {
             .monospacedDigit()
             .foregroundStyle(.secondary)
             .frame(minWidth: 56, alignment: .trailing)
+    }
+}
+
+/// A notification source: what state its hooks are in, a button when they need writing, and its switch.
+private struct AgentSourceRow: View {
+    @ObservedObject var controller: NotchController
+    let source: NotchNotice.Source
+    @Binding var isOn: Bool
+    private typealias StateValue = State<HookSetup.InstallState>
+    private typealias ErrorValue = State<HookSetup.InstallError?>
+    @StateValue private var state = HookSetup.InstallState.notInstalled
+    @ErrorValue private var failure: HookSetup.InstallError?
+
+    private var language: SettingsLanguage { controller.settingsLanguage }
+    private var file: URL { HookSetup.configURL(for: source) }
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 10) {
+                if state != .installed {
+                    SetupMenu(language: language, title: state == .outdated ? "更新 hook" : "設定 hook",
+                              snippet: HookSetup.hooks(for: source), install: install)
+                }
+                Toggle(isOn: Binding(get: { isOn }, set: { enabled in
+                    isOn = enabled
+                    if enabled && state != .installed { install() }
+                })) { EmptyView() }
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: source == .codex ? "Codex" : "Claude Code")
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(caption(now: context.date))
+                        .font(.caption)
+                        .foregroundStyle(failure == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+    }
+
+    private func refresh() { state = HookSetup.hookState(for: source, file: file) }
+
+    private func install() {
+        do {
+            try HookSetup.installHooks(for: source, file: file)
+            failure = nil
+        } catch {
+            failure = error as? HookSetup.InstallError ?? .writeFailed
+        }
+        refresh()
+    }
+
+    private func caption(now: Date) -> String {
+        if let failure { return language.text(failure.message) }
+        switch state {
+        case .notInstalled: return language.text("尚未設定 hook")
+        case .outdated: return language.text("hook 指向其他位置的 Boughmate")
+        case .installed: break
+        }
+        guard let date = controller.lastAgentEventDates[source] else {
+            return language.text(source == .codex ? "已設定，請在 Codex 執行 /hooks 信任它們" : "已設定，等待第一個事件")
+        }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = language.locale
+        formatter.dateTimeStyle = .named
+        return language.format("上次收到事件 %@", formatter.localizedString(for: min(date, now), relativeTo: now))
+    }
+}
+
+/// Claude Code's status line, which reports its usage limits to AI Usage.
+private struct ClaudeStatusLineRow: View {
+    let language: SettingsLanguage
+    private typealias StateValue = State<HookSetup.InstallState>
+    private typealias ErrorValue = State<HookSetup.InstallError?>
+    @StateValue private var state = HookSetup.InstallState.notInstalled
+    @ErrorValue private var failure: HookSetup.InstallError?
+    private var file: URL { HookSetup.configURL(for: .claude) }
+
+    var body: some View {
+        LabeledContent {
+            if state == .installed {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .accessibilityLabel(language.text("已設定"))
+            } else {
+                SetupMenu(language: language, title: state == .outdated ? "更新狀態列" : "設定狀態列",
+                          snippet: HookSetup.claudeStatusLine(), install: install)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(language.text("用量回報"))
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(failure == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+    }
+
+    private var caption: String {
+        if let failure { return language.text(failure.message) }
+        return switch state {
+        case .installed: language.text("已設定，Claude Code 每次回覆後更新額度")
+        case .outdated: language.text("狀態列指向其他位置的 Boughmate")
+        case .notInstalled: language.text("Claude Code 透過狀態列回報額度")
+        }
+    }
+
+    private func refresh() { state = HookSetup.statusLineState(file: file) }
+
+    private func install() {
+        do {
+            try HookSetup.installStatusLine(file: file)
+            failure = nil
+        } catch {
+            failure = error as? HookSetup.InstallError ?? .writeFailed
+        }
+        refresh()
+    }
+}
+
+/// Writes the setting with one click; its menu copies the snippet for people who prefer to edit the file.
+private struct SetupMenu: View {
+    let language: SettingsLanguage
+    let title: String
+    let snippet: String
+    let install: () -> Void
+
+    var body: some View {
+        Menu(language.text(title)) {
+            Button(language.text("複製設定")) { HookSetup.copy(snippet) }
+        } primaryAction: {
+            install()
+        }
+        .fixedSize()
+        .help(language.text("寫入設定檔，原檔另存為 .boughmate-backup"))
+    }
+}
+
+extension HookSetup.InstallError {
+    var message: String {
+        switch self {
+        case .unreadable: "設定檔不是有效的 JSON，請從選單複製設定手動加入"
+        case .statusLineTaken: "已有其他狀態列，請從選單複製設定手動串接"
+        case .writeFailed: "無法寫入設定檔"
+        }
     }
 }

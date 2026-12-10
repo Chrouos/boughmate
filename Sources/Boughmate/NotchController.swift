@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 enum NotchTrigger: String, CaseIterable {
@@ -835,6 +836,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             defaults.set(preferredDisplayID, forKey: "notch.preferredDisplayID")
             displayID = nil
             updatePanelSize()
+            updateFullScreenState()
         }
     }
     @Published var widthAdjustment: Double {
@@ -885,6 +887,95 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
         }
     }
+    /// Tucks the notch away while a full-screen app or video covers its display, as auto-hide does.
+    @Published var hidesInFullScreen: Bool {
+        didSet {
+            guard hidesInFullScreen != oldValue else { return }
+            defaults.set(hidesInFullScreen, forKey: Self.hidesInFullScreenKey)
+            updateFullScreenState()
+        }
+    }
+    @Published private(set) var isFullScreenActive = false
+    private static let hidesInFullScreenKey = "notch.hideInFullScreen"
+    private var fullScreenCheck: Task<Void, Never>?
+    private var tucksForFullScreen: Bool { hidesInFullScreen && isFullScreenActive }
+
+    @objc private func activeSpaceChanged(_ notification: Notification) {
+        // The window list settles after the space animation, so look again once it ends.
+        updateFullScreenState()
+        fullScreenCheck?.cancel()
+        fullScreenCheck = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+            self?.updateFullScreenState()
+        }
+    }
+
+    func updateFullScreenState() {
+        let screen = NSScreen.screens.first { screen in
+            guard let displayID else { return false }
+            return screen.deviceDescription[Self.screenNumber] as? NSNumber == displayID
+        }
+        let active = hidesInFullScreen && screen.map { FullScreenDetector.isFullScreen(on: $0) } == true
+        guard active != isFullScreenActive else { return }
+        isFullScreenActive = active
+        updateRevealMonitors()
+        updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
+    }
+
+    /// Opens and closes the panel from any app. When it opens the panel, Esc and ⌘1–⌘5 work in the
+    /// panel too; opening it by pointer leaves those keys to the frontmost app.
+    @Published var panelShortcut: PanelShortcut {
+        didSet {
+            guard panelShortcut != oldValue else { return }
+            defaults.set(panelShortcut.rawValue, forKey: Self.panelShortcutKey)
+            registerPanelShortcut()
+        }
+    }
+    @Published private(set) var panelShortcutFailed = false
+    private static let panelShortcutKey = "notch.shortcut"
+    private var hotKeys: GlobalHotKeys?
+    private static let toggleHotKeyID: UInt32 = 1
+    private static let escapeHotKeyID: UInt32 = 2
+    private static let tabHotKeyIDs: [UInt32] = [11, 12, 13, 14, 15]
+    private static let tabKeyCodes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5]
+
+    /// The tabs in the expanded panel's selector, in order.
+    var selectorTabs: [NotchTab] { [.home] + pinnedApps + [.appManager] }
+
+    private func registerPanelShortcut() {
+        guard let hotKeys else { return }
+        hotKeys.unregister(id: Self.toggleHotKeyID)
+        guard let key = panelShortcut.key else {
+            panelShortcutFailed = false
+            return
+        }
+        panelShortcutFailed = !hotKeys.register(id: Self.toggleHotKeyID, code: key.code, modifiers: key.modifiers) {
+            [weak self] in self?.toggleFromKeyboard()
+        }
+    }
+
+    private func toggleFromKeyboard() {
+        if isExpanded {
+            setExpanded(false)
+            return
+        }
+        hoverTask?.cancel()
+        setExpanded(true)
+        guard let hotKeys else { return }
+        hotKeys.register(id: Self.escapeHotKeyID, code: kVK_Escape, modifiers: 0) { [weak self] in self?.handleEscape() }
+        for (index, id) in Self.tabHotKeyIDs.enumerated() {
+            hotKeys.register(id: id, code: Self.tabKeyCodes[index], modifiers: cmdKey) { [weak self] in
+                guard let self, index < self.selectorTabs.count else { return }
+                self.selectedTab = self.selectorTabs[index]
+            }
+        }
+    }
+
+    private func releasePanelKeys() {
+        hotKeys?.unregister(id: Self.escapeHotKeyID)
+        Self.tabHotKeyIDs.forEach { hotKeys?.unregister(id: $0) }
+    }
+
     @Published private(set) var isTucked = false
     static let tuckDelay: TimeInterval = 0.4
     static let peekDuration: TimeInterval = 1.5
@@ -910,6 +1001,50 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     let buildRevision: String?
     @Published private(set) var updateCheck: UpdateChecker.State = .idle
+
+    /// The first launch opens Settings with a short checklist; it stays until the person finishes it.
+    @Published private(set) var showsOnboarding: Bool
+    private static let onboardingKey = "onboarding.completed"
+    @Published private(set) var isAccessibilityTrusted = AXIsProcessTrusted()
+
+    func finishOnboarding() {
+        showsOnboarding = false
+        defaults.set(true, forKey: Self.onboardingKey)
+    }
+
+    func refreshAccessibilityTrust() {
+        let trusted = AXIsProcessTrusted()
+        if isAccessibilityTrusted != trusted { isAccessibilityTrusted = trusted }
+    }
+
+    func openAccessibilitySettings() {
+        // Asking once adds Boughmate to the list, so the person only has to switch it on.
+        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        if !AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary),
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Whether Boughmate opens at login. Read again whenever Settings shows it, because the
+    /// person can also change it in System Settings.
+    @Published private(set) var loginItemState = LoginItem.State.unavailable
+    @Published private(set) var loginItemFailed = false
+
+    func refreshLoginItemState() {
+        let state = LoginItem.state
+        if loginItemState != state { loginItemState = state }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            try LoginItem.setEnabled(enabled)
+            loginItemFailed = false
+        } catch {
+            loginItemFailed = true
+        }
+        refreshLoginItemState()
+    }
 
     func checkForUpdates(onlyIfNeeded: Bool = false) async {
         if onlyIfNeeded {
@@ -1024,6 +1159,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         } ?? legacyNoticeSize[defaults.string(forKey: "notifications.badgeSize") ?? ""] ?? Self.defaultNoticeSize
         noticeStyle = defaults.string(forKey: "notifications.style").flatMap(NoticeStyle.init(rawValue:)) ?? .glass
         autoHide = defaults.object(forKey: Self.autoHideKey) as? Bool ?? false
+        hidesInFullScreen = defaults.bool(forKey: Self.hidesInFullScreenKey)
+        panelShortcut = defaults.string(forKey: Self.panelShortcutKey).flatMap(PanelShortcut.init(rawValue:)) ?? .off
+        showsOnboarding = !defaults.bool(forKey: Self.onboardingKey)
         super.init()
 
         if legacyMusic != nil || legacyMetric != nil {
@@ -1114,17 +1252,28 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             workspace.addObserver(self, selector: #selector(workspaceVisibilityChanged(_:)), name: name, object: nil)
         }
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            workspace.addObserver(self, selector: #selector(activeSpaceChanged(_:)), name: name, object: nil)
+        }
         reloadClaudeUsage()
+        hotKeys = GlobalHotKeys()
+        registerPanelShortcut()
         installStatusItem()
         updatePanelObservation()
+        updateFullScreenState()
         updateRevealMonitors()
         updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
+        if showsOnboarding {
+            settingsCategory = .general
+            showSettings()
+        }
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         updateDisplayOptions()
         positionPanel()
         panel?.orderFrontRegardless()
+        updateFullScreenState()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -1137,6 +1286,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         toggleTransition?.cancel()
         hoverTask?.cancel()
         tuckTask?.cancel()
+        fullScreenCheck?.cancel()
+        hotKeys?.unregisterAll()
         dismissalMonitors.forEach(NSEvent.removeMonitor)
         revealMonitors.forEach(NSEvent.removeMonitor)
         systemStatus.setActive(false)
@@ -1276,7 +1427,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             tuckTask = nil
             isTucked = false
         }
-        if !expanded { isEditingHome = false }
+        if !expanded {
+            isEditingHome = false
+            releasePanelKeys()
+        }
         updatePanelObservation()
         if expanded {
             startMonitoringDismissal()
@@ -1359,11 +1513,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    private var keepsRevealed: Bool { !autoHide || isExpanded || notices.visible != nil }
+    private var keepsRevealed: Bool {
+        isExpanded || notices.visible != nil || (!autoHide && !tucksForFullScreen)
+    }
 
     /// Briefly shows a tucked notch so size adjustments are visible on the real panel.
     private func peek() {
-        guard autoHide, !isExpanded else { return }
+        guard autoHide || tucksForFullScreen, !isExpanded else { return }
         tuckTask?.cancel()
         tuckTask = nil
         setTucked(false)
@@ -1417,7 +1573,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func updateRevealMonitors() {
         revealMonitors.forEach(NSEvent.removeMonitor)
         revealMonitors.removeAll()
-        guard autoHide, panel != nil else { return }
+        guard autoHide || tucksForFullScreen, panel != nil else { return }
         let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
         // AppKit delivers these monitor callbacks on the main thread.
         let global = NSEvent.addGlobalMonitorForEvents(matching: moves) { [weak self] _ in

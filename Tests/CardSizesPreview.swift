@@ -15,6 +15,7 @@ enum CardSizesPreview {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
         NSApplication.shared.setActivationPolicy(.accessory)
+        defaults.set(true, forKey: "onboarding.completed")
         let controller = NotchController(defaults: defaults)
         controller.motion = .off
         let status = SystemStatus()
