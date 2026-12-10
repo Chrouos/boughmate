@@ -677,6 +677,8 @@ struct NotchHomeView: View {
         let icon: String
         let tint: Color
         let windows: [AIUsageWindow]
+        /// When this service's readings last arrived.
+        let updatedAt: Date?
     }
 
     /// One reading, labelled with its service when the card lists more than one.
@@ -689,12 +691,14 @@ struct NotchHomeView: View {
         var entries: [AIEntry] = []
         if controller.homeShowsCodex {
             entries.append(AIEntry(name: "Codex", shortName: "Codex", icon: "terminal", tint: NotchAIUsageView.tint,
-                                   windows: controller.codexSnapshot?.windows ?? []))
+                                   windows: controller.codexSnapshot?.windows ?? [],
+                                   updatedAt: controller.codexUsageUpdatedAt))
         }
         if controller.homeShowsClaude, let claude = controller.claudeUsage {
             entries.append(AIEntry(name: "Claude Code", shortName: "Claude", icon: "asterisk",
                                    tint: NotchAIUsageView.claudeTint,
-                                   windows: claude.windows.filter { !$0.isExpired(at: now) }))
+                                   windows: claude.windows.filter { !$0.isExpired(at: now) },
+                                   updatedAt: claude.updatedAt))
         }
         return entries
     }
@@ -736,6 +740,16 @@ struct NotchHomeView: View {
                                         .padding(.horizontal, 5)
                                         .frame(height: 15)
                                         .background(NotchAIUsageView.tint.opacity(0.14), in: Capsule())
+                                }
+                                // The newest reading among the listed services, so the card shows how fresh it is.
+                                if let updated = entries.filter({ !$0.windows.isEmpty }).compactMap(\.updatedAt).max() {
+                                    Spacer(minLength: 4)
+                                    Text(verbatim: updatedLabel(updated, now: context.date))
+                                        .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                                        .foregroundStyle(.white.opacity(0.5))
+                                        .lineLimit(1)
+                                        .help(language.format("上次更新 %@", format.date(updated)))
+                                        .accessibilityLabel(language.format("上次更新 %@", format.relative(updated, now: context.date)))
                                 }
                             }
                             if readings.count == 1, let reading = readings.first {
@@ -826,6 +840,15 @@ struct NotchHomeView: View {
                 }.joined(separator: "; "))
             }
         }
+    }
+
+    /// A short relative time such as "3 min. ago"; the first minute reads "now".
+    private func updatedLabel(_ date: Date, now: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = language.locale
+        formatter.dateTimeStyle = .named
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: min(date, now), relativeTo: now)
     }
 
     /// The service's own icon when the card shows one service, or a shared gauge when it shows several.
