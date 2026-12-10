@@ -114,8 +114,8 @@ struct NotchPetBadge: View {
     let pet: NotchPetDefinition
 
     private var animatedMailID = State<String?>(wrappedValue: nil)
-    private var running = State(wrappedValue: false)
-    private var lastWarning = State<Date?>(wrappedValue: nil)
+    /// The strain has lasted long enough to show; the pet runs for as long as it does.
+    private var strained = State(wrappedValue: false)
     private var pokeStarted = State<Date?>(wrappedValue: nil)
     private var hovering = State(wrappedValue: false)
 
@@ -127,21 +127,34 @@ struct NotchPetBadge: View {
     /// Memory above this share of the total also makes the pet run. It is read in every sample
     /// already, so watching it costs no extra sampling.
     static let memoryWarningFraction = 0.8
-    /// The least time between two runs, even while the strain lasts.
-    static let warningCooldown: TimeInterval = 60
+    /// On battery, running stops below this charge, so a steady animation does not drain it further.
+    static let runBatteryFloor = 0.2
 
     private var warning: Bool {
         guard let snapshot = status.snapshot else { return false }
         let memoryFraction = snapshot.memory.map { $0.total > 0 ? Double($0.used) / Double($0.total) : 0 } ?? 0
         return (snapshot.cpu ?? 0) >= 0.9 || memoryFraction > Self.memoryWarningFraction ||
-            StatusTone.thermal(snapshot.thermal) == .critical ||
-            StatusTone.battery(snapshot.battery) == .critical || StatusTone.disk(snapshot.disk) == .critical
+            StatusTone.thermal(snapshot.thermal) == .critical || StatusTone.disk(snapshot.disk) == .critical
+    }
+
+    /// The battery is nearly empty and not charging, so the pet sleeps to match.
+    private var batteryDepleted: Bool {
+        StatusTone.battery(status.snapshot?.battery) == .critical
+    }
+
+    /// Running animates without pause, so it waits for power: plugged in, or a battery above
+    /// the floor, and Low Power Mode off.
+    private var canRun: Bool {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return false }
+        guard let battery = status.snapshot?.battery, battery.isOnBattery else { return true }
+        return battery.fraction >= Self.runBatteryFloor
     }
 
     private var pose: NotchPetPose {
         if mail != nil { return .mail }
         if pokeStarted.wrappedValue != nil && pet.motion(.poke) != nil { return .poke }
-        if running.wrappedValue { return .run }
+        if batteryDepleted { return .sleep }
+        if strained.wrappedValue && canRun { return .run }
         return controller.activeAgentSessions.isEmpty ? .sleep : .walk
     }
 
@@ -202,23 +215,13 @@ struct NotchPetBadge: View {
             try? await Task.sleep(for: .seconds(remaining))
         }
         .task(id: warning) {
-            guard warning else { return }
-            defer { running.wrappedValue = false }
-            do {
-                try await Task.sleep(for: .seconds(4))
-                // While the strain lasts, the pet runs again once each cooldown has passed;
-                // the task ends when the readings settle.
-                while true {
-                    if let last = lastWarning.wrappedValue {
-                        let wait = Self.warningCooldown - Date().timeIntervalSince(last)
-                        if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
-                    }
-                    lastWarning.wrappedValue = .now
-                    running.wrappedValue = true
-                    try await Task.sleep(for: .seconds(1.2))
-                    running.wrappedValue = false
-                }
-            } catch {}
+            // A reading must stay past its limit for 4 seconds before the pet reacts.
+            guard warning else {
+                strained.wrappedValue = false
+                return
+            }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            strained.wrappedValue = true
         }
     }
 }
