@@ -1,0 +1,28 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    # The sources use Swift 6.2 features such as @concurrent, so the runner needs Xcode 26 or later.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain
+        run: swiftc --version
+      - name: Build
+        run: bash run.sh --build-only
+      - name: Run headless checks
+        # Window and animation checks need a logged-in desktop, so CI runs the headless set.
+        run: bash Tests/run.sh --headless

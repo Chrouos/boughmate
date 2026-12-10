@@ -450,8 +450,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// The last limits Claude Code reported, shared by AI Usage and the Home card.
     @Published private(set) var claudeUsage: ClaudeUsage.Snapshot?
 
+    /// Where the status line command saves Claude Code's limits; the screenshots read a sample instead.
+    var claudeUsageFile = ClaudeUsage.file
+
     func reloadClaudeUsage() {
-        claudeUsage = try? ClaudeUsage.load()
+        claudeUsage = try? ClaudeUsage.load(from: claudeUsageFile)
     }
 
     @objc private func receiveClaudeUsage(_ notification: Notification) {

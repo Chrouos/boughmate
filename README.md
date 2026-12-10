@@ -18,7 +18,7 @@
 Boughmate puts music controls, Mac status, and Codex usage at the top of your screen. Open it to switch tracks, check system metrics, or see when your Codex limits reset. Collapse it to keep the current song or your chosen metrics in view.
 
 <p align="center">
-  <img src="docs/images/home.png" width="488" alt="Boughmate Home with playback controls and CPU, memory, and Codex widgets">
+  <img src="docs/images/home.png" width="488" alt="Boughmate Home with playback controls and CPU, memory, and AI usage widgets">
 </p>
 
 ## What it does
@@ -27,9 +27,11 @@ Boughmate puts music controls, Mac status, and Codex usage at the top of your sc
 - **Check your Mac.** Status shows CPU, memory, battery, thermal state, free disk space, and network download and upload rates. Green marks normal readings, with warning colors for low battery, low disk space, or heat.
 - **Choose what stays visible.** Automatic mode shows music during playback and system metrics the rest of the time. You can also fix the preview category and choose individual metrics in Status settings. The preview adapts from icons to values, labels, and progress bars as space allows. With the record enabled, it spins to the left of the panel during playback, including alongside a fixed Status preview.
 - **Follow the lyrics.** Enable synced lyrics in Music settings and choose whether they appear inside or below the notch. The same page controls the record, playback theme, and lyric transitions. The theme picker shows a swatch for the current theme.
-- **Check AI usage.** AI Usage gives Codex and Claude Code one row each, with the share used, what remains, and when each limit resets. Rings turn yellow below 20% remaining and red below 10%. Add the AI Usage card to Home to see both services at a glance. [Claude Code setup](docs/module/ai.md#查看-claude-code-額度)
+- **Check AI usage.** AI Usage gives Codex and Claude Code one row each. Each ring shows what remains of a limit, with the share used and the reset time beside it. Rings turn yellow below 20% remaining and red below 10%. Add the AI Usage card to Home to see both services at a glance. [Claude Code setup](docs/module/ai.md#查看-claude-code-額度)
 - **Keep a pixel pet.** A small pet sits beside the notch. It sleeps when idle, hops while Codex or Claude Code is working, flies briefly when your Mac is under strain, and carries new notifications in its beak. Click it to read a notice, or enable automatic banners. You can draw your own pet, too. [Poses and custom pets](docs/module/pet.md) (Traditional Chinese)
-- **Set up your display.** Use the built-in notch or an external display. Choose click or hover to expand, or enable Auto-Hide to reveal the panel when the pointer moves to the top center of the screen. Select Classic Black, Frosted Glass, Transparent, or Light Snow in **Settings → Notch → Background Theme**.
+- **Tell agents apart.** Notifications name the project folder the agent works in. An approval stays on show until you read it, and a reply from another session waits behind it; the banner counts the notices still waiting.
+- **Set up your display.** Use the built-in notch or an external display. Choose click or hover to expand, or enable Auto-Hide to reveal the panel when the pointer moves to the top center of the screen. Hide in Full Screen tucks it away while a full-screen app or video covers the display. Select Classic Black, Frosted Glass, Transparent, or Light Snow in **Settings → Notch → Background Theme**.
+- **Use the keyboard.** Choose a shortcut in **Settings → Notch** to open and close the panel from any app. After opening it this way, ⌘1–⌘5 switch tabs and Esc collapses it, without Accessibility permission.
 
 <p align="center">
   <img src="docs/images/status.png" width="520" alt="Boughmate Status expanded into six system metric cards">
@@ -38,12 +40,12 @@ Boughmate puts music controls, Mac status, and Codex usage at the top of your sc
 </p>
 
 <p align="center">
-  <img src="docs/images/ai-usage.png" width="488" alt="AI Usage showing example Codex limits with the Light Snow background">
+  <img src="docs/images/ai-usage.png" width="488" alt="AI Usage showing example Codex and Claude Code limits with the Light Snow background">
   <br>
   <img src="docs/images/notification.png" width="348" alt="A Codex approval request beneath the collapsed notch">
 </p>
 
-Screenshots show the source build with sample Codex data.
+Screenshots show the source build with sample data. `bash Tests/run.sh DocScreenshots` renders the Home, Status, and AI Usage images again.
 
 ## Get started
 
@@ -66,13 +68,14 @@ cd boughmate
 bash run.sh
 ```
 
-The panel appears at the top of your selected display. In automatic mode, Boughmate keeps its current display when possible. Open **Settings → General** to see the active display or switch between English, Traditional Chinese, and Japanese. The choice applies to the panel, menu, and settings and is saved for the next launch.
+The panel appears at the top of your selected display, and the first launch opens Settings with a short Get Started checklist. Turn on **Open at Login** in **Settings → General** to start Boughmate with your Mac; it needs the packaged app. In automatic mode, Boughmate keeps its current display when possible. Open **Settings → General** to see the active display or switch between English, Traditional Chinese, and Japanese. The choice applies to the panel, menu, and settings and is saved for the next launch.
 
 Use **Settings → General → Check for Updates** to compare your build with the latest source commit on GitHub. Download packaged updates from Releases.
 
 | To do this | Use this |
 | --- | --- |
 | Open the panel | Click it, or hover if you've enabled hover to open. |
+| Open or close it from the keyboard | Press the shortcut chosen in **Settings → Notch**. |
 | Collapse it | Click again, press Esc, or click outside the panel and settings window. |
 | Open settings | Click the menu bar icon or right-click the panel, then choose **Settings…** (**設定⋯** in Traditional Chinese, **設定…** in Japanese). |
 | Quit | Choose **Quit Boughmate** from either menu, or press Control-C in the terminal that launched it. |
@@ -89,15 +92,15 @@ Use **Settings → General → Check for Updates** to compare your build with th
 
 Open **AI Usage** from **App Manager**. Boughmate reads usage through the local Codex CLI with your existing ChatGPT sign-in, and Claude Code reports its limits through its status line. Hover over the Codex name to see the signed-in account. While the page or the Home card is visible, Codex usage refreshes every five minutes by default. In **Settings → AI Usage**, change the interval and choose which services the Home card shows.
 
-In **Settings → Notifications → Banner**, choose an animation: Glass Reflection, Soft Fade, Quick Slide, Gentle Bounce, or Static. Changing the animation plays a preview, and **Test Notification** plays it again. Day to day, the pet carries notifications; click it to open the banner, or turn on **Expand Automatically**. Enable each source you want to use and configure its completion and approval hooks. [Hook setup guide](docs/module/ai.md)
+In **Settings → Notifications → Banner**, choose an animation: Glass Reflection, Soft Fade, Quick Slide, Gentle Bounce, or Static. Changing the animation plays a preview, and **Test Notification** plays it again. Day to day, the pet carries notifications; click it to open the banner, or turn on **Expand Automatically**. Turn on each source you want under **Sources**; Boughmate adds its hooks to the agent's settings file, keeps everything else in it, and saves the original as `.boughmate-backup`. In Codex, run `/hooks` afterward to trust them. **Settings → AI Usage → Claude Code** sets up the status line the same way. Each button's menu can copy the settings instead if you prefer to edit the file yourself. [Hook setup guide](docs/module/ai.md)
 
 ## Privacy and permissions
 
 Preferences stay on your Mac. Boughmate reads local playback information through macOS Now Playing. Synced lyrics are off by default. If you enable them, Boughmate sends the track title and artist to LRCLIB to look up lyrics.
 
-AI Usage queries the local Codex app server for account information and rate limits. Notification hooks pass the event type and identifiers to Boughmate through macOS distributed notifications.
+AI Usage queries the local Codex app server for account information and rate limits. Notification hooks pass the event type, identifiers, and the name of the agent's working folder to Boughmate through macOS distributed notifications.
 
-macOS requires Accessibility permission for Esc to collapse the panel while you use another app. Clicking the panel or clicking outside it works as usual. Your player needs to report track and position information to macOS. The media bridge uses the private MediaRemote interface, which can change with macOS updates.
+macOS requires Accessibility permission for Esc to collapse a panel you opened with the pointer while you use another app. A panel opened with the keyboard shortcut takes Esc without it. Hide in Full Screen reads only window positions, which needs no Screen Recording permission. Status readings pause while the displays sleep. Clicking the panel or clicking outside it works as usual. Your player needs to report track and position information to macOS. The media bridge uses the private MediaRemote interface, which can change with macOS updates.
 
 ## Development
 
@@ -106,7 +109,7 @@ bash run.sh --build-only
 bash Tests/run.sh --headless
 ```
 
-Build output lives in `.build/`. Run `./.build/Boughmate` to launch the last build. From a logged-in macOS desktop, run `bash Tests/run.sh` to include window interaction and animation checks.
+Build output lives in `.build/`. Run `./.build/Boughmate` to launch the last build. From a logged-in macOS desktop, run `bash Tests/run.sh` to include window interaction and animation checks. GitHub Actions runs the build and headless checks on every pull request.
 
 [Roadmap](docs/handoff.md) · [Architecture](docs/architecture.md) · [Licensing and third-party sources](docs/open-source.md) (Traditional Chinese) · [Commit conventions](docs/commit-conventions.md)
 

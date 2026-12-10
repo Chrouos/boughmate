@@ -101,6 +101,7 @@ final class SystemStatus: ObservableObject {
     deinit { sampling?.cancel() }
 
     func setActive(_ active: Bool, includesStorageAndNetwork: Bool = false, showsTrends: Bool = false) {
+        guard fixedReading == nil else { return }
         self.showsTrends = showsTrends
         let includesDetails = active && includesStorageAndNetwork
         let detailsChanged = includesDetails != self.includesStorageAndNetwork
@@ -127,6 +128,16 @@ final class SystemStatus: ObservableObject {
             snapshot = nil
             history = []
         }
+    }
+
+    /// A reading shown in place of live samples, for the documentation screenshots.
+    private var fixedReading: Snapshot?
+
+    func display(_ fixed: Snapshot) {
+        setActive(false)
+        fixedReading = fixed
+        snapshot = fixed
+        history = [fixed]
     }
 
     private func sample() {
