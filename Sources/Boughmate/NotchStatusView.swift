@@ -235,6 +235,8 @@ struct CompactStatusLayout {
 struct CompactAIReadings {
     var codex: [AIUsageWindow] = []
     var claude: [AIUsageWindow] = []
+    /// The moment the readings are shown for; a new value makes the summary redraw.
+    var now = Date.now
 
     /// The window closest to running out. Claude Code only reports during a session, so its
     /// readings past their reset are dropped rather than shown as current.
@@ -494,7 +496,7 @@ struct CompactStatusSummary: View {
             }
         case .codex, .claude:
             // Like the AI Usage rings, the reading is what is left of the tightest window.
-            let window = aiReadings.tightest(metric, at: .now)
+            let window = aiReadings.tightest(metric, at: aiReadings.now)
             let remaining = window.map { min(1, max(0, 1 - $0.usedPercent / 100)) }
             metricValue(metric, value: NotchStatusView.percent(remaining), tone: .codex(window?.usedPercent),
                         layout: layout, fraction: remaining)

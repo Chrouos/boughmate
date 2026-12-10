@@ -191,6 +191,24 @@ struct NotchSettingsView: View {
                 }
             }
         }
+        // Choosing a sound plays it, so each row is its own preview.
+        Section(tr("提示音")) {
+            Toggle(tr("播放提示音"), isOn: $controller.alertSoundsEnabled)
+            ForEach(AlertEvent.allCases, id: \.self) { event in
+                Picker(tr(event.title), selection: Binding(
+                    get: { controller.alertSound(for: event) },
+                    set: { sound in
+                        controller.setAlertSound(sound, for: event)
+                        controller.playAlertSound(sound)
+                    }
+                )) {
+                    ForEach(AlertSound.allCases, id: \.self) { sound in
+                        Text(tr(sound.title)).tag(sound)
+                    }
+                }
+                .disabled(!controller.alertSoundsEnabled)
+            }
+        }
         // One row per agent: switching it on writes the hooks, so setup is a single step.
         Section(tr("來源")) {
             AgentSourceRow(controller: controller, source: .codex, isOn: $controller.codexNoticesEnabled)
@@ -518,11 +536,11 @@ struct NotchSettingsView: View {
     )
 
     private func statusPreview(allowsReordering: Bool) -> some View {
-        let width = controller.compactStatusWidth
         // The Status page edits its own metrics; the notch page previews what the bar shows now.
         let layout = allowsReordering
             ? CompactStatusLayout(metrics: controller.compactStatusMetrics, cameraWidth: controller.cameraWidth)
             : controller.compactStatusLayout
+        let width = controller.compactStatusWidth(for: layout)
         let showsSupplemental = layout.hasCamera && !layout.supplemental.isEmpty
         let height = controller.compactStatusBaseHeight + (showsSupplemental ? controller.compactStatusRevealHeight : 0)
         var preview = CompactStatusPreview(status: controller.systemStatus, layout: layout,

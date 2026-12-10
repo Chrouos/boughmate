@@ -169,10 +169,21 @@ struct NotchView: View {
 
     private var accent: Color { controller.playbackTheme.accent }
 
+    private var compactTimerLabel: String {
+        let timer = controller.timer
+        let remaining = CountdownTimer.clock(timer.remaining(at: .now))
+        return switch timer.state {
+        case .finished: language.text("計時器時間到，展開計時器")
+        case .paused: language.format("計時器已暫停，剩餘 %@", remaining)
+        default: language.format("計時器剩餘 %@", remaining)
+        }
+    }
+
     private func pageTint(_ tab: NotchTab) -> Color {
         switch tab {
         case .music: accent
         case .aiUsage: NotchAIUsageView.tint
+        case .timer: NotchTimerView.tint
         default: NotchStatusView.tint
         }
     }
@@ -261,18 +272,32 @@ struct NotchView: View {
         .overlay(alignment: controller.showsStatusSummary ? .topLeading : .leading) {
             if controller.compactDiscSpace > 0 && !controller.isResizingForToggle {
                 let diameter = controller.compactDiscDiameter
-                Button(action: controller.toggle) {
-                    compactDisc(controller.lyrics)
-                        .scaleEffect(diameter / NotchController.compactDiscBackgroundSize)
-                        .frame(width: diameter, height: diameter)
-                        .background(.black, in: Circle())
-                        .contentShape(Circle())
+                // The countdown sits outermost so the record keeps its place against the bar.
+                HStack(spacing: controller.compactDiscGap) {
+                    if controller.showsCompactTimer {
+                        Button(action: controller.showTimer) {
+                            CompactTimerBadge(timer: controller.timer, diameter: diameter,
+                                              animates: controller.isTimerAlerting && !reduceMotion && controller.motion != .off,
+                                              isVisible: controller.canReadPanel && !controller.isTucked)
+                                .contentShape(Circle())
+                        }
+                        .accessibilityLabel(compactTimerLabel)
+                    }
+                    if controller.showsCompactDisc {
+                        Button { controller.open(.music) } label: {
+                            compactDisc(controller.lyrics)
+                                .scaleEffect(diameter / NotchController.compactDiscBackgroundSize)
+                                .frame(width: diameter, height: diameter)
+                                .background(.black, in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .accessibilityLabel(controller.lyrics.track?.playing == true ? language.text("播放中，展開 Boughmate") : language.text("已暫停，展開 Boughmate"))
+                    }
                 }
                 .buttonStyle(.plain)
                 .padding(.top, controller.showsStatusSummary
                          ? (controller.compactStatusBaseHeight - diameter) / 2
                          : 0)
-                .accessibilityLabel(controller.lyrics.track?.playing == true ? language.text("播放中，展開 Boughmate") : language.text("已暫停，展開 Boughmate"))
             }
         }
         .onHover(perform: controller.hoverChanged)
@@ -513,6 +538,8 @@ struct NotchView: View {
             NotchStatusView(status: controller.systemStatus, language: controller.settingsLanguage)
         case .aiUsage:
             NotchAIUsageView(controller: controller)
+        case .timer:
+            NotchTimerView(controller: controller)
         case .music:
             if controller.lyrics.track == nil {
                 idleMusicView
@@ -683,14 +710,21 @@ struct NotchView: View {
     @ViewBuilder
     private var compactContent: some View {
         if controller.showsStatusSummary {
-            CompactStatusPreview(status: controller.systemStatus,
-                                 layout: controller.compactStatusLayout,
-                                 cameraInset: controller.cameraInset,
-                                 rowHeight: controller.compactStatusHeight,
-                                 showsSupplemental: controller.showsSupplementalStatus,
-                                 supplementalAnimation: tabMotion == nil ? nil : .easeOut(duration: 0.12),
-                                 aiReadings: controller.compactAIReadings,
-                                 language: controller.settingsLanguage)
+            // Redraws only when a Claude Code window resets, so an expired reading leaves on time.
+            TimelineView(.explicit(controller.compactAIResetDates)) { context in
+                var readings = controller.compactAIReadings
+                // The schedule only triggers the redraw: before its first entry SwiftUI may report
+                // a future date, which would drop a window that has not reset yet.
+                let _ = readings.now = min(context.date, .now)
+                CompactStatusPreview(status: controller.systemStatus,
+                                     layout: controller.compactStatusLayout,
+                                     cameraInset: controller.cameraInset,
+                                     rowHeight: controller.compactStatusHeight,
+                                     showsSupplemental: controller.showsSupplementalStatus,
+                                     supplementalAnimation: tabMotion == nil ? nil : .easeOut(duration: 0.12),
+                                     aiReadings: readings,
+                                     language: controller.settingsLanguage)
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
                 .task(id: controller.compactCodexRefreshInterval) {

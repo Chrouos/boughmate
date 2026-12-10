@@ -1,9 +1,9 @@
-import Foundation
+import AppKit
 
 @main
 enum PreferencesCheck {
     @MainActor
-    static func main() throws {
+    static func main() async throws {
         let suite = "Boughmate.check." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -111,7 +111,44 @@ enum PreferencesCheck {
                      "the AI quota summary shows both services")
         precondition(aiSummary.compactStatusMetrics == [.network, .battery, .thermal, .memory, .cpu],
                      "choosing the AI summary keeps the Status metrics for later")
+        let statusLayout = CompactStatusLayout(metrics: aiSummary.compactStatusMetrics, cameraWidth: aiSummary.cameraWidth)
+        precondition(aiSummary.compactStatusWidth(for: statusLayout) > aiSummary.compactStatusWidth,
+                     "the Status page previews its five metrics at their own width, not the AI summary's")
         aiSummary.compactContent = .status
+        aiSummary.setTimerDuration(10 * 60)
+        precondition(NotchController(defaults: defaults).timer == CountdownTimer(duration: 600),
+                     "the timer remembers its length")
+        aiSummary.startTimer()
+        precondition(aiSummary.showsCompactTimer && aiSummary.compactDiscSpace > 0,
+                     "a running countdown sits beside the bar")
+        aiSummary.addTimerTime(60)
+        precondition(NotchController(defaults: defaults).timer == aiSummary.timer,
+                     "a countdown in progress survives a relaunch")
+        aiSummary.pauseTimer()
+        precondition(NotchController(defaults: defaults).timer == aiSummary.timer, "so does a paused one")
+        aiSummary.resetTimer()
+        precondition(!aiSummary.showsCompactTimer && aiSummary.timer.duration == 600,
+                     "cancelling returns to the chosen length, not the extended one")
+        precondition(!NotchController(defaults: defaults).showsCompactTimer, "a cancelled countdown stays gone")
+        let missed = CountdownTimer(duration: 60, state: .running(end: .now - 5)).restored(at: .now)
+        precondition(missed.state == .finished, "a countdown that ended while the app was closed shows as finished")
+        aiSummary.setAlertSound(.none, for: .timer)
+        aiSummary.startTimer(at: .now - 599.8)
+        try await Task.sleep(for: .seconds(0.5))
+        precondition(aiSummary.timer.state == .finished && aiSummary.isTimerAlerting,
+                     "a countdown finishes on time and the bell starts pulsing")
+        aiSummary.showTimer()
+        precondition(aiSummary.timer.state == .idle && !aiSummary.isTimerAlerting && aiSummary.selectedTab == .timer,
+                     "clicking the bell dismisses it and opens the timer")
+        aiSummary.setAlertSound(.glass, for: .timer)
+        precondition(aiSummary.alertSound(for: .approval) == .ping && aiSummary.alertSound(for: .timer) == .glass)
+        aiSummary.setAlertSound(.none, for: .reply)
+        precondition(NotchController(defaults: defaults).alertSound(for: .reply) == .none, "a muted event stays muted")
+        aiSummary.alertSoundsEnabled = false
+        precondition(!NotchController(defaults: defaults).alertSoundsEnabled, "the quick mute persists")
+        aiSummary.alertSoundsEnabled = true
+        precondition(AlertSound.allCases.allSatisfy { $0.systemName.map { NSSound(named: $0) != nil } ?? true },
+                     "every sound choice is a macOS system sound")
         var allStatusCards = HomeLayout(cards: [])
         for kind in HomeLayout.Kind.allCases {
             allStatusCards.add(kind)

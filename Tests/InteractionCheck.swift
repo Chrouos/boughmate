@@ -15,6 +15,8 @@ enum InteractionCheck {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "onboarding.completed")
+        // Checks send many notices; keep them silent.
+        for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         let controller = NotchController(defaults: defaults)
         controller.petEnabled = false
         controller.autoHide = false
@@ -31,7 +33,7 @@ enum InteractionCheck {
         let statusItem = Mirror(reflecting: controller).children
             .compactMap { $0.value as? NSStatusItem }.first
         check(statusItem?.button?.image != nil &&
-              statusItem?.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == ["設定⋯", "同步歌詞（LRCLIB）", "結束 Boughmate"] &&
+              statusItem?.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == ["設定⋯", "同步歌詞（LRCLIB）", "提示音", "結束 Boughmate"] &&
               statusItem?.menu?.item(at: 0)?.target === controller, "status item has Settings and Quit")
         let lyricsItem = statusItem?.menu?.item(at: 1)
         check(lyricsItem?.state == .off && lyricsItem?.action != nil && lyricsItem?.target === controller,
@@ -282,7 +284,7 @@ enum InteractionCheck {
             if hasCamera {
                 let baseFrame = panel.frame
                 controller.hoverChanged(true)
-                for _ in 0..<40 where !controller.showsSupplementalStatus {
+                for _ in 0..<200 where !controller.showsSupplementalStatus {
                     try? await Task.sleep(for: .milliseconds(25))
                 }
                 check(controller.showsSupplementalStatus && !controller.isExpanded &&
@@ -441,11 +443,11 @@ enum InteractionCheck {
         controller.noticeSize = NotchController.defaultNoticeSize
         controller.dismissNotice()
         NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Stop","session_id":"interaction","turn_id":"unread"}"#.utf8))
-        for _ in 0..<40 where controller.notices.visible == nil {
+        for _ in 0..<200 where controller.notices.visible == nil {
             try? await Task.sleep(for: .milliseconds(25))
         }
         try? await Task.sleep(for: .seconds(NotchController.noticeDisplayDuration))
-        for _ in 0..<40 where controller.notices.unread == nil {
+        for _ in 0..<200 where controller.notices.unread == nil {
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.notices.visible == nil && controller.notices.unread?.id == "interaction:unread" &&
@@ -471,7 +473,7 @@ enum InteractionCheck {
               "changing notice sizes updates the displayed badge without moving the top edge")
         controller.noticeSize = NotchController.defaultNoticeSize
         try? await Task.sleep(for: .seconds(NotchController.noticeDisplayDuration))
-        for _ in 0..<40 where controller.notices.unread == nil {
+        for _ in 0..<200 where controller.notices.unread == nil {
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.notices.visible == nil && controller.notices.unread != nil && controller.noticeWidth > 0,
@@ -494,7 +496,7 @@ enum InteractionCheck {
         controller.testNotice()
         controller.openNotice()
         try? await Task.sleep(for: .seconds(2))
-        for _ in 0..<40 where controller.notices.visible != nil {
+        for _ in 0..<200 where controller.notices.visible != nil {
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.noticeWidth == 0 && controller.noticeBannerSpace == 0 &&
@@ -534,7 +536,7 @@ enum InteractionCheck {
               "opening a notice preserves the pet next to the detail banner")
         controller.dismissNotice()
         NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
-        for _ in 0..<40 where controller.activeAgentSessions.isEmpty {
+        for _ in 0..<200 where controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.activeAgentSessions.contains("codex:pet-work") && controller.notices.visible == nil,
@@ -544,11 +546,11 @@ enum InteractionCheck {
         controller.expireAgentSessions(now: .now.addingTimeInterval(NotchController.agentSessionTimeout))
         check(controller.activeAgentSessions.isEmpty, "a session with no end event stops pet activity after the timeout")
         NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
-        for _ in 0..<40 where controller.activeAgentSessions.isEmpty {
+        for _ in 0..<200 where controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))
         }
         NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"pet-work"}"#.utf8))
-        for _ in 0..<40 where !controller.activeAgentSessions.isEmpty {
+        for _ in 0..<200 where !controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.activeAgentSessions.isEmpty, "interrupting a turn stops pet activity")

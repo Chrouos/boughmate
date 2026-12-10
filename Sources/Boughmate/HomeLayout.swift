@@ -2,17 +2,21 @@ import Foundation
 
 struct HomeLayout: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case music, cpu, memory, battery, thermal, disk, network, codex
+        case music, cpu, memory, battery, thermal, disk, network, codex, timer
 
-        enum Group: CaseIterable { case media, system, ai }
+        enum Group: CaseIterable { case media, system, ai, tools }
 
         var group: Group {
             switch self {
             case .music: .media
             case .cpu, .memory, .battery, .thermal, .disk, .network: .system
             case .codex: .ai
+            case .timer: .tools
             }
         }
+
+        /// Read from SystemStatus, so showing the card starts sampling.
+        var isSystem: Bool { group == .system }
 
         var id: Self { self }
 
@@ -26,6 +30,7 @@ struct HomeLayout: Codable, Equatable {
             case .disk: "磁碟"
             case .network: "網路"
             case .codex: "AI 額度"
+            case .timer: "計時器"
             }
         }
 
@@ -39,6 +44,7 @@ struct HomeLayout: Codable, Equatable {
             case .disk: "internaldrive"
             case .network: "network"
             case .codex: "gauge.with.dots.needle.50percent"
+            case .timer: "timer"
             }
         }
     }

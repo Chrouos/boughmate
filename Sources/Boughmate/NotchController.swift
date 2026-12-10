@@ -105,10 +105,11 @@ enum NotchTab: String, CaseIterable {
     case music = "音樂"
     case status = "Status"
     case aiUsage = "AI Usage"
+    case timer = "計時器"
     case appManager = "App 總管"
 
     static let defaultPinnedApps: [Self] = [.music, .status]
-    static let apps: [Self] = defaultPinnedApps + [.aiUsage]
+    static let apps: [Self] = defaultPinnedApps + [.aiUsage, .timer]
 
     var icon: String {
         switch self {
@@ -116,6 +117,7 @@ enum NotchTab: String, CaseIterable {
         case .music: "music.note"
         case .status: "waveform.path"
         case .aiUsage: "chart.bar.xaxis"
+        case .timer: "timer"
         case .appManager: "square.grid.2x2"
         }
     }
@@ -312,6 +314,39 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var noticeStyle: NoticeStyle {
         didSet { defaults.set(noticeStyle.rawValue, forKey: "notifications.style") }
     }
+    @Published private(set) var alertSounds: [AlertEvent: AlertSound] = [:]
+    /// One switch over every alert sound, also in the menu bar menu for a quick mute.
+    @Published var alertSoundsEnabled = true {
+        didSet {
+            guard alertSoundsEnabled != oldValue else { return }
+            defaults.set(alertSoundsEnabled, forKey: "notifications.soundsEnabled")
+            soundsMenuItem?.state = alertSoundsEnabled ? .on : .off
+            if !alertSoundsEnabled { playingAlert?.stop() }
+        }
+    }
+    /// Held while it plays: a sound released mid-play stops.
+    private var playingAlert: NSSound?
+
+    func alertSound(for event: AlertEvent) -> AlertSound { alertSounds[event] ?? event.defaultSound }
+
+    func setAlertSound(_ sound: AlertSound, for event: AlertEvent) {
+        alertSounds[event] = sound
+        defaults.set(sound.rawValue, forKey: event.defaultsKey)
+    }
+
+    /// Plays the event's chosen sound, cutting off one still playing so alerts never pile up.
+    func playAlert(_ event: AlertEvent) {
+        guard alertSoundsEnabled else { return }
+        playAlertSound(alertSound(for: event))
+    }
+
+    func playAlertSound(_ sound: AlertSound) {
+        guard let name = sound.systemName, let source = NSSound(named: name),
+              let copy = source.copy() as? NSSound else { return }
+        playingAlert?.stop()
+        playingAlert = copy
+        copy.play()
+    }
     @Published private(set) var lastCodexEventDates: [NotchNotice.Kind: Date] = [:]
     /// When each source last sent any hook event, kept across launches so Settings can show
     /// whether a source's hooks are connected at all.
@@ -422,6 +457,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         var updated = notices
         let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project)
         guard updated.receive(notice) else { return }
+        playAlert(kind == .approval ? .approval : .reply)
         let changedVisibleNotice = notices.visible != updated.visible
         cancelNoticeExit()
         notices = updated
@@ -594,8 +630,101 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var compactDiscGap: CGFloat { max(4, min(Self.compactDiscGap, compactDiscDiameter / 4)) }
 
+    /// The circles left of the bar: the record, and a countdown beside it until it is dismissed.
     var compactDiscSpace: CGFloat {
-        !isExpanded && showsCompactDisc ? compactDiscDiameter + compactDiscGap : 0
+        isExpanded ? 0 : CGFloat(compactLeadingCount) * (compactDiscDiameter + compactDiscGap)
+    }
+
+    var showsCompactTimer: Bool { timer.isActive }
+    var showsCompactLeading: Bool { compactLeadingCount > 0 }
+    private var compactLeadingCount: Int { (showsCompactTimer ? 1 : 0) + (showsCompactDisc ? 1 : 0) }
+
+    // MARK: Timer
+
+    private static let timerDurationKey = "timer.duration"
+    private static let timerStateKey = "timer.state"
+    /// The length chosen while idle; resetting returns to it even after minutes were added.
+    private var timerLength: TimeInterval = 5 * 60
+    @Published private(set) var timer = CountdownTimer(duration: 5 * 60) {
+        didSet {
+            guard timer != oldValue else { return }
+            if timer.state == .idle, timer.duration != timerLength {
+                timerLength = timer.duration
+                defaults.set(timerLength, forKey: Self.timerDurationKey)
+            }
+            // A countdown in progress survives a quit; an idle one only keeps its length.
+            if timer.isActive, let data = try? JSONEncoder().encode(timer) {
+                defaults.set(data, forKey: Self.timerStateKey)
+            } else {
+                defaults.removeObject(forKey: Self.timerStateKey)
+            }
+            if timer.state != oldValue.state {
+                scheduleTimerEnd()
+                updateTimerAlert()
+            }
+            if timer.isActive != oldValue.isActive && !isExpanded { updatePanelSize() }
+        }
+    }
+    private var timerEndTask: Task<Void, Never>?
+    /// The finished bell pulses for a short while, then rests so it costs nothing until dismissed.
+    @Published private(set) var isTimerAlerting = false
+    private var timerAlertTask: Task<Void, Never>?
+    static let timerAlertDuration: TimeInterval = 10
+
+    func setTimerDuration(_ seconds: TimeInterval) {
+        timer = CountdownTimer(duration: CountdownTimer.clamped(seconds))
+    }
+
+    /// A start date in the past lets checks reach the end without waiting.
+    func startTimer(at date: Date = .now) { timer.start(at: date) }
+    func pauseTimer() { timer.pause(at: .now) }
+    func resetTimer() { timer = CountdownTimer(duration: timerLength) }
+    func addTimerTime(_ seconds: TimeInterval) { timer.add(seconds) }
+
+    /// Clicking the countdown beside the bar opens its page; a finished one is dismissed on the way.
+    func showTimer() {
+        if timer.state == .finished { resetTimer() }
+        open(.timer)
+    }
+
+    /// Opens the panel on one page, as clicking the record or the countdown beside the bar does.
+    func open(_ tab: NotchTab) {
+        selectedTab = tab
+        if !isExpanded {
+            hoverTask?.cancel()
+            setExpanded(true)
+        }
+    }
+
+    /// One task sleeps until the end date; nothing ticks while the countdown runs.
+    private func scheduleTimerEnd() {
+        timerEndTask?.cancel()
+        timerEndTask = nil
+        guard case .running(let end) = timer.state else { return }
+        timerEndTask = Task { [weak self] in
+            let delay = max(0, end.timeIntervalSinceNow)
+            do { try await Task.sleep(for: .seconds(delay), clock: .continuous) } catch { return }
+            guard let self, !Task.isCancelled, self.timer.state == .running(end: end) else { return }
+            self.timer.state = .finished
+            self.playAlert(.timer)
+            self.peek()
+        }
+    }
+
+    /// Its own task: finishing replaces the end task, which would otherwise cut the pulse short.
+    private func updateTimerAlert() {
+        timerAlertTask?.cancel()
+        timerAlertTask = nil
+        guard timer.state == .finished else {
+            isTimerAlerting = false
+            return
+        }
+        isTimerAlerting = true
+        timerAlertTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(Self.timerAlertDuration)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.isTimerAlerting = false
+        }
     }
 
     private var showsCompactMusicText: Bool {
@@ -613,9 +742,15 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         CompactAIReadings(codex: codexSnapshot?.windows ?? [], claude: claudeUsage?.windows ?? [])
     }
 
+    /// When a Claude Code window resets, so the summary redraws then and drops the stale reading.
+    var compactAIResetDates: [Date] {
+        (claudeUsage?.windows ?? []).compactMap { $0.resetsAt.map(Date.init(timeIntervalSince1970:)) }
+            .filter { $0 > .now }.sorted()
+    }
+
     /// Codex is asked for its quota only while the collapsed summary shows it and someone can read it.
     var compactCodexRefreshInterval: Int? {
-        displayedCompactMetrics.contains(.codex) && canReadPanel ? codexRefreshMinutes : nil
+        displayedCompactMetrics.contains(.codex) && canReadPanel && !isTucked ? codexRefreshMinutes : nil
     }
 
     var hasStatusPreview: Bool { compactContent != .music && compactContent != .none }
@@ -658,18 +793,23 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private var automaticStatusWidth: CGFloat { compactStatusLayout.automaticWidth }
 
-    var compactStatusWidthRange: ClosedRange<CGFloat> {
-        let minimum = compactStatusLayout.minimumWidth
+    var compactStatusWidthRange: ClosedRange<CGFloat> { compactStatusWidthRange(for: compactStatusLayout) }
+
+    func compactStatusWidthRange(for layout: CompactStatusLayout) -> ClosedRange<CGFloat> {
         let available = max(cameraWidth, availablePanelWidth - 2 * compactDiscSpace)
-        let lower = min(available, minimum)
-        return lower...max(lower, min(available, automaticStatusWidth + 220))
+        let lower = min(available, layout.minimumWidth)
+        return lower...max(lower, min(available, layout.automaticWidth + 220))
+    }
+
+    /// The summary width for a set of metrics with the user's width adjustment, so the Status
+    /// page can preview its own metrics while the bar shows the AI quotas.
+    func compactStatusWidth(for layout: CompactStatusLayout) -> CGFloat {
+        let range = compactStatusWidthRange(for: layout)
+        return min(range.upperBound, max(range.lowerBound, layout.automaticWidth + compactStatusWidthOffset))
     }
 
     var compactStatusWidth: CGFloat {
-        get {
-            let range = compactStatusWidthRange
-            return min(range.upperBound, max(range.lowerBound, automaticStatusWidth + compactStatusWidthOffset))
-        }
+        get { compactStatusWidth(for: compactStatusLayout) }
         set {
             let range = compactStatusWidthRange
             compactStatusWidthOffset = min(range.upperBound, max(range.lowerBound, newValue)) - automaticStatusWidth
@@ -960,8 +1100,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var hotKeys: GlobalHotKeys?
     private static let toggleHotKeyID: UInt32 = 1
     private static let escapeHotKeyID: UInt32 = 2
-    private static let tabHotKeyIDs: [UInt32] = [11, 12, 13, 14, 15]
-    private static let tabKeyCodes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5]
+    /// Home, every app pinned, and App Manager: one key per tab the selector can show.
+    private static let tabHotKeyIDs: [UInt32] = [11, 12, 13, 14, 15, 16]
+    private static let tabKeyCodes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6]
 
     /// The tabs in the expanded panel's selector, in order.
     var selectorTabs: [NotchTab] { [.home] + pinnedApps + [.appManager] }
@@ -1017,6 +1158,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var lyricsMenuItem: NSMenuItem?
+    private var soundsMenuItem: NSMenuItem?
     private var displayID: NSNumber?
     private var displayOptionsByNumber: [NSNumber: DisplayOption] = [:]
     private var hoverTask: Task<Void, Never>?
@@ -1091,6 +1233,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         pinnedApps = savedApps.map { names in NotchTab.apps.filter { names.contains($0.rawValue) } }
             ?? NotchTab.defaultPinnedApps
         homeShowsCodex = defaults.object(forKey: "home.ai.codex") as? Bool ?? true
+        if let savedLength = defaults.object(forKey: Self.timerDurationKey) as? Double {
+            timerLength = CountdownTimer.clamped(savedLength)
+        }
+        timer = defaults.data(forKey: Self.timerStateKey)
+            .flatMap { try? JSONDecoder().decode(CountdownTimer.self, from: $0) }?
+            .restored(at: .now) ?? CountdownTimer(duration: timerLength)
         homeShowsClaude = defaults.object(forKey: "home.ai.claude") as? Bool ?? true
         let savedRefreshInterval = defaults.integer(forKey: "codex.usage.refreshMinutes")
         codexRefreshMinutes = CodexUsage.refreshIntervals.contains(savedRefreshInterval)
@@ -1182,11 +1330,17 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             return min(Self.noticeSizeRange.upperBound, max(Self.noticeSizeRange.lowerBound, CGFloat(value.rounded())))
         } ?? legacyNoticeSize[defaults.string(forKey: "notifications.badgeSize") ?? ""] ?? Self.defaultNoticeSize
         noticeStyle = defaults.string(forKey: "notifications.style").flatMap(NoticeStyle.init(rawValue:)) ?? .glass
+        alertSoundsEnabled = defaults.object(forKey: "notifications.soundsEnabled") as? Bool ?? true
+        alertSounds = Dictionary(uniqueKeysWithValues: AlertEvent.allCases.map { event in
+            (event, defaults.string(forKey: event.defaultsKey).flatMap(AlertSound.init(rawValue:)) ?? event.defaultSound)
+        })
         autoHide = defaults.object(forKey: Self.autoHideKey) as? Bool ?? false
         hidesInFullScreen = defaults.bool(forKey: Self.hidesInFullScreenKey)
         panelShortcut = defaults.string(forKey: Self.panelShortcutKey).flatMap(PanelShortcut.init(rawValue:)) ?? .off
         showsOnboarding = !defaults.bool(forKey: Self.onboardingKey)
         super.init()
+        // A countdown restored from the last launch keeps counting toward its end date.
+        scheduleTimerEnd()
 
         if legacyMusic != nil || legacyMetric != nil {
             if let legacyMusic {
@@ -1338,6 +1492,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lyricsItem.state = lyricsEnabled ? .on : .off
         menu.addItem(lyricsItem)
         lyricsMenuItem = lyricsItem
+        // Sounds can be switched off in one click, without opening Settings.
+        let soundsItem = NSMenuItem(title: settingsLanguage.text("提示音"), action: #selector(toggleAlertSounds),
+                                    keyEquivalent: "")
+        soundsItem.target = self
+        soundsItem.state = alertSoundsEnabled ? .on : .off
+        menu.addItem(soundsItem)
+        soundsMenuItem = soundsItem
         menu.addItem(.separator())
         let quit = NSMenuItem(title: settingsLanguage.text("結束 Boughmate"), action: #selector(NSApplication.terminate(_:)),
                               keyEquivalent: "q")
@@ -1348,6 +1509,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc private func toggleLyrics() {
         lyricsEnabled.toggle()
+    }
+
+    @objc private func toggleAlertSounds() {
+        alertSoundsEnabled.toggle()
     }
 
     private var visibleHomeCards: [HomeLayout.Card] {
@@ -1386,7 +1551,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let statusIsVisible = isExpanded && selectedTab == .status
         let homeCards = visibleHomeCards
         let homeKinds = homeCards.map(\.kind) + visibleGalleryKinds
-        let displaysStatus = statusIsVisible || homeKinds.contains { $0 != .music && $0 != .codex } ||
+        let displaysStatus = statusIsVisible || homeKinds.contains(where: \.isSystem) ||
             (!isExpanded && showsStatusSummary && displayedCompactMetrics.contains(where: \.isSystem))
         let compactShowsDetails = !isExpanded && showsStatusSummary &&
             (displayedCompactMetrics.contains(.disk) || displayedCompactMetrics.contains(.network))
@@ -1733,6 +1898,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         case .appManager:
             pageWidth = NotchView.appManagerWidth
             pageHeight = NotchView.appManagerHeight
+        case .timer:
+            pageWidth = 440
+            pageHeight = NotchTimerView.contentHeight
         case .aiUsage:
             pageWidth = 488
             pageHeight = NotchAIUsageView.contentHeight
@@ -1748,7 +1916,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let expandedWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))
         let expandedHeight = topInset + NotchView.headerHeight + pageHeight
         let contentHeight = showsCompactText ? Self.compactTextHeight :
-            (showsCompactDisc && minimumWidth == 0 ? compactDiscDiameter : 0)
+            (showsCompactLeading && minimumWidth == 0 ? compactDiscDiameter : 0)
         let compactHeight: CGFloat
         if showsStatusSummary {
             compactHeight = compactStatusBaseHeight + (showsSupplementalStatus ? compactStatusRevealHeight : 0)

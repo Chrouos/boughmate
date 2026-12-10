@@ -570,6 +570,8 @@ struct NotchHomeView: View {
                 musicCard
             } else if card.kind == .codex {
                 codexCard
+            } else if card.kind == .timer {
+                HomeTimerCard(controller: controller, card: card, interactive: !isEditing && !preview)
             } else {
                 HomeMetricCard(card: card, snapshot: status.snapshot, history: status.history, tone: tone,
                                title: card.kind == .disk ? language.text("磁碟可用空間") : language.text(card.kind.title),
@@ -582,9 +584,11 @@ struct NotchHomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
             // An opaque base keeps the edit grid from showing through the tinted card.
+            let fill = card.kind == .timer ? NotchTimerView.tint.opacity(0.08) : tone.cardFill
+            let border = card.kind == .timer ? NotchTimerView.tint.opacity(0.18) : tone.cardBorder
             shape.fill(.black)
-                .overlay { shape.fill(tone.cardFill) }
-                .overlay { shape.strokeBorder(tone.cardBorder) }
+                .overlay { shape.fill(fill) }
+                .overlay { shape.strokeBorder(border) }
         }
         // Content that outgrows a small card must not draw over its neighbour.
         .clipShape(shape)
@@ -948,7 +952,7 @@ struct NotchHomeView: View {
             let codex = controller.homeShowsCodex ? controller.codexSnapshot?.windows ?? [] : []
             let claude = controller.homeShowsClaude ? controller.claudeUsage?.windows.filter { !$0.isExpired(at: .now) } ?? [] : []
             return .codex((codex + claude).map(\.usedPercent).max())
-        case .music: return .unavailable
+        case .music, .timer: return .unavailable
         }
     }
 
@@ -959,7 +963,7 @@ struct NotchHomeView: View {
         case .memory: return snapshot?.memory.map { Double($0.used) / Double($0.total) }
         case .battery: return snapshot?.battery?.fraction
         case .disk: return snapshot?.disk?.usedFraction
-        case .music, .thermal, .network, .codex: return nil
+        case .music, .thermal, .network, .codex, .timer: return nil
         }
     }
 
@@ -973,7 +977,7 @@ struct NotchHomeView: View {
         case .thermal:
             return snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
         case .disk: return snapshot?.disk.map { NotchStatusView.diskSpace($0.free) } ?? "—"
-        case .network, .codex: return "—"
+        case .network, .codex, .timer: return "—"
         }
     }
 }

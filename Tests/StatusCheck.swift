@@ -28,6 +28,26 @@ enum StatusCheck {
                      "a saturated 10GbE link is not mistaken for a restart")
 
         let now = Date(timeIntervalSince1970: 1_000)
+        var countdown = CountdownTimer(duration: 300)
+        precondition(!countdown.isActive && countdown.remaining(at: now) == 300)
+        countdown.start(at: now)
+        precondition(countdown.remaining(at: now + 60) == 240 && countdown.fractionLeft(at: now + 60) == 0.8)
+        countdown.pause(at: now + 60)
+        precondition(countdown.remaining(at: now + 600) == 240, "a paused countdown holds its time")
+        countdown.start(at: now + 600)
+        precondition(countdown.state == .running(end: now + 840), "resuming continues from the time left")
+        countdown.add(60)
+        precondition(countdown.state == .running(end: now + 900) && countdown.duration == 360,
+                     "added time lengthens the ring so it stays in range")
+        precondition(countdown.remaining(at: now + 2_000) == 0)
+        var idle = CountdownTimer(duration: 60)
+        idle.add(-60)
+        precondition(idle.duration == 60, "the countdown keeps at least a minute")
+        precondition(CountdownTimer.clock(65) == "1:05" && CountdownTimer.clock(3_723) == "1:02:03")
+        precondition(CountdownTimer.clock(59.2) == "1:00", "the clock rounds up so it never shows 0:00 early")
+        precondition(CountdownTimer.badge(125) == "3" && CountdownTimer.badge(45) == "45",
+                     "the badge shows minutes left, then seconds in the last minute")
+
         let quotas = CompactAIReadings(
             codex: [.init(usedPercent: 30, windowDurationMins: 300, resetsAt: 900),
                     .init(usedPercent: 55, windowDurationMins: 10_080, resetsAt: nil)],
