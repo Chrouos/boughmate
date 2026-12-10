@@ -83,8 +83,8 @@ struct NotchSettingsView: View {
         updateSettings
     }
 
-    /// A first-launch checklist of the steps that need the person: a permission, and choices that
-    /// live on other pages. It stays until they press Done.
+    /// A first-launch note with the one step the sidebar cannot reach: the Accessibility permission,
+    /// granted in System Settings. It stays until they press Done.
     private var onboarding: some View {
         Section {
             Text(tr("Boughmate 住在螢幕頂端的瀏海。點一下展開，右鍵或選單列圖示可回到設定。"))
@@ -98,16 +98,6 @@ struct NotchSettingsView: View {
                 }
             } label: {
                 onboardingStep(tr("輔助使用權限"), detail: tr("在其他 App 中也能按 Esc 收合面板。"))
-            }
-            LabeledContent {
-                Button(tr("前往瀏海設定")) { controller.settingsCategory = .notch }
-            } label: {
-                onboardingStep(tr("收合時顯示"), detail: tr("選擇收合時顯示音樂、系統狀態或兩者自動切換。"))
-            }
-            LabeledContent {
-                Button(tr("前往通知設定")) { controller.settingsCategory = .notifications }
-            } label: {
-                onboardingStep(tr("AI 通知"), detail: tr("開啟來源就會自動設定 hook，Codex 或 Claude Code 回覆、等待批准時通知你。"))
             }
             HStack {
                 Spacer()

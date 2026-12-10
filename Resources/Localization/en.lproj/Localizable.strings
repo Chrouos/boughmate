@@ -286,12 +286,7 @@
 "開啟系統設定" = "Open System Settings";
 "輔助使用權限" = "Accessibility Permission";
 "在其他 App 中也能按 Esc 收合面板。" = "Lets Esc collapse the panel while you use another app.";
-"前往瀏海設定" = "Go to Notch";
-"選擇收合時顯示音樂、系統狀態或兩者自動切換。" = "Choose music, system status, or automatic switching for the collapsed panel.";
-"前往通知設定" = "Go to Notifications";
-"AI 通知" = "AI Notifications";
 "開始使用" = "Get Started";
-"開啟來源就會自動設定 hook，Codex 或 Claude Code 回覆、等待批准時通知你。" = "Turn on a source and its hooks are set up for you, so you hear when Codex or Claude Code replies or needs approval.";
 "Claude Code 透過狀態列回報額度" = "Claude Code reports its limits through its status line";
 "hook 指向其他位置的 Boughmate" = "The hooks point to another copy of Boughmate";
 "寫入設定檔，原檔另存為 .boughmate-backup" = "Writes the settings file and keeps the original as .boughmate-backup";
