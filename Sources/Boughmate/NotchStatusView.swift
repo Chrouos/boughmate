@@ -128,11 +128,13 @@ struct NotchStatusView: View {
         fraction?.formatted(.percent.precision(.fractionLength(0))) ?? "—"
     }
 
+    /// Memory counts in binary units but reads "GB", as in Activity Monitor and About This Mac,
+    /// so a 16 GB Mac shows 16 and the unit matches the disk and network readings beside it.
     static func memoryValue(_ memory: SystemStatus.Memory) -> String {
         let gibibyte = 1_073_741_824.0
         let used = (Double(memory.used) / gibibyte).formatted(.number.precision(.fractionLength(1)))
         let total = (Double(memory.total) / gibibyte).formatted(.number.precision(.fractionLength(0...1)))
-        return "\(used)/\(total) GiB"
+        return "\(used)/\(total) GB"
     }
 
     static func powerLabel(_ battery: SystemStatus.Battery, language: SettingsLanguage) -> String {

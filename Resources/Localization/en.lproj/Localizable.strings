@@ -66,7 +66,7 @@
 "無法取得帳號資訊" = "Account details unavailable";
 "Codex 尚未登入" = "Codex is signed out";
 "ChatGPT 帳號未提供電子郵件" = "No email for this ChatGPT account";
-"已使用" = "Used";
+"剩餘" = "Left";
 "在音樂 App 開始播放" = "Start playing in a music app";
 "已回覆" = "replied";
 "等待批准" = "needs approval";

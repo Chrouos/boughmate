@@ -1109,6 +1109,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(receiveClaudeUsage(_:)), name: ClaudeUsage.updated, object: nil
         )
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            workspace.addObserver(self, selector: #selector(workspaceVisibilityChanged(_:)), name: name, object: nil)
+        }
         reloadClaudeUsage()
         installStatusItem()
         updatePanelObservation()
@@ -1124,6 +1129,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func applicationWillTerminate(_ notification: Notification) {
         DistributedNotificationCenter.default().removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         agentSessionExpiry?.cancel()
         noticeTimeout?.cancel()
         noticeLifetimeTask?.cancel()
@@ -1184,6 +1190,23 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             (!isExpanded && observesCompactMusic)
     }
 
+    /// The displays are off, or another user has the session, so nothing on screen can show a reading.
+    private var areScreensAsleep = false
+    private var isSessionInactive = false
+    private var canReadPanel: Bool { !areScreensAsleep && !isSessionInactive }
+
+    @objc private func workspaceVisibilityChanged(_ notification: Notification) {
+        let couldRead = canReadPanel
+        switch notification.name {
+        case NSWorkspace.screensDidSleepNotification: areScreensAsleep = true
+        case NSWorkspace.screensDidWakeNotification: areScreensAsleep = false
+        case NSWorkspace.sessionDidResignActiveNotification: isSessionInactive = true
+        case NSWorkspace.sessionDidBecomeActiveNotification: isSessionInactive = false
+        default: return
+        }
+        if canReadPanel != couldRead { updatePanelObservation() }
+    }
+
     private func updatePanelObservation() {
         let statusIsVisible = isExpanded && selectedTab == .status
         let homeCards = visibleHomeCards
@@ -1193,7 +1216,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let compactShowsDetails = !isExpanded && resolvedCompactContent == .status &&
             (compactStatusMetrics.contains(.disk) || compactStatusMetrics.contains(.network))
         let homeShowsDetails = homeKinds.contains(.disk) || homeKinds.contains(.network)
-        systemStatus.setActive(displaysStatus,
+        // Sampling stops while the displays sleep: no one can read the panel, and it saves power.
+        systemStatus.setActive(displaysStatus && canReadPanel,
                                includesStorageAndNetwork: statusIsVisible || compactShowsDetails || homeShowsDetails,
                                showsTrends: homeCards.contains { card in
                                    card.width >= 3 && [.cpu, .memory, .network].contains(card.kind)

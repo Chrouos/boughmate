@@ -124,9 +124,15 @@ struct NotchPetBadge: View {
     }
     private var mail: NotchNotice? { controller.notices.isReviewing ? nil : notice }
 
+    /// Memory above this share of the total also makes the pet run. It is read in every sample
+    /// already, so watching it costs no extra sampling.
+    static let memoryWarningFraction = 0.8
+
     private var warning: Bool {
         guard let snapshot = status.snapshot else { return false }
-        return (snapshot.cpu ?? 0) >= 0.9 || StatusTone.thermal(snapshot.thermal) == .critical ||
+        let memoryFraction = snapshot.memory.map { $0.total > 0 ? Double($0.used) / Double($0.total) : 0 } ?? 0
+        return (snapshot.cpu ?? 0) >= 0.9 || memoryFraction > Self.memoryWarningFraction ||
+            StatusTone.thermal(snapshot.thermal) == .critical ||
             StatusTone.battery(snapshot.battery) == .critical || StatusTone.disk(snapshot.disk) == .critical
     }
 

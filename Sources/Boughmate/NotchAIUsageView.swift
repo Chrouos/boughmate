@@ -3,7 +3,9 @@ import SwiftUI
 struct NotchAIUsageView: View {
     @ObservedObject var controller: NotchController
 
-    static let contentHeight: CGFloat = 184
+    /// Two services side by side do not fit the panel width, so each card stacks its readings
+    /// below the name; this height shows both cards without scrolling.
+    static let contentHeight: CGFloat = 230
     static let tint = Color(red: 0.57, green: 0.88, blue: 0.75)
     static let claudeTint = Color(red: 1, green: 0.66, blue: 0.48)
 
@@ -160,12 +162,12 @@ struct NotchAIUsageView: View {
 
     private func gauge(_ window: AIUsageWindow, now: Date, isExpired: Bool) -> some View {
         let tone: StatusTone = isExpired ? .unavailable : .codex(window.usedPercent)
-        let remaining = max(0, 100 - window.usedPercent)
+        let remaining = format.remaining(window)
         let reset = isExpired ? language.text("讀值已過期") : format.reset(window, now: now)
         return HStack(spacing: 8) {
-            CodexUsageRing(fraction: window.usedPercent / 100, tint: tone.tint, lineWidth: 4) {
-                // The ring shows how much is used, so it carries its unit next to the remaining line.
-                Text(verbatim: format.percent(window.usedPercent))
+            // Like the battery, the ring and its number show what is left; the line beside it says how much is used.
+            CodexUsageRing(fraction: remaining / 100, tint: tone.tint, lineWidth: 4) {
+                Text(verbatim: format.percent(remaining))
                     .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(tone.valueColor)
                     .lineLimit(1)
@@ -176,7 +178,7 @@ struct NotchAIUsageView: View {
                 // Short titles ("每週", "5 小時") let two windows share the row beside the name.
                 Text(verbatim: format.shortTitle(window))
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
-                Text(verbatim: language.format("剩餘 %@", format.percent(remaining)))
+                Text(verbatim: language.format("已使用 %@", format.percent(window.usedPercent)))
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.72))
                 if let reset {
@@ -355,6 +357,11 @@ struct CodexUsageFormat {
         }
     }
 
+    /// What is left of a window, the figure every usage view leads with.
+    func remaining(_ window: AIUsageWindow) -> Double {
+        min(100, max(0, 100 - window.usedPercent))
+    }
+
     func percent(_ value: Double, symbol: Bool = true) -> String {
         let text = (value / 100).formatted(.percent.precision(.fractionLength(0)).locale(language.locale))
         return symbol ? text : text.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces)
@@ -395,7 +402,8 @@ struct CodexUsageFormat {
     }
 
     func accessibilitySummary(_ window: AIUsageWindow, detail: String?) -> String {
-        [title(window), language.format("已使用 %@", percent(window.usedPercent)), detail]
+        [title(window), language.format("剩餘 %@", percent(remaining(window))),
+         language.format("已使用 %@", percent(window.usedPercent)), detail]
             .compactMap { $0 }
             .joined(separator: ", ")
     }

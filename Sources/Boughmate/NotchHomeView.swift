@@ -741,17 +741,17 @@ struct NotchHomeView: View {
                             if readings.count == 1, let reading = readings.first {
                                 // One limit on a tall card: lead with the percentage, then the meter and reset time.
                                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                    Text(verbatim: format.percent(reading.window.usedPercent))
+                                    Text(verbatim: format.percent(format.remaining(reading.window)))
                                         .font(.system(size: height >= 160 ? 30 : 24, weight: .semibold, design: .rounded)
                                             .monospacedDigit())
                                         .foregroundStyle(StatusTone.codex(reading.window.usedPercent).valueColor)
-                                    Text(verbatim: format.shortTitle(reading.window) + " · " + language.text("已使用"))
+                                    Text(verbatim: format.shortTitle(reading.window) + " · " + language.text("剩餘"))
                                         .font(.system(size: 10, weight: .medium))
                                         .foregroundStyle(.white.opacity(0.6))
                                 }
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
-                                codexMeter(reading.window)
+                                codexMeter(reading.window, format: format)
                                 if let reset = format.reset(reading.window, now: context.date) {
                                     Text(verbatim: reset)
                                         .font(.system(size: 9).monospacedDigit())
@@ -793,8 +793,15 @@ struct NotchHomeView: View {
                         }
                     } else {
                         let label = tightest.map { ($0.entry.shortName) + " · " + format.shortTitle($0.window) }
-                        let value = tightest.map { format.percent($0.window.usedPercent) } ?? "—"
+                        let value = tightest.map { format.percent(format.remaining($0.window)) } ?? "—"
+                        // The roomiest form says the figure is what is left; narrower ones keep the figure alone.
+                        let remainingValue = tightest.map { language.format("剩餘 %@", format.percent(format.remaining($0.window))) }
                         ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 7) {
+                                aiIcon(lead, tone: tone)
+                                cardLabels(title: label ?? title, value: remainingValue ?? value, tone: tone)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
                             HStack(spacing: 7) {
                                 aiIcon(lead, tone: tone)
                                 cardLabels(title: label ?? title, value: value, tone: tone)
@@ -845,12 +852,12 @@ struct NotchHomeView: View {
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.72))
                 Spacer(minLength: 4)
-                Text(verbatim: format.percent(window.usedPercent))
+                Text(verbatim: language.format("剩餘 %@", format.percent(format.remaining(window))))
                     .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(tone.valueColor)
                     .layoutPriority(1)
             }
-            codexMeter(window)
+            codexMeter(window, format: format)
             if showsReset, let reset = format.reset(window, now: now) {
                 Text(verbatim: reset)
                     .font(.system(size: 9).monospacedDigit())
@@ -861,13 +868,14 @@ struct NotchHomeView: View {
         .minimumScaleFactor(0.8)
     }
 
-    private func codexMeter(_ window: AIUsageWindow) -> some View {
+    /// Fills with what is left, like the battery bar, so it empties as the limit runs out.
+    private func codexMeter(_ window: AIUsageWindow, format: CodexUsageFormat) -> some View {
         let tone = StatusTone.codex(window.usedPercent)
         return GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.1))
                 Capsule().fill(tone.tint.gradient)
-                    .frame(width: geometry.size.width * min(max(window.usedPercent / 100, 0), 1))
+                    .frame(width: geometry.size.width * format.remaining(window) / 100)
             }
         }
         .frame(height: 5)
