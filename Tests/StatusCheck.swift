@@ -84,5 +84,47 @@ enum StatusCheck {
         precondition(status.snapshot?.disk == nil && status.snapshot?.network == nil)
         status.setActive(false)
         print("PASS system status CPU and network deltas, disk capacity, live sampling, and lifecycle")
+
+        // The pet's pose, checked against the table in docs/module/pet.md.
+        typealias Badge = NotchPetBadge
+        func reading(cpu: Double = 0.2, memory: Double = 0.5, battery: SystemStatus.Battery? = nil,
+                     thermal: ProcessInfo.ThermalState = .nominal, diskFree: UInt64? = nil) -> SystemStatus.Snapshot {
+            SystemStatus.Snapshot(cpu: cpu, memory: .init(used: UInt64(memory * 1000), total: 1000), battery: battery,
+                                  thermal: thermal, disk: diskFree.map { .init(free: $0, total: 100) }, network: nil)
+        }
+        func pose(_ snapshot: SystemStatus.Snapshot?, mail: Bool = false, poked: Bool = false, held: Bool = true,
+                  lowPower: Bool = false, working: Bool = false) -> NotchPetPose {
+            Badge.pose(hasMail: mail, isPoked: poked, snapshot: snapshot, hasLastedLongEnough: held,
+                       isLowPowerMode: lowPower, agentsAreWorking: working)
+        }
+        let plugged = SystemStatus.Battery(fraction: 0.05, isCharging: false, isPluggedIn: true)
+        func onBattery(_ fraction: Double) -> SystemStatus.Battery { .init(fraction: fraction, isCharging: false) }
+
+        // Strain: each limit alone, and just under each.
+        precondition(Badge.isStrained(reading(cpu: 0.9)) && !Badge.isStrained(reading(cpu: 0.89)))
+        precondition(Badge.isStrained(reading(memory: 0.81)) && !Badge.isStrained(reading(memory: 0.8)))
+        precondition(Badge.isStrained(reading(thermal: .critical)) && !Badge.isStrained(reading(thermal: .serious)))
+        precondition(Badge.isStrained(reading(diskFree: 5)) && !Badge.isStrained(reading(diskFree: 6)))
+        precondition(!Badge.isStrained(reading(battery: onBattery(0.05))), "a low battery is not strain")
+        precondition(!Badge.isStrained(nil), "no sample, no strain")
+
+        // Order: mail, poke, low-battery sleep, run, walk, sleep.
+        let strained = reading(cpu: 0.96, memory: 0.84)
+        precondition(pose(strained, mail: true, poked: true) == .mail)
+        precondition(pose(strained, poked: true) == .poke)
+        precondition(pose(reading(cpu: 0.96, battery: onBattery(0.10)), working: true) == .sleep,
+                     "a battery at 10% sleeps over running and working")
+        precondition(pose(reading(battery: onBattery(0.11)), working: true) == .walk)
+        precondition(pose(strained, working: true) == .run, "strain runs over working")
+        precondition(pose(strained, held: false, working: true) == .walk, "strain waits 4 seconds")
+        precondition(pose(reading(), working: true) == .walk && pose(reading()) == .sleep && pose(nil) == .sleep)
+
+        // Running waits for power.
+        precondition(pose(reading(cpu: 0.96, battery: onBattery(0.19))) == .sleep, "below 20% on battery it does not run")
+        precondition(pose(reading(cpu: 0.96, battery: onBattery(0.19)), working: true) == .walk)
+        precondition(pose(reading(cpu: 0.96, battery: onBattery(0.20))) == .run)
+        precondition(pose(reading(cpu: 0.96, battery: plugged)) == .run, "plugged in, any charge runs")
+        precondition(pose(strained, lowPower: true) == .sleep, "Low Power Mode stops the run")
+        print("PASS pet poses follow mail, poke, battery, strain, and work in order")
     }
 }

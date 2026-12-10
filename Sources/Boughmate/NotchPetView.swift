@@ -130,32 +130,43 @@ struct NotchPetBadge: View {
     /// On battery, running stops below this charge, so a steady animation does not drain it further.
     static let runBatteryFloor = 0.2
 
-    private var warning: Bool {
-        guard let snapshot = status.snapshot else { return false }
+    private var warning: Bool { Self.isStrained(status.snapshot) }
+
+    private var pose: NotchPetPose {
+        Self.pose(hasMail: mail != nil, isPoked: pokeStarted.wrappedValue != nil && pet.motion(.poke) != nil,
+                  snapshot: status.snapshot, hasLastedLongEnough: strained.wrappedValue,
+                  isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                  agentsAreWorking: !controller.activeAgentSessions.isEmpty)
+    }
+
+    /// A reading past the limit that makes the pet run. Without a sample, nothing is strained.
+    static func isStrained(_ snapshot: SystemStatus.Snapshot?) -> Bool {
+        guard let snapshot else { return false }
         let memoryFraction = snapshot.memory.map { $0.total > 0 ? Double($0.used) / Double($0.total) : 0 } ?? 0
-        return (snapshot.cpu ?? 0) >= 0.9 || memoryFraction > Self.memoryWarningFraction ||
+        return (snapshot.cpu ?? 0) >= 0.9 || memoryFraction > memoryWarningFraction ||
             StatusTone.thermal(snapshot.thermal) == .critical || StatusTone.disk(snapshot.disk) == .critical
     }
 
-    /// The battery is nearly empty and not charging, so the pet sleeps to match.
-    private var batteryDepleted: Bool {
-        StatusTone.battery(status.snapshot?.battery) == .critical
+    /// Picks the pose, first match wins, in the order of the table in docs/module/pet.md.
+    /// `hasLastedLongEnough` says the strain has held for the 4 seconds the pet waits.
+    static func pose(hasMail: Bool, isPoked: Bool, snapshot: SystemStatus.Snapshot?, hasLastedLongEnough: Bool,
+                     isLowPowerMode: Bool, agentsAreWorking: Bool) -> NotchPetPose {
+        if hasMail { return .mail }
+        if isPoked { return .poke }
+        // A nearly empty battery that is not charging puts the pet to sleep.
+        if StatusTone.battery(snapshot?.battery) == .critical { return .sleep }
+        if hasLastedLongEnough && isStrained(snapshot) && canRun(battery: snapshot?.battery, isLowPowerMode: isLowPowerMode) {
+            return .run
+        }
+        return agentsAreWorking ? .walk : .sleep
     }
 
-    /// Running animates without pause, so it waits for power: plugged in, or a battery above
-    /// the floor, and Low Power Mode off.
-    private var canRun: Bool {
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { return false }
-        guard let battery = status.snapshot?.battery, battery.isOnBattery else { return true }
-        return battery.fraction >= Self.runBatteryFloor
-    }
-
-    private var pose: NotchPetPose {
-        if mail != nil { return .mail }
-        if pokeStarted.wrappedValue != nil && pet.motion(.poke) != nil { return .poke }
-        if batteryDepleted { return .sleep }
-        if strained.wrappedValue && canRun { return .run }
-        return controller.activeAgentSessions.isEmpty ? .sleep : .walk
+    /// Running animates without pause, so it waits for power: plugged in, or a battery at or
+    /// above the floor, and Low Power Mode off.
+    static func canRun(battery: SystemStatus.Battery?, isLowPowerMode: Bool) -> Bool {
+        if isLowPowerMode { return false }
+        guard let battery, battery.isOnBattery else { return true }
+        return battery.fraction >= runBatteryFloor
     }
 
     var body: some View {
