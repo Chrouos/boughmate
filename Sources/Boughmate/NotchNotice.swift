@@ -16,51 +16,6 @@ enum NoticeStyle: String, CaseIterable {
     }
 }
 
-/// A macOS system sound for an event, or silence.
-enum AlertSound: String, CaseIterable {
-    case none, pop, ping, glass, tink, purr, hero, submarine, bottle
-
-    var title: String {
-        switch self {
-        case .none: "無"
-        case .pop: "啵"
-        case .ping: "叮"
-        case .glass: "玻璃"
-        case .tink: "輕敲"
-        case .purr: "呼嚕"
-        case .hero: "英雄"
-        case .submarine: "潛水艇"
-        case .bottle: "瓶子"
-        }
-    }
-
-    /// The file name under /System/Library/Sounds.
-    var systemName: String? { self == .none ? nil : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
-}
-
-/// The events that can make a sound, each with its own choice in Notifications settings.
-enum AlertEvent: String, CaseIterable {
-    case approval, reply, timer
-
-    var title: String {
-        switch self {
-        case .approval: "需要批准"
-        case .reply: "回覆完成"
-        case .timer: "計時器時間到"
-        }
-    }
-
-    var defaultSound: AlertSound {
-        switch self {
-        case .approval: .ping
-        case .reply: .pop
-        case .timer: .glass
-        }
-    }
-
-    var defaultsKey: String { "notifications.sound.\(rawValue)" }
-}
-
 struct NotchNotice: Equatable {
     enum Source: String, CaseIterable {
         case codex, claude

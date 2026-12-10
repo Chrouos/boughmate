@@ -139,7 +139,7 @@ struct BelowNotchLyricsView: View {
     var body: some View {
         if controller.showsLyricsBelowNotch {
             let playback = controller.lyrics
-            TimelineView(.animation(minimumInterval: 0.25, paused: playback.track?.playing == false)) { context in
+            TimelineView(.steady(every: 0.25, paused: playback.track?.playing == false)) { context in
                 AnimatedLyricLine(line: playback.lyrics?.line(at: playback.position(at: context.date)),
                                   style: controller.lyricTransition, height: 26)
                     .font(.system(size: 14, weight: .semibold))
@@ -168,16 +168,6 @@ struct NotchView: View {
     private var language: SettingsLanguage { controller.settingsLanguage }
 
     private var accent: Color { controller.playbackTheme.accent }
-
-    private var compactTimerLabel: String {
-        let timer = controller.timer
-        let remaining = CountdownTimer.clock(timer.remaining(at: .now))
-        return switch timer.state {
-        case .finished: language.text("計時器時間到，展開計時器")
-        case .paused: language.format("計時器已暫停，剩餘 %@", remaining)
-        default: language.format("計時器剩餘 %@", remaining)
-        }
-    }
 
     private func pageTint(_ tab: NotchTab) -> Color {
         switch tab {
@@ -275,18 +265,15 @@ struct NotchView: View {
                 // The countdown sits outermost so the record keeps its place against the bar.
                 HStack(spacing: controller.compactDiscGap) {
                     if controller.showsCompactTimer {
-                        Button(action: controller.showTimer) {
-                            CompactTimerBadge(timer: controller.timer, diameter: diameter,
-                                              animates: controller.isTimerAlerting && !reduceMotion && controller.motion != .off,
-                                              isVisible: controller.canReadPanel && !controller.isTucked)
-                                .contentShape(Circle())
-                        }
-                        .accessibilityLabel(compactTimerLabel)
+                        CompactTimerButton(countdown: controller.countdown, language: language, diameter: diameter,
+                                           allowsMotion: !reduceMotion && controller.motion != .off,
+                                           isVisible: controller.canReadPanel && !controller.isTucked,
+                                           action: controller.showTimer)
                     }
                     if controller.showsCompactDisc {
                         Button { controller.open(.music) } label: {
-                            compactDisc(controller.lyrics)
-                                .scaleEffect(diameter / NotchController.compactDiscBackgroundSize)
+                            compactDisc(controller.lyrics,
+                                        size: NotchController.compactDiscSize * diameter / NotchController.compactDiscBackgroundSize)
                                 .frame(width: diameter, height: diameter)
                                 .background(.black, in: Circle())
                                 .contentShape(Circle())
@@ -670,7 +657,7 @@ struct NotchView: View {
 
     private var lyricsContent: some View {
         let playback = controller.lyrics
-        return TimelineView(.animation(minimumInterval: 0.25, paused: playback.track?.playing != true)) { context in
+        return TimelineView(.steady(every: 0.25, paused: playback.track?.playing != true)) { context in
             let position = playback.position(at: context.date)
             let line = playback.lyrics?.line(at: position)
             VStack(alignment: .leading, spacing: Self.playbackSpacing) {
@@ -777,7 +764,7 @@ struct NotchView: View {
         let playback = controller.lyrics
         if controller.compactLyricsPlacement == .inNotch,
            controller.compactMusicPreview == .lyrics, let lyrics = playback.lyrics {
-            TimelineView(.animation(minimumInterval: 0.25, paused: playback.track?.playing != true)) { context in
+            TimelineView(.steady(every: 0.25, paused: playback.track?.playing != true)) { context in
                 AnimatedLyricLine(line: lyrics.line(at: playback.position(at: context.date)) ?? playback.track?.title,
                                   style: controller.lyricTransition, height: 26)
                     .lineLimit(1)
@@ -787,14 +774,17 @@ struct NotchView: View {
         }
     }
 
-    private func compactDisc(_ playback: LyricsPlayback) -> some View {
+    private func compactDisc(_ playback: LyricsPlayback, size: CGFloat) -> some View {
         let isPlaying = playback.track?.playing == true
         let rotates = isPlaying && !reduceMotion && controller.motion != .off
-        return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !rotates)) { context in
-            let position = playback.position(at: context.date)
-            discArtwork(playback.artwork)
-                .rotationEffect(.degrees(rotates ? position.truncatingRemainder(dividingBy: 9) * 40 : 0))
+        let artwork = playback.artwork
+        let scale = size / NotchController.compactDiscSize
+        // The picture is drawn again only when the artwork or the accent changes.
+        let key: [AnyHashable] = [artwork.map(ObjectIdentifier.init), String(describing: accent)]
+        return SpinningDisc(key: key, spins: rotates) {
+            discArtwork(artwork).scaleEffect(scale)
         }
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 

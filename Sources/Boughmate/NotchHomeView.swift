@@ -661,7 +661,7 @@ struct NotchHomeView: View {
                         }
                     }
                     if (showsTransport || showsInlineTransport), let duration = track?.duration, duration > 0 {
-                        TimelineView(.animation(minimumInterval: 0.25, paused: !isPlaying)) { context in
+                        TimelineView(.steady(every: 0.25, paused: !isPlaying)) { context in
                             PlaybackProgress(playback: playback, accent: accent,
                                              position: playback.position(at: context.date), duration: duration,
                                              showsTimes: geometry.size.width >= 170,

@@ -1,106 +1,24 @@
 import SwiftUI
 
-/// A countdown kept as an end date rather than a ticking counter, so nothing runs between
-/// redraws and a sleeping Mac still finishes on time.
-struct CountdownTimer: Equatable, Codable {
-    enum State: Equatable, Codable {
-        case idle
-        case running(end: Date)
-        case paused(remaining: TimeInterval)
-        case finished
-    }
-
-    static let durationRange: ClosedRange<TimeInterval> = 60...(99 * 60)
-    static let presets: [TimeInterval] = [60, 3 * 60, 5 * 60, 10 * 60, 25 * 60]
-
-    /// The length the countdown started from; adding time lengthens it so the ring stays in range.
-    var duration: TimeInterval
-    var state: State = .idle
-
-    var isActive: Bool { state != .idle }
-    var isRunning: Bool { if case .running = state { true } else { false } }
-
-    func remaining(at date: Date) -> TimeInterval {
-        switch state {
-        case .idle: duration
-        case .running(let end): max(0, end.timeIntervalSince(date))
-        case .paused(let remaining): remaining
-        case .finished: 0
-        }
-    }
-
-    func fractionLeft(at date: Date) -> Double {
-        duration > 0 ? min(1, max(0, remaining(at: date) / duration)) : 0
-    }
-
-    mutating func start(at date: Date) {
-        switch state {
-        case .idle, .finished: state = .running(end: date.addingTimeInterval(duration))
-        case .paused(let remaining): state = .running(end: date.addingTimeInterval(remaining))
-        case .running: break
-        }
-    }
-
-    mutating func pause(at date: Date) {
-        guard case .running = state else { return }
-        state = .paused(remaining: remaining(at: date))
-    }
-
-    mutating func add(_ seconds: TimeInterval) {
-        switch state {
-        case .idle, .finished:
-            duration = Self.clamped(duration + seconds)
-            state = .idle
-        case .running(let end):
-            duration += seconds
-            state = .running(end: end.addingTimeInterval(seconds))
-        case .paused(let remaining):
-            duration += seconds
-            state = .paused(remaining: remaining + seconds)
-        }
-    }
-
-    /// A countdown read back after a relaunch: one whose end passed while the app was closed
-    /// shows as finished, without a sound out of nowhere.
-    func restored(at date: Date) -> Self {
-        guard case .running(let end) = state, end <= date else { return self }
-        var copy = self
-        copy.state = .finished
-        return copy
-    }
-
-    static func clamped(_ seconds: TimeInterval) -> TimeInterval {
-        min(durationRange.upperBound, max(durationRange.lowerBound, seconds))
-    }
-
-    /// "4:05" under an hour, "1:02:03" past it.
-    static func clock(_ seconds: TimeInterval) -> String {
-        let total = Int(seconds.rounded(.up))
-        let hours = total / 3600, minutes = total / 60 % 60, secs = total % 60
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
-            : String(format: "%d:%02d", minutes, secs)
-    }
-
-    /// The badge beside the notch fits two digits: minutes left, then seconds in the last minute.
-    static func badge(_ seconds: TimeInterval) -> String {
-        let total = Int(seconds.rounded(.up))
-        return total >= 60 ? "\(Int((Double(total) / 60).rounded(.up)))" : "\(total)"
-    }
-}
-
 struct NotchTimerView: View {
     @ObservedObject var controller: NotchController
+    @ObservedObject private var countdown: TimerModel
+
+    init(controller: NotchController) {
+        self.controller = controller
+        countdown = controller.countdown
+    }
+
     static let contentHeight: CGFloat = 128
     static let tint = Color(red: 0.76, green: 0.69, blue: 1)
     /// The darker end of the pie's gradient, so the slice has depth instead of one flat purple.
     static let deepTint = Color(red: 0.47, green: 0.42, blue: 0.86)
 
     private var language: SettingsLanguage { controller.settingsLanguage }
-    private var timer: CountdownTimer { controller.timer }
+    private var timer: CountdownTimer { countdown.timer }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1, paused: !timer.isRunning)) { context in
+        TimelineView(.steady(every: 1, paused: !timer.isRunning)) { context in
             let now = timer.isRunning ? context.date : .now
             HStack(spacing: 18) {
                 ring(now: now)
@@ -153,22 +71,7 @@ struct NotchTimerView: View {
     }
 
     private var presets: some View {
-        HStack(spacing: 6) {
-            ForEach(CountdownTimer.presets, id: \.self) { seconds in
-                let selected = timer.duration == seconds
-                Button {
-                    controller.setTimerDuration(seconds)
-                } label: {
-                    Text(language.format("%@ 分", "\(Int(seconds / 60))"))
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                        .padding(.horizontal, 9)
-                        .frame(height: 24)
-                        .background(selected ? Self.tint.opacity(0.28) : .white.opacity(0.08), in: Capsule())
-                        .foregroundStyle(selected ? Self.tint : .white.opacity(0.85))
-                }
-                .buttonStyle(.plain)
-            }
-        }
+        TimerPresetChips(countdown: countdown, language: language)
     }
 
     private var idleControls: some View {
@@ -178,7 +81,7 @@ struct NotchTimerView: View {
             adjustButton("plus", label: language.text("增加 1 分鐘"), seconds: 60)
                 .disabled(timer.duration >= CountdownTimer.durationRange.upperBound)
             Spacer(minLength: 4)
-            primaryButton(language.text("開始"), icon: "play.fill", action: { controller.startTimer() })
+            primaryButton(language.text("開始"), icon: "play.fill", action: { countdown.start() })
         }
     }
 
@@ -187,20 +90,20 @@ struct NotchTimerView: View {
             HStack(spacing: 8) {
                 switch timer.state {
                 case .running:
-                    primaryButton(language.text("暫停"), icon: "pause.fill", action: controller.pauseTimer)
+                    primaryButton(language.text("暫停"), icon: "pause.fill", action: countdown.pause)
                 case .paused:
-                    primaryButton(language.text("繼續"), icon: "play.fill", action: { controller.startTimer() })
+                    primaryButton(language.text("繼續"), icon: "play.fill", action: { countdown.start() })
                 case .finished:
-                    primaryButton(language.text("再一次"), icon: "arrow.counterclockwise", action: { controller.startTimer() })
+                    primaryButton(language.text("再一次"), icon: "arrow.counterclockwise", action: { countdown.start() })
                 case .idle:
                     EmptyView()
                 }
                 secondaryButton(timer.state == .finished ? language.text("完成") : language.text("取消"),
-                                action: controller.resetTimer)
+                                action: countdown.reset)
             }
             if timer.state != .finished {
                 Button {
-                    controller.addTimerTime(60)
+                    countdown.add(60)
                 } label: {
                     Label(language.text("增加 1 分鐘"), systemImage: "plus")
                         .font(.system(size: 11, weight: .semibold))
@@ -212,18 +115,7 @@ struct NotchTimerView: View {
     }
 
     private func adjustButton(_ icon: String, label: String, seconds: TimeInterval) -> some View {
-        Button {
-            controller.addTimerTime(seconds)
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .bold))
-                .frame(width: 30, height: 30)
-                .background(.white.opacity(0.08), in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel(label)
+        TimerIconButton(icon: icon, label: label, size: 30) { countdown.add(seconds) }
     }
 
     private func primaryButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -251,6 +143,37 @@ struct NotchTimerView: View {
     }
 }
 
+/// The badge beside the collapsed bar as a button. It observes the countdown itself, so the
+/// panel redraws only when the badge appears or leaves.
+struct CompactTimerButton: View {
+    @ObservedObject var countdown: TimerModel
+    let language: SettingsLanguage
+    let diameter: CGFloat
+    /// False when Reduce Motion is on or motion is off in Boughmate.
+    let allowsMotion: Bool
+    let isVisible: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            CompactTimerBadge(timer: countdown.timer, diameter: diameter,
+                              animates: countdown.isAlerting && allowsMotion, isVisible: isVisible)
+                .contentShape(Circle())
+        }
+        .accessibilityLabel(label)
+    }
+
+    private var label: String {
+        let timer = countdown.timer
+        let remaining = CountdownTimer.clock(timer.remaining(at: .now))
+        return switch timer.state {
+        case .finished: language.text("計時器時間到，展開計時器")
+        case .paused: language.format("計時器已暫停，剩餘 %@", remaining)
+        default: language.format("計時器剩餘 %@", remaining)
+        }
+    }
+}
+
 /// The countdown beside the collapsed bar: a disc whose slice shrinks clockwise as time runs
 /// out, like a kitchen timer, with the minutes left on top.
 struct CompactTimerBadge: View {
@@ -268,7 +191,7 @@ struct CompactTimerBadge: View {
     var body: some View {
         // One redraw a second, with no easing in between: the badge stays on screen for the whole
         // countdown, so it must not animate frame by frame.
-        TimelineView(.animation(minimumInterval: 1, paused: !timer.isRunning || !isVisible)) { context in
+        TimelineView(.steady(every: 1, paused: !timer.isRunning || !isVisible)) { context in
             let now = timer.isRunning ? context.date : .now
             let tint = NotchTimerView.tint
             // Like the record, the face sits inside a black rim so it reads against any wallpaper.
@@ -348,17 +271,25 @@ struct TimerSlice: Shape {
 /// length before a start; the smallest opens the Timer page when clicked.
 struct HomeTimerCard: View {
     @ObservedObject var controller: NotchController
+    @ObservedObject private var countdown: TimerModel
     let card: HomeLayout.Card
     var interactive = true
 
+    init(controller: NotchController, card: HomeLayout.Card, interactive: Bool = true) {
+        self.controller = controller
+        countdown = controller.countdown
+        self.card = card
+        self.interactive = interactive
+    }
+
     private var language: SettingsLanguage { controller.settingsLanguage }
-    private var timer: CountdownTimer { controller.timer }
+    private var timer: CountdownTimer { countdown.timer }
     private var tint: Color { NotchTimerView.tint }
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            TimelineView(.animation(minimumInterval: 1, paused: !timer.isRunning)) { context in
+            TimelineView(.steady(every: 1, paused: !timer.isRunning)) { context in
                 let now = timer.isRunning ? context.date : .now
                 Group {
                     if card.height >= 2, size.height >= 96 {
@@ -518,69 +449,95 @@ struct HomeTimerCard: View {
             switch timer.state {
             case .idle:
                 if fits(3) {
-                    button("minus", label: language.text("減少 1 分鐘"), size: size) { controller.addTimerTime(-60) }
+                    button("minus", label: language.text("減少 1 分鐘"), size: size) { countdown.add(-60) }
                         .disabled(timer.duration <= CountdownTimer.durationRange.lowerBound)
-                    button("plus", label: language.text("增加 1 分鐘"), size: size) { controller.addTimerTime(60) }
+                    button("plus", label: language.text("增加 1 分鐘"), size: size) { countdown.add(60) }
                         .disabled(timer.duration >= CountdownTimer.durationRange.upperBound)
                 }
                 if fits(1) {
-                    button("play.fill", label: language.text("開始"), size: size, primary: true) { controller.startTimer() }
+                    button("play.fill", label: language.text("開始"), size: size, primary: true) { countdown.start() }
                 }
             case .running, .paused:
                 if fits(1) {
                     let running = timer.isRunning
                     button(running ? "pause.fill" : "play.fill", label: language.text(running ? "暫停" : "繼續"),
                            size: size, primary: true) {
-                        if running { controller.pauseTimer() } else { controller.startTimer() }
+                        if running { countdown.pause() } else { countdown.start() }
                     }
                 }
                 if fits(2) {
-                    button("xmark", label: language.text("取消"), size: size) { controller.resetTimer() }
+                    button("xmark", label: language.text("取消"), size: size) { countdown.reset() }
                 }
                 if extraMinute && fits(3) {
-                    button("goforward.plus", label: language.text("增加 1 分鐘"), size: size) { controller.addTimerTime(60) }
+                    button("goforward.plus", label: language.text("增加 1 分鐘"), size: size) { countdown.add(60) }
                 }
             case .finished:
                 if fits(1) {
                     button("arrow.counterclockwise", label: language.text("再一次"), size: size, primary: true) {
-                        controller.startTimer()
+                        countdown.start()
                     }
                 }
                 if fits(2) {
-                    button("checkmark", label: language.text("完成"), size: size) { controller.resetTimer() }
+                    button("checkmark", label: language.text("完成"), size: size) { countdown.reset() }
                 }
             }
         }
     }
 
     private var presets: some View {
-        HStack(spacing: 4) {
-            ForEach(CountdownTimer.presets, id: \.self) { seconds in
-                let selected = timer.duration == seconds
-                Button {
-                    controller.setTimerDuration(seconds)
-                } label: {
-                    Text(language.format("%@ 分", "\(Int(seconds / 60))"))
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                        .padding(.horizontal, 6)
-                        .frame(height: 20)
-                        .background(selected ? tint.opacity(0.2) : .white.opacity(0.07), in: Capsule())
-                        .foregroundStyle(selected ? tint : .white.opacity(0.75))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .fixedSize()
+        TimerPresetChips(countdown: countdown, language: language, compact: true)
     }
 
     private func button(_ icon: String, label: String, size: CGFloat, primary: Bool = false,
                         action: @escaping () -> Void) -> some View {
+        TimerIconButton(icon: icon, label: label, size: size, primary: primary, action: action)
+    }
+}
+
+/// The preset lengths as chips, shared by the timer page and the Home card.
+struct TimerPresetChips: View {
+    @ObservedObject var countdown: TimerModel
+    let language: SettingsLanguage
+    /// Smaller chips for the Home card.
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: compact ? 4 : 6) {
+            ForEach(CountdownTimer.presets, id: \.self) { seconds in
+                let selected = countdown.timer.duration == seconds
+                Button {
+                    countdown.setDuration(seconds)
+                } label: {
+                    Text(language.format("%@ 分", "\(Int(seconds / 60))"))
+                        .font(.system(size: compact ? 10 : 11, weight: .semibold).monospacedDigit())
+                        .padding(.horizontal, compact ? 6 : 9)
+                        .frame(height: compact ? 20 : 24)
+                        .background(selected ? NotchTimerView.tint.opacity(0.24) : .white.opacity(0.08), in: Capsule())
+                        .foregroundStyle(selected ? NotchTimerView.tint : .white.opacity(0.8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .fixedSize()
+    }
+}
+
+/// A round icon button, shared by the timer page and the Home card. The primary one carries the tint.
+struct TimerIconButton: View {
+    let icon: String
+    let label: String
+    let size: CGFloat
+    var primary = false
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: size * 0.4, weight: .bold))
                 .frame(width: size, height: size)
-                .background(primary ? tint.opacity(0.2) : .white.opacity(0.08), in: Circle())
-                .foregroundStyle(primary ? tint : .white.opacity(0.8))
+                .background(primary ? NotchTimerView.tint.opacity(0.2) : .white.opacity(0.08), in: Circle())
+                .foregroundStyle(primary ? NotchTimerView.tint : .white.opacity(0.8))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

@@ -55,7 +55,7 @@ struct NotchPetView: View {
     private func artwork(_ motion: NotchPetDefinition.Motion) -> some View {
         let interval = motion.interval(for: pose)
         let moving = animates && !reduceMotion && motion.frames.count > 1
-        return TimelineView(.animation(minimumInterval: interval, paused: !moving)) { context in
+        return TimelineView(.steady(every: interval, paused: !moving)) { context in
             let frame: Int = if !moving {
                 startsAt == nil ? 0 : motion.frames.count * 2 / 3
             } else if let startsAt {

@@ -10,8 +10,8 @@
 - [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI Usage 頁面、首頁 AI 額度卡片或收合摘要顯示 Codex 時，控制器按設定的間隔更新；面板收起或螢幕睡眠時不更新。收合摘要的「AI 額度」模式與 Status 指標共用 [CompactStatusSummary](../Sources/Boughmate/NotchStatusView.swift) 的版面，只顯示 AI 額度時不啟動系統採樣。
 - [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知。控制器重新讀取後，AI Usage 頁面與首頁卡片共用同一份資料。
 - [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，透過 macOS 分散式通知交給執行中的 App。hook 會一併附上工作資料夾的名稱。[NotchNotices](../Sources/Boughmate/NotchNotice.swift) 一次顯示一則通知，其餘依批准優先、時間新者優先排隊，同一工作階段的新事件取代舊的。控制器依來源開關顯示提示，並依 `UserPromptSubmit` 與結束事件追蹤進行中的工作階段，超過 3 小時未結束就自動清除。[HookSetup](../Sources/Boughmate/HookSetup.swift) 把 hook 與 statusLine 合併寫入助理的設定檔：保留其他內容、取代舊的 Boughmate 項目、先備份原檔，無法解析的檔案不動；也提供可複製的設定。
-- [CountdownTimer](../Sources/Boughmate/NotchTimer.swift) 只記錄結束時間，由一個工作睡到時間到為止，不逐秒計算；只有畫面上看得到的倒數才每秒重繪。計時中，收合橫條左側以會縮小的圓餅顯示剩餘時間，和唱片並排；點圓餅或唱片會直接打開對應的分頁。時間到後鈴鐺閃動 10 秒，點擊後清除。進行中的倒數存在 `UserDefaults`，重新開啟後接著算，關閉期間已結束的顯示為時間到但不補響。首頁的計時器卡片依尺寸顯示圓餅、時間、控制鈕與預設時間。
-- 提示音由 `AlertEvent`（需要批准、回覆完成、計時器時間到）各自選擇 macOS 內建音效或靜音，在「設定 → 通知」設定。新的提示音會中斷仍在播放的上一個。設定頁與選單列都有總開關，可一鍵關閉所有提示音。
+- [CountdownTimer](../Sources/Boughmate/TimerModel.swift) 只記錄結束時間，由 `TimerModel` 的一個工作睡到時間到為止，不逐秒計算。顯示倒數的畫面直接觀察 `TimerModel`，面板只在倒數出現、消失或時間到時收到通知；只有畫面上看得到的倒數才每秒重繪。計時中，收合橫條左側以會縮小的圓餅顯示剩餘時間，和唱片並排；點圓餅或唱片會直接打開對應的分頁。時間到後鈴鐺閃動 10 秒，點擊後清除。進行中的倒數存在 `UserDefaults`，重新開啟後接著算，關閉期間已結束的顯示為時間到但不補響。首頁的計時器卡片依尺寸顯示圓餅、時間、控制鈕與預設時間。
+- 提示音由 [AlertSoundPlayer](../Sources/Boughmate/AlertSounds.swift) 管理，設定頁直接觀察它。`AlertEvent`（需要批准、回覆完成、計時器時間到）各自選擇 macOS 內建音效或靜音，在「設定 → 通知」設定。新的提示音會中斷仍在播放的上一個。設定頁與選單列都有總開關，可一鍵關閉所有提示音。
 - [GlobalHotKeys](../Sources/Boughmate/GlobalHotKeys.swift) 以 Carbon 熱鍵註冊開關面板的快速鍵，不需要輔助使用權限。Esc 與 ⌘1–⌘6 只在用快速鍵打開面板時註冊，避免攔截其他 App 的按鍵。
 - [FullScreenDetector](../Sources/Boughmate/FullScreenDetector.swift) 在切換 Space 或 App 時讀取視窗層級與位置，判斷全螢幕 App 是否蓋住面板所在的螢幕，不做輪詢。[LoginItem](../Sources/Boughmate/LoginItem.swift) 透過 `SMAppService` 管理登入時開啟，只在打包好的 App 可用。
 - [NotchPetDefinition](../Sources/Boughmate/NotchPetDefinition.swift) 讀取並驗證內建與自訂寵物的 JSON，[NotchPetView](../Sources/Boughmate/NotchPetView.swift) 依通知、點擊、系統狀態與工作階段選出動作，並以共用比例繪製像素圖。
@@ -60,7 +60,7 @@
 1. **縮小中央模型。** 本機預覽版的 [IslandModel.swift](../../dynamic_ledge/Sources/NotchKit/Island/IslandModel.swift) 約 1,278 行，含視窗互動、提醒、功能導覽和服務啟停。新版本讓 panel 管展開與收合，媒體、電腦狀態與行事曆各自管理資料和生命週期。跨功能的呈現規則集中在 resolver。
 2. **讓背景工作隨畫面與功能啟停。** 歌詞以播放位置對齊，在切歌時取消舊查詢，並防止過期結果蓋掉新曲目。系統狀態在卡片可見時採樣，收合時停止，除非使用者明確釘選指標。行事曆在 EventKit 資料改變、喚醒或時區變更時重新整理。
 3. **驗證 Home 版面編輯。** 用不同尺寸的卡片驗證碰撞處理、拖曳、重啟後的位置保存，以及由舊版配置升級時的版面。
-4. **用實測確認成本。** App 可執行後記錄三組資料：閒置 60 秒的 CPU 與喚醒、連續開關 panel 是否殘留監聽、睡眠喚醒後的歌曲位置、狀態卡片與下一場活動。原專案的 [PresentationTests](../../dynamic_ledge/Tests/NotchKitTests/PresentationTests.swift) 和 [LayoutTests](../../dynamic_ledge/Tests/NotchKitTests/LayoutTests.swift) 可作為測試範圍參考。
+4. **用實測確認成本。** 2026-12-10 實測（播放音樂中，每種狀態量 15 秒）：收合時的唱片原本用 SwiftUI 時間軸每秒重畫 15–30 次，整個收合面板約 4% CPU；改由 Core Animation 轉動同一張圖（[SpinningDisc](../Sources/Boughmate/SpinningDisc.swift)）後降到約 0.2%，跟關掉唱片時相同。收合時的狀態摘要、AI 額度和計時器都在 0.3% 以下；展開首頁約 3%，來自卡片的系統採樣，只在展開時發生。只需定時更新的畫面改用 [SteadySchedule](../Sources/Boughmate/SteadySchedule.swift)，不隨螢幕更新率喚醒。其餘待記錄：閒置 60 秒的 CPU 與喚醒、連續開關 panel 是否殘留監聽、睡眠喚醒後的歌曲位置、狀態卡片與下一場活動。原專案的 [PresentationTests](../../dynamic_ledge/Tests/NotchKitTests/PresentationTests.swift) 和 [LayoutTests](../../dynamic_ledge/Tests/NotchKitTests/LayoutTests.swift) 可作為測試範圍參考。
 
 ## 三項功能的原始碼入口
 

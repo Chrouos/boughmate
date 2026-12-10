@@ -191,24 +191,7 @@ struct NotchSettingsView: View {
                 }
             }
         }
-        // Choosing a sound plays it, so each row is its own preview.
-        Section(tr("提示音")) {
-            Toggle(tr("播放提示音"), isOn: $controller.alertSoundsEnabled)
-            ForEach(AlertEvent.allCases, id: \.self) { event in
-                Picker(tr(event.title), selection: Binding(
-                    get: { controller.alertSound(for: event) },
-                    set: { sound in
-                        controller.setAlertSound(sound, for: event)
-                        controller.playAlertSound(sound)
-                    }
-                )) {
-                    ForEach(AlertSound.allCases, id: \.self) { sound in
-                        Text(tr(sound.title)).tag(sound)
-                    }
-                }
-                .disabled(!controller.alertSoundsEnabled)
-            }
-        }
+        AlertSoundSection(sounds: controller.sounds, language: controller.settingsLanguage)
         // One row per agent: switching it on writes the hooks, so setup is a single step.
         Section(tr("來源")) {
             AgentSourceRow(controller: controller, source: .codex, isOn: $controller.codexNoticesEnabled)
@@ -903,6 +886,32 @@ extension HookSetup.InstallError {
         case .unreadable: "設定檔不是有效的 JSON，請從選單複製設定手動加入"
         case .statusLineTaken: "已有其他狀態列，請從選單複製設定手動串接"
         case .writeFailed: "無法寫入設定檔"
+        }
+    }
+}
+
+/// Choosing a sound plays it, so each row is its own preview.
+private struct AlertSoundSection: View {
+    @ObservedObject var sounds: AlertSoundPlayer
+    let language: SettingsLanguage
+
+    var body: some View {
+        Section(language.text("提示音")) {
+            Toggle(language.text("播放提示音"), isOn: $sounds.isEnabled)
+            ForEach(AlertEvent.allCases, id: \.self) { event in
+                Picker(language.text(event.title), selection: Binding(
+                    get: { sounds.sound(for: event) },
+                    set: { sound in
+                        sounds.set(sound, for: event)
+                        sounds.preview(sound)
+                    }
+                )) {
+                    ForEach(AlertSound.allCases, id: \.self) { sound in
+                        Text(language.text(sound.title)).tag(sound)
+                    }
+                }
+                .disabled(!sounds.isEnabled)
+            }
         }
     }
 }
