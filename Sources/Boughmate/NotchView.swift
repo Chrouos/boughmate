@@ -202,12 +202,11 @@ struct NotchView: View {
         .overlay(alignment: .top) {
             if controller.isExpanded && !controller.isResizingForToggle {
                 // Keep clear of the corner buttons on both sides so the selector stays centred,
-                // then fall back to fewer labels when the tabs do not fit between them.
+                // then drop the selected tab's label too when the tabs do not fit between them.
                 let cornerSpace: CGFloat = controller.selectedTab == .home ? 80 : 34
                 ViewThatFits(in: .horizontal) {
-                    tabSelector(labels: .all)
-                    tabSelector(labels: .selected)
-                    tabSelector(labels: .none)
+                    tabSelector(labelsSelected: true)
+                    tabSelector(labelsSelected: false)
                 }
                     .padding(.horizontal, cornerSpace)
                     .frame(maxWidth: .infinity)
@@ -456,22 +455,29 @@ struct NotchView: View {
         }
     }
 
-    private enum TabLabels { case all, selected, none }
-
-    /// Icons always show; labels drop away when space runs short, the selected tab's last.
-    private func tabSelector(labels: TabLabels) -> some View {
-        HStack(spacing: 2) {
-            ForEach([.home] + controller.pinnedApps + [.appManager], id: \.self) { tab in
+    /// Every tab shows its icon; only the selected tab adds its label, and only when it fits.
+    /// The label never spreads to the other tabs, so the selector keeps one shape across pages.
+    /// The label slot is as wide as the longest label, so switching tabs never resizes the selector.
+    private func tabSelector(labelsSelected: Bool) -> some View {
+        let tabs: [NotchTab] = [.home] + controller.pinnedApps + [.appManager]
+        return HStack(spacing: 2) {
+            ForEach(tabs, id: \.self) { tab in
                 let selected = controller.selectedTab == tab
-                let showsLabel = labels == .all || (labels == .selected && selected)
+                let showsLabel = labelsSelected && selected
                 Button {
                     controller.selectedTab = tab
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: tab.icon)
+                            .frame(width: 14)
                         if showsLabel {
-                            Text(tab == .appManager ? language.text("總管") : language.text(tab.rawValue))
-                                .lineLimit(1)
+                            ZStack {
+                                ForEach(tabs, id: \.self) { other in
+                                    tabLabel(other).hidden()
+                                }
+                                tabLabel(tab)
+                            }
+                            .accessibilityHidden(true)
                         }
                     }
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -490,6 +496,11 @@ struct NotchView: View {
         }
         .padding(3)
         .background(.white.opacity(0.07), in: Capsule())
+    }
+
+    private func tabLabel(_ tab: NotchTab) -> some View {
+        Text(tab == .appManager ? language.text("總管") : language.text(tab.rawValue))
+            .lineLimit(1)
     }
 
     private var appManager: some View {

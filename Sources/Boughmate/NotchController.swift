@@ -234,6 +234,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let noticeGap: CGFloat = 7
     var expandedNoticeRowHeight: CGFloat { max(34, noticeSize) }
     static let noticeDisplayDuration: TimeInterval = 8
+    /// After this long the pet lets go of a notice, read or not.
+    static let noticeLifetime: TimeInterval = 60
     @Published private(set) var noticeWidth: CGFloat = 0
     @Published private(set) var petWidth: CGFloat = 0
     @Published private(set) var petDiameter: CGFloat = 0
@@ -324,6 +326,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
     private var lastCodexUsageAttempt: ContinuousClock.Instant?
     private var noticeTimeout: Task<Void, Never>?
+    private var noticeLifetimeTask: Task<Void, Never>?
     private var noticeExitTask: Task<Void, Never>?
     @Published private(set) var closingNotice: NotchNotice?
 
@@ -415,7 +418,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let changedVisibleNotice = notices.visible != updated.visible
         cancelNoticeExit()
         notices = updated
-        if changedVisibleNotice { refreshNotice() }
+        if changedVisibleNotice { refreshNotice() } else { scheduleNoticeLifetime() }
     }
 
     /// Drops sessions that outlived the timeout, then waits for the next one to expire.
@@ -496,6 +499,20 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         updateAutoHide(pointer: NSEvent.mouseLocation)
         if wasTucked == isTucked { positionPanel() }
         scheduleNoticeTimeout()
+        scheduleNoticeLifetime()
+    }
+
+    private func scheduleNoticeLifetime() {
+        noticeLifetimeTask?.cancel()
+        noticeLifetimeTask = nil
+        guard let oldest = notices.oldestForgettableDate else { return }
+        let delay = max(0, oldest.addingTimeInterval(Self.noticeLifetime).timeIntervalSinceNow)
+        noticeLifetimeTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.notices.forget(arrivedThrough: Date.now.addingTimeInterval(-Self.noticeLifetime))
+            self.refreshNotice()
+        }
     }
 
     private func scheduleNoticeTimeout() {
@@ -1104,6 +1121,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         DistributedNotificationCenter.default().removeObserver(self)
         agentSessionExpiry?.cancel()
         noticeTimeout?.cancel()
+        noticeLifetimeTask?.cancel()
         cancelNoticeExit()
         toggleTransition?.cancel()
         hoverTask?.cancel()

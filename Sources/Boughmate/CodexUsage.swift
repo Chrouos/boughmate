@@ -53,7 +53,9 @@ enum CodexUsage {
             + [codexHome.appendingPathComponent("packages/standalone/current/bin/codex").path,
                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"]
-        guard let executable = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+        guard let executable = candidates.first(where: {
+            $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0)
+        }) else {
             throw Failure.executableNotFound
         }
         return try read(executable: executable, environment: environment, home: home)
@@ -73,7 +75,8 @@ enum CodexUsage {
             + [".npm-global/bin", ".volta/bin", ".bun/bin"].map { home.appendingPathComponent($0).path }
             + nvmBins
         var seen: Set<String> = []
-        return folders.filter { !$0.isEmpty && seen.insert($0).inserted }
+        // A relative entry could resolve to a different executable in the app's working directory.
+        return folders.filter { $0.hasPrefix("/") && seen.insert($0).inserted }
     }
 
     static func read(executable: String,

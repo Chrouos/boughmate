@@ -107,6 +107,18 @@ struct NotchNotices {
         isReviewing = false
     }
 
+    /// Drops notices that arrived at or before the cutoff.
+    /// A notice the person has opened stays until they close it.
+    mutating func forget(arrivedThrough cutoff: Date) {
+        if let visible, !isReviewing, visible.date <= cutoff { self.visible = nil }
+        if let unread, unread.date <= cutoff { self.unread = nil }
+    }
+
+    /// The arrival of the oldest notice that can still expire.
+    var oldestForgettableDate: Date? {
+        [isReviewing ? nil : visible?.date, unread?.date].compactMap { $0 }.min()
+    }
+
     mutating func dismiss() {
         visible = nil
         unread = nil

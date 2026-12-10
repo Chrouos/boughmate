@@ -68,7 +68,9 @@ enum ClaudeUsage {
 
     static func load(from file: URL = file) throws -> Snapshot? {
         do {
-            return try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: file))
+            let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: file))
+            let windows = snapshot.windows.filter { (0...100).contains($0.usedPercent) }
+            return windows.isEmpty ? nil : Snapshot(updatedAt: snapshot.updatedAt, windows: windows)
         } catch CocoaError.fileReadNoSuchFile {
             return nil
         }

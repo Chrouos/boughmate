@@ -51,6 +51,8 @@ enum CodexUsageCheck {
         }
         let search = CodexUsage.searchPath(environment: ["PATH": "/usr/bin:/opt/homebrew/bin"], home: directory)
         precondition(search.filter { $0 == "/opt/homebrew/bin" }.count == 1)
+        let unsafeSearch = CodexUsage.searchPath(environment: ["PATH": ".:relative/bin::/usr/bin"], home: directory)
+        precondition(unsafeSearch.allSatisfy { $0.hasPrefix("/") })
         precondition(search.filter { $0.contains(".nvm") }.map { URL(fileURLWithPath: $0).deletingLastPathComponent().lastPathComponent }
             == ["v20.1.0", "v18.2.0", "v9.0.0"])
         print("PASS Codex CLI found and launched from npm, Homebrew, and nvm folders")
@@ -82,6 +84,14 @@ enum CodexUsageCheck {
                      "a window that has reset drops out of the cached status line")
         let emptyLimits = try ClaudeUsage.parse(Data(#"{"rate_limits":{}}"#.utf8))
         precondition(emptyLimits == nil)
+        let corruptCache = ClaudeUsage.Snapshot(updatedAt: now, windows: [
+            AIUsageWindow(usedPercent: 1e100, windowDurationMins: 300, resetsAt: nil),
+            AIUsageWindow(usedPercent: 42, windowDurationMins: 10_080, resetsAt: nil)
+        ])
+        try ClaudeUsage.save(corruptCache, at: file)
+        let recovered = try ClaudeUsage.load(from: file)
+        precondition(recovered?.windows.map(\.usedPercent) == [42])
+        precondition(ClaudeUsage.statusLine(for: recovered, now: now) == "7d 58% remaining")
         print("PASS Claude status line quota, sanitized cache, and retention on missing readings")
     }
 }
