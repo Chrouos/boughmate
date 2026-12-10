@@ -1,0 +1,240 @@
+import AppKit
+import SwiftUI
+
+/// Renders every expanded page and the collapsed bar's left circles with sample data, for reviewing
+/// layout changes: text fit, clipping and overlap. Not part of the default checks.
+/// Run with `bash Tests/run.sh PagePreview`; set BOUGHMATE_PREVIEW_DIR to choose the output folder.
+@main
+enum PagePreview {
+    @MainActor
+    static func main() async throws {
+        let output = URL(fileURLWithPath: ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_DIR"]
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("boughmate-pages").path)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        // Sample Codex limits come from a stand-in CLI, as in the documentation screenshots.
+        let now = Date.now.timeIntervalSince1970
+        let codex = scratch.appendingPathComponent("codex")
+        try """
+        #!/bin/bash
+        read -r initialize
+        printf '%s\\n' '{"id":1,"result":{}}'
+        read -r initialized; read -r account; read -r limits
+        printf '%s\\n' '{"id":2,"result":{"account":{"type":"chatgpt","email":"demo@example.com","planType":"plus"}}}'
+        printf '%s\\n' '{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":38,"windowDurationMins":300,"resetsAt":\(Int(now) + 7_300)},"secondary":{"usedPercent":74,"windowDurationMins":10080,"resetsAt":\(Int(now) + 266_000)}}}}'
+        """.write(to: codex, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: codex.path)
+        setenv("CODEX_CLI_PATH", codex.path, 1)
+        let claudeFile = scratch.appendingPathComponent("claude-usage.json")
+        try ClaudeUsage.save(ClaudeUsage.Snapshot(updatedAt: .now.addingTimeInterval(-180), windows: [
+            AIUsageWindow(usedPercent: 12, windowDurationMins: 300, resetsAt: now + 10_900),
+            AIUsageWindow(usedPercent: 45, windowDurationMins: 10_080, resetsAt: now + 352_000)
+        ]), at: claudeFile)
+
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let (controller, cleanUp) = makeController()
+        defer { cleanUp() }
+        controller.claudeUsageFile = claudeFile
+        controller.reloadClaudeUsage()
+        // Twenty-five earlier samples with some movement, so the trend charts have a shape.
+        let samples = (0..<25).map { index in
+            let wave = sin(Double(index) / 3)
+            return SystemStatus.Snapshot(
+                cpu: 0.22 + 0.15 * wave + (index % 7 == 0 ? 0.3 : 0),
+                memory: .init(used: UInt64(13_000_000_000 + 400_000_000 * (1 + wave)), total: 17_179_869_184),
+                battery: .init(fraction: 0.85, isCharging: false), thermal: .nominal,
+                disk: .init(free: 168_460_000_000, total: 494_380_000_000),
+                network: .init(download: 40_000 + 30_000 * max(0, wave) + Double(index % 5) * 9_000,
+                               upload: 6_000 + 4_000 * max(0, -wave)))
+        }
+        controller.systemStatus.display(SystemStatus.Snapshot(
+            cpu: 0.25, memory: .init(used: 13_636_000_000, total: 17_179_869_184),
+            battery: .init(fraction: 0.85, isCharging: false), thermal: .fair,
+            disk: .init(free: 168_460_000_000, total: 494_380_000_000),
+            network: .init(download: 1_240_000, upload: 31_000)
+        ), after: samples)
+        controller.lyrics.consume(Data(#"""
+        {"type":"nowPlaying","title":"Night Walk","artist":"Boughmate Sessions","duration":211,"elapsed":74,"playing":false}
+        """#.utf8))
+        await controller.refreshCodexUsage()
+        controller.calendarModel.showSample(sampleAgenda())
+        controller.toggle()
+
+        func page(_ tab: NotchTab, _ name: String) async throws {
+            controller.selectedTab = tab
+            let size = CGSize(width: pageWidth(tab), height: NotchView.headerHeight + pageHeight(tab, controller))
+            try await write(NotchView(controller: controller), size: size, to: output.appendingPathComponent(name))
+            print("wrote \(name)")
+        }
+
+        controller.homeLayout = HomeLayout(cards: [
+            .init(kind: .music, column: 0, row: 0, width: 4, height: 3),
+            .init(kind: .cpu, column: 4, row: 0, width: 2, height: 1),
+            .init(kind: .memory, column: 4, row: 1, width: 2, height: 1),
+            .init(kind: .codex, column: 4, row: 2, width: 2, height: 1)
+        ])
+        try await page(.home, "home.png")
+        controller.homeLayout = HomeLayout(cards: [
+            .init(kind: .timer, column: 0, row: 0, width: 3, height: 2),
+            .init(kind: .calendar, column: 3, row: 0, width: 3, height: 2),
+            .init(kind: .network, column: 0, row: 2, width: 3, height: 1),
+            .init(kind: .disk, column: 3, row: 2, width: 3, height: 1)
+        ])
+        try await page(.home, "home-timer-calendar.png")
+        try await page(.status, "status.png")
+        try await page(.aiUsage, "ai-usage.png")
+        try await page(.timer, "timer-idle.png")
+        controller.countdown.start(at: .now - 95)
+        try await page(.timer, "timer-running.png")
+        controller.countdown.pause()
+        try await page(.timer, "timer-paused.png")
+        try await page(.calendar, "calendar.png")
+        try await page(.appManager, "app-manager.png")
+
+        controller.settingsLanguage = .english
+        try await page(.status, "status-en.png")
+        try await page(.timer, "timer-paused-en.png")
+        controller.countdown.reset()
+        try await page(.timer, "timer-idle-en.png")
+        controller.settingsLanguage = .traditionalChinese
+
+        controller.claudeUsageFile = scratch.appendingPathComponent("missing.json")
+        controller.reloadClaudeUsage()
+        try await page(.aiUsage, "ai-usage-claude-empty.png")
+        controller.calendarModel.showSample(CalendarAgenda(), access: .notDetermined)
+        try await page(.calendar, "calendar-not-connected.png")
+        controller.toggle()
+
+        controller.calendarModel.showSample(sampleAgenda())
+        controller.settingsCategory = .calendar
+        try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 500),
+                        to: output.appendingPathComponent("settings-calendar.png"))
+        print("wrote settings-calendar.png")
+
+        try await collapsedBar(output: output)
+        exit(0)
+    }
+
+    /// The collapsed bar needs the real panel, which reads the notch from the screen it is on, so
+    /// only the screens attached to this Mac can be shown.
+    @MainActor
+    private static func collapsedBar(output: URL) async throws {
+        let (controller, cleanUp) = makeController()
+        defer { cleanUp() }
+        controller.compactContent = .status
+        controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        guard let panel = NSApp.windows.first(where: { $0 is NotchPanel }), let content = panel.contentView else {
+            print("FAIL panel missing"); exit(1)
+        }
+        let display = (panel.screen?.safeAreaInsets.top ?? 0) > 0 ? "notch" : "external"
+        // A meeting three and a half minutes away, so the badge reads 4.
+        let start = Date.now + 210
+        controller.calendarModel.showSample(CalendarAgenda(events: [
+            CalendarEvent(id: "sync", title: "設計同步", start: start, end: start + 1800,
+                          color: .orange, meeting: MeetingLink.find(in: ["https://meet.google.com/abc-defg-hij"]))
+        ]))
+        func shoot(_ name: String) async throws {
+            try await Task.sleep(for: .seconds(1.5))
+            let size = panel.frame.size
+            guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+            try png.write(to: output.appendingPathComponent(name))
+            print("wrote \(name) (\(Int(size.width))×\(Int(size.height)))")
+        }
+        guard controller.showsCompactMeeting else { print("FAIL meeting badge missing"); exit(1) }
+        try await shoot("collapsed-meeting-\(display).png")
+        controller.countdown.setDuration(10 * 60)
+        controller.countdown.start()
+        controller.lyrics.consume(Data(#"""
+        {"type":"nowPlaying","title":"Night Walk","artist":"Boughmate Sessions","duration":211,"elapsed":74,"playing":true}
+        """#.utf8))
+        guard controller.showsCompactTimer && controller.showsCompactDisc else {
+            print("FAIL timer or record missing"); exit(1)
+        }
+        try await shoot("collapsed-meeting-timer-record-\(display).png")
+        controller.countdown.reset()
+        print("collapsed bar rendered on the \(display) display only; no other screen is attached")
+    }
+
+    @MainActor
+    private static func makeController() -> (NotchController, () -> Void) {
+        let suite = "Boughmate.pages." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(true, forKey: "onboarding.completed")
+        for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
+        let controller = NotchController(defaults: defaults)
+        controller.motion = .off
+        controller.petEnabled = false
+        controller.autoHide = false
+        return (controller, { defaults.removePersistentDomain(forName: suite) })
+    }
+
+    /// A meeting in four minutes with a Zoom link, then three more today and tomorrow.
+    private static func sampleAgenda() -> CalendarAgenda {
+        let now = Date.now
+        func event(_ id: String, _ title: String, in minutes: Double, length: Double, color: Color,
+                   link: String? = nil) -> CalendarEvent {
+            CalendarEvent(id: id, title: title, start: now + minutes * 60, end: now + (minutes + length) * 60,
+                          color: color, meeting: MeetingLink.find(in: [link]))
+        }
+        return CalendarAgenda(events: [
+            event("standup", "產品週會", in: 4, length: 30, color: .orange, link: "https://us02web.zoom.us/j/123"),
+            event("review", "設計審查：首頁卡片與計時器", in: 75, length: 45, color: .blue),
+            event("lunch", "與 Mina 午餐", in: 180, length: 60, color: .green),
+            event("tomorrow", "一對一", in: 24 * 60, length: 30, color: .purple)
+        ])
+    }
+
+    private static func pageWidth(_ tab: NotchTab) -> CGFloat {
+        switch tab {
+        case .appManager: NotchView.appManagerWidth
+        case .timer, .music: 440
+        case .status: 520
+        case .home, .aiUsage, .calendar: 488
+        }
+    }
+
+    @MainActor
+    private static func pageHeight(_ tab: NotchTab, _ controller: NotchController) -> CGFloat {
+        switch tab {
+        case .home: NotchHomeView.contentHeight(controller.homeLayout, editing: false)
+        case .appManager: NotchView.appManagerHeight
+        case .timer: NotchTimerView.contentHeight
+        case .calendar: NotchCalendarView.contentHeight
+        case .aiUsage: NotchAIUsageView.contentHeight
+        case .status: NotchStatusView.contentHeight
+        case .music: NotchView.playbackHeight(showsLyrics: false)
+        }
+    }
+
+    /// Draws the view in an off-screen window at twice its size, as on a Retina display.
+    @MainActor
+    private static func write(_ view: some View, size: CGSize, to file: URL) async throws {
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        // Let tasks and timelines settle before drawing.
+        try await Task.sleep(for: .seconds(1.2))
+        host.layoutSubtreeIfNeeded()
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+                                            pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                            bytesPerRow: 0, bitsPerPixel: 0) else { throw CocoaError(.fileWriteUnknown) }
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try png.write(to: file)
+        window.close()
+    }
+}

@@ -14,6 +14,8 @@ enum MotionCheck {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "onboarding.completed")
+        // A real meeting starting during the run would add its badge beside the bar and move the geometry.
+        defaults.set(false, forKey: "calendar.meetingReminder")
         // Checks send many notices; keep them silent.
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         let controller = NotchController(defaults: defaults)

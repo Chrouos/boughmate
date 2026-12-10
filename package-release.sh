@@ -68,6 +68,8 @@ cat > "$app/Contents/Info.plist" <<EOF
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Boughmate shows your next event, the time left and its meeting link. Events are read on this Mac only.</string>
 </dict>
 </plist>
 EOF

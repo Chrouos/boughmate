@@ -2,7 +2,7 @@ import Foundation
 
 struct HomeLayout: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case music, cpu, memory, battery, thermal, disk, network, codex, timer
+        case music, cpu, memory, battery, thermal, disk, network, codex, timer, calendar
 
         enum Group: CaseIterable { case media, system, ai, tools }
 
@@ -11,7 +11,7 @@ struct HomeLayout: Codable, Equatable {
             case .music: .media
             case .cpu, .memory, .battery, .thermal, .disk, .network: .system
             case .codex: .ai
-            case .timer: .tools
+            case .timer, .calendar: .tools
             }
         }
 
@@ -31,6 +31,7 @@ struct HomeLayout: Codable, Equatable {
             case .network: "網路"
             case .codex: "AI 額度"
             case .timer: "計時器"
+            case .calendar: "行事曆"
             }
         }
 
@@ -45,6 +46,7 @@ struct HomeLayout: Codable, Equatable {
             case .network: "network"
             case .codex: "gauge.with.dots.needle.50percent"
             case .timer: "timer"
+            case .calendar: "calendar"
             }
         }
     }

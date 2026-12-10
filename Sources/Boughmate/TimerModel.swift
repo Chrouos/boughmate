@@ -12,6 +12,10 @@ struct CountdownTimer: Equatable, Codable {
 
     static let durationRange: ClosedRange<TimeInterval> = 60...(99 * 60)
     static let presets: [TimeInterval] = [60, 3 * 60, 5 * 60, 10 * 60, 25 * 60]
+    /// Holding −/+ repeats after this long, a minute at a time, and past `fastHold` moves in whole
+    /// five minutes, so 25 to 45 takes a moment's hold instead of twenty clicks.
+    static let holdDelay: TimeInterval = 0.4
+    static let fastHold: TimeInterval = 1.5
 
     /// The length the countdown started from; adding time lengthens it so the ring stays in range.
     var duration: TimeInterval
@@ -67,6 +71,22 @@ struct CountdownTimer: Equatable, Codable {
         var copy = self
         copy.state = .finished
         return copy
+    }
+
+    /// The pause before the next repeat: quick for single minutes, slower for five-minute jumps,
+    /// so a hold can be released on the length it is meant to stop at.
+    static func repeatInterval(heldFor: TimeInterval) -> TimeInterval {
+        heldFor >= fastHold ? 0.3 : 0.1
+    }
+
+    /// The length after one step of −/+: a minute per click or repeat, and once held past
+    /// `fastHold`, on to the next whole five minutes in that direction.
+    static func adjusted(_ duration: TimeInterval, by direction: Int, heldFor: TimeInterval) -> TimeInterval {
+        let sign: Double = direction < 0 ? -1 : 1
+        guard heldFor >= fastHold else { return clamped(duration + sign * 60) }
+        let five: TimeInterval = 5 * 60
+        let steps = sign > 0 ? (duration / five).rounded(.down) + 1 : (duration / five).rounded(.up) - 1
+        return clamped(steps * five)
     }
 
     static func clamped(_ seconds: TimeInterval) -> TimeInterval {
@@ -150,6 +170,10 @@ final class TimerModel: ObservableObject {
     func pause() { timer.pause(at: .now) }
     func reset() { timer = CountdownTimer(duration: length) }
     func add(_ seconds: TimeInterval) { timer.add(seconds) }
+    /// One step of the length buttons before a start; `heldFor` is how long the button has been held.
+    func adjust(by direction: Int, heldFor: TimeInterval = 0) {
+        add(CountdownTimer.adjusted(timer.duration, by: direction, heldFor: heldFor) - timer.duration)
+    }
 
     /// One task sleeps until the end date; nothing ticks while the countdown runs.
     private func scheduleEnd() {

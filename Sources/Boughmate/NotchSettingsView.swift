@@ -27,6 +27,7 @@ struct NotchSettingsView: View {
                         case .music: musicSettings
                         case .status: statusSettings
                         case .aiUsage: aiUsageSettings
+                        case .calendar: CalendarSettings(controller: controller, calendar: controller.calendarModel)
                         case .pet: petSettings
                         case .notifications: notificationSettings
                         }
@@ -303,7 +304,7 @@ struct NotchSettingsView: View {
                     .tag(minutes)
                 }
             }
-            Text(tr("只在 AI Usage 頁面、首頁卡片或收合摘要顯示時更新。"))
+            Text(tr("只在 AI 額度頁面、首頁卡片或收合摘要顯示時更新。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -451,7 +452,7 @@ struct NotchSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("鍵盤快速鍵"))
                     Text(tr(controller.panelShortcutFailed ? "這組快速鍵無法使用，請換一組。"
-                            : "在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘5 可切換分頁，Esc 可收合。"))
+                            : "在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘7 可切換分頁，Esc 可收合。"))
                         .font(.caption)
                         .foregroundStyle(controller.panelShortcutFailed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 }
@@ -720,6 +721,61 @@ struct NotchSettingsView: View {
             .monospacedDigit()
             .foregroundStyle(.secondary)
             .frame(minWidth: 56, alignment: .trailing)
+    }
+}
+
+/// Calendar access and the meeting reminder. It observes the calendar itself, so granting access
+/// in the prompt or in System Settings shows here at once.
+private struct CalendarSettings: View {
+    @ObservedObject var controller: NotchController
+    @ObservedObject var calendar: CalendarModel
+
+    private var language: SettingsLanguage { controller.settingsLanguage }
+
+    var body: some View {
+        let granted = calendar.access == .granted
+        Section(language.text("行事曆")) {
+            LabeledContent(language.text("存取權限")) {
+                switch calendar.access {
+                case .granted:
+                    Label(language.text("已連接"), systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                case .notDetermined:
+                    HStack(spacing: 10) {
+                        Text(language.text("尚未連接")).foregroundStyle(.secondary)
+                        Button(language.text("連接行事曆"), action: calendar.requestAccess)
+                            .disabled(calendar.isRequesting)
+                    }
+                case .denied:
+                    HStack(spacing: 10) {
+                        Text(language.text("沒有存取權限")).foregroundStyle(.secondary)
+                        Button(language.text("打開系統設定"), action: calendar.openPrivacySettings)
+                    }
+                }
+            }
+            Text(language.text("面板顯示下一場有開始時間的活動、剩餘時間和會議連結。全天、已婉拒和已取消的活動不顯示。行程只在這台 Mac 上讀取。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Section(language.text("提醒")) {
+            Toggle(isOn: $controller.meetingReminderEnabled) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(language.text("會議開始前提醒"))
+                    Text(language.text(granted
+                        ? "活動開始前 5 分鐘，收合橫條左側出現倒數並播放提示音，開始 5 分鐘後消失。"
+                        : "連接行事曆後才能提醒。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .disabled(!granted)
+        }
+        .onAppear(perform: calendar.activate)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            calendar.refresh()
+        }
     }
 }
 

@@ -76,46 +76,49 @@ struct NotchTimerView: View {
 
     private var idleControls: some View {
         HStack(spacing: 8) {
-            adjustButton("minus", label: language.text("減少 1 分鐘"), seconds: -60)
-                .disabled(timer.duration <= CountdownTimer.durationRange.lowerBound)
-            adjustButton("plus", label: language.text("增加 1 分鐘"), seconds: 60)
-                .disabled(timer.duration >= CountdownTimer.durationRange.upperBound)
+            TimerAdjustButton(countdown: countdown, direction: -1, language: language, size: 30)
+            TimerAdjustButton(countdown: countdown, direction: 1, language: language, size: 30)
             Spacer(minLength: 4)
             primaryButton(language.text("開始"), icon: "play.fill", action: { countdown.start() })
         }
     }
 
+    /// One more minute joins the row when it fits, and otherwise moves under it.
     private var activeControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                switch timer.state {
-                case .running:
-                    primaryButton(language.text("暫停"), icon: "pause.fill", action: countdown.pause)
-                case .paused:
-                    primaryButton(language.text("繼續"), icon: "play.fill", action: { countdown.start() })
-                case .finished:
-                    primaryButton(language.text("再一次"), icon: "arrow.counterclockwise", action: { countdown.start() })
-                case .idle:
-                    EmptyView()
-                }
-                secondaryButton(timer.state == .finished ? language.text("完成") : language.text("取消"),
-                                action: countdown.reset)
+                mainControls
+                extraMinute
             }
-            if timer.state != .finished {
-                Button {
-                    countdown.add(60)
-                } label: {
-                    Label(language.text("增加 1 分鐘"), systemImage: "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.8))
-                }
-                .buttonStyle(.plain)
+            .fixedSize()
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) { mainControls }
+                extraMinute
             }
         }
     }
 
-    private func adjustButton(_ icon: String, label: String, seconds: TimeInterval) -> some View {
-        TimerIconButton(icon: icon, label: label, size: 30) { countdown.add(seconds) }
+    @ViewBuilder
+    private var mainControls: some View {
+        switch timer.state {
+        case .running:
+            primaryButton(language.text("暫停"), icon: "pause.fill", action: countdown.pause)
+        case .paused:
+            primaryButton(language.text("繼續"), icon: "play.fill", action: { countdown.start() })
+        case .finished:
+            primaryButton(language.text("再一次"), icon: "arrow.counterclockwise", action: { countdown.start() })
+        case .idle:
+            EmptyView()
+        }
+        secondaryButton(timer.state == .finished ? language.text("完成") : language.text("取消"),
+                        action: countdown.reset)
+    }
+
+    @ViewBuilder
+    private var extraMinute: some View {
+        if timer.state != .finished {
+            secondaryButton(language.text("增加 1 分鐘"), icon: "plus") { countdown.add(60) }
+        }
     }
 
     private func primaryButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -124,20 +127,27 @@ struct NotchTimerView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .padding(.horizontal, 14)
                 .frame(height: 30)
-                .background(Self.tint.opacity(0.2), in: Capsule())
+                .hoverHighlight(Capsule(), tint: Self.tint, resting: 0.2, hover: 0.12)
                 .overlay { Capsule().strokeBorder(Self.tint.opacity(0.35)) }
                 .foregroundStyle(Self.tint)
         }
         .buttonStyle(.plain)
     }
 
-    private func secondaryButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func secondaryButton(_ title: String, icon: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 14)
-                .frame(height: 30)
-                .background(.white.opacity(0.1), in: Capsule())
+            Group {
+                if let icon {
+                    Label(title, systemImage: icon)
+                } else {
+                    Text(title)
+                }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(height: 30)
+            .hoverHighlight(Capsule(), resting: 0.1)
         }
         .buttonStyle(.plain)
     }
@@ -268,7 +278,7 @@ struct TimerSlice: Shape {
 
 /// The Home card, drawn like the metric cards beside it: an icon tile, a small title and a large
 /// reading, with a thin gauge or bar for the time left. Every size but the smallest can set the
-/// length before a start; the smallest opens the Timer page when clicked.
+/// length before a start. A click outside the buttons opens the Timer page.
 struct HomeTimerCard: View {
     @ObservedObject var controller: NotchController
     @ObservedObject private var countdown: TimerModel
@@ -313,10 +323,9 @@ struct HomeTimerCard: View {
         }
         .foregroundStyle(.white)
         .contentShape(Rectangle())
-        .onTapGesture { controller.open(.timer) }
         // In the gallery and while editing, clicks and drags belong to the grid, not the card.
+        // Home opens the Timer page on a click outside the buttons.
         .allowsHitTesting(interactive)
-        .accessibilityAction(named: Text(language.text("計時器"))) { controller.open(.timer) }
     }
 
     // MARK: Layouts
@@ -449,10 +458,8 @@ struct HomeTimerCard: View {
             switch timer.state {
             case .idle:
                 if fits(3) {
-                    button("minus", label: language.text("減少 1 分鐘"), size: size) { countdown.add(-60) }
-                        .disabled(timer.duration <= CountdownTimer.durationRange.lowerBound)
-                    button("plus", label: language.text("增加 1 分鐘"), size: size) { countdown.add(60) }
-                        .disabled(timer.duration >= CountdownTimer.durationRange.upperBound)
+                    TimerAdjustButton(countdown: countdown, direction: -1, language: language, size: size)
+                    TimerAdjustButton(countdown: countdown, direction: 1, language: language, size: size)
                 }
                 if fits(1) {
                     button("play.fill", label: language.text("開始"), size: size, primary: true) { countdown.start() }
@@ -512,7 +519,8 @@ struct TimerPresetChips: View {
                         .font(.system(size: compact ? 10 : 11, weight: .semibold).monospacedDigit())
                         .padding(.horizontal, compact ? 6 : 9)
                         .frame(height: compact ? 20 : 24)
-                        .background(selected ? NotchTimerView.tint.opacity(0.24) : .white.opacity(0.08), in: Capsule())
+                        .hoverHighlight(Capsule(), tint: selected ? NotchTimerView.tint : .white,
+                                        resting: selected ? 0.24 : 0.08, hover: 0.1, isActive: !selected)
                         .foregroundStyle(selected ? NotchTimerView.tint : .white.opacity(0.8))
                 }
                 .buttonStyle(.plain)
@@ -533,15 +541,113 @@ struct TimerIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: size * 0.4, weight: .bold))
-                .frame(width: size, height: size)
-                .background(primary ? NotchTimerView.tint.opacity(0.2) : .white.opacity(0.08), in: Circle())
-                .foregroundStyle(primary ? NotchTimerView.tint : .white.opacity(0.8))
-                .contentShape(Circle())
+            Self.face(icon: icon, size: size, primary: primary)
         }
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+    }
+
+    static func face(icon: String, size: CGFloat, primary: Bool) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: size * 0.4, weight: .bold))
+            .frame(width: size, height: size)
+            .hoverHighlight(Circle(), tint: primary ? NotchTimerView.tint : .white, resting: primary ? 0.2 : 0.08)
+            .foregroundStyle(primary ? NotchTimerView.tint : .white.opacity(0.8))
+    }
+}
+
+/// −/+ for the length before a start. A click or VoiceOver changes one minute; held, it repeats.
+struct TimerAdjustButton: View {
+    @ObservedObject var countdown: TimerModel
+    let direction: Int
+    let language: SettingsLanguage
+    let size: CGFloat
+
+    var body: some View {
+        let label = language.text(direction < 0 ? "減少 1 分鐘" : "增加 1 分鐘")
+        let duration = countdown.timer.duration
+        RepeatButton { heldFor in
+            countdown.adjust(by: direction, heldFor: heldFor)
+        } label: {
+            TimerIconButton.face(icon: direction < 0 ? "minus" : "plus", size: size, primary: false)
+        }
+        .disabled(direction < 0 ? duration <= CountdownTimer.durationRange.lowerBound
+                  : duration >= CountdownTimer.durationRange.upperBound)
+        .help(language.format("%@，按住可連續調整", label))
+        .accessibilityLabel(label)
+    }
+}
+
+/// A button that acts once per click and keeps acting while held: after `holdDelay`, then at
+/// `repeatInterval`, told how long it has been held. Keyboard and VoiceOver activation act once.
+/// The repeat stops on release, when the button is disabled, and when it leaves the screen.
+struct RepeatButton<Label: View>: View {
+    let action: (_ heldFor: TimeInterval) -> Void
+    let label: Label
+
+    @Environment(\.isEnabled) private var isEnabled
+    private var repeating = State<Task<Void, Never>?>(wrappedValue: nil)
+    /// Set once a hold has acted, so its release does not count as one more click.
+    private var didRepeat = State(wrappedValue: false)
+
+    init(action: @escaping (_ heldFor: TimeInterval) -> Void, @ViewBuilder label: () -> Label) {
+        self.action = action
+        self.label = label()
+    }
+
+    var body: some View {
+        Button {
+            if didRepeat.wrappedValue {
+                didRepeat.wrappedValue = false
+            } else {
+                action(0)
+            }
+        } label: {
+            label
+        }
+        .buttonStyle(PressReportingStyle { pressed in pressed ? begin() : end() })
+        .onChange(of: isEnabled) { _, enabled in if !enabled { end() } }
+        .onDisappear(perform: end)
+    }
+
+    private func begin() {
+        end()
+        didRepeat.wrappedValue = false
+        let started = ContinuousClock.now
+        let action = action
+        let didRepeat = didRepeat
+        repeating.wrappedValue = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(CountdownTimer.holdDelay)) } catch { return }
+            while !Task.isCancelled {
+                didRepeat.wrappedValue = true
+                let elapsed = started.duration(to: .now)
+                let held = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+                action(held)
+                do { try await Task.sleep(for: .seconds(CountdownTimer.repeatInterval(heldFor: held))) } catch { return }
+            }
+        }
+    }
+
+    private func end() {
+        repeating.wrappedValue?.cancel()
+        repeating.wrappedValue = nil
+        // A release inside the button runs its action within the same mouse-up event, whichever
+        // order SwiftUI reports the two in; clearing on the next turn of the main queue lets that
+        // action skip, while a release outside, which has no action, cannot leave the flag set.
+        guard didRepeat.wrappedValue else { return }
+        let didRepeat = didRepeat
+        DispatchQueue.main.async { didRepeat.wrappedValue = false }
+    }
+}
+
+/// Plain like `.plain`, and reports presses so a held button can repeat.
+private struct PressReportingStyle: ButtonStyle {
+    let onPress: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .onChange(of: configuration.isPressed) { _, pressed in onPress(pressed) }
     }
 }

@@ -34,25 +34,26 @@
 - 🧩 **打造自己的首頁** — 從小工具預覽點選或拖曳卡片到格線，再調整位置和尺寸。
 - 📊 **查看 AI 額度** — Codex 與 Claude Code 各佔一排。圓環顯示剩餘額度，旁邊是已用比例和重設時間；快用完時圓環會轉黃、轉紅。首頁的「AI 額度」卡片可同時列出兩個服務。[設定指南](docs/module/ai.md)
 - ⏱️ **倒數計時** — 從總管釘選「計時器」或加到首頁，選好時間就開始。計時中，收合橫條左側會以逐漸縮小的圓餅顯示剩餘分鐘；時間到會響一聲並顯示鈴鐺。關掉 App 再開也會接著倒數。[計時器與提示音](docs/module/timer.md)
+- 📅 **下一場行程** — 從總管釘選「行事曆」或加到首頁，允許取用行事曆後，會顯示下一場有時間的活動、剩餘時間，以及 Zoom、Google Meet、Teams 等會議的「加入」按鈕。行程只在這台 Mac 上讀取。
 - 🐤 **養一隻像素寵物** — 待在瀏海右側，閒置或電池快沒電時睡覺、助理工作時跳步、Mac 吃緊時一直飛，收到 Codex 或 Claude Code 的通知會叼信給你。也能自己畫角色。[動作與自製寵物](docs/module/pet.md)
 - 📬 **分得出是哪個專案** — 通知會標出助理所在的專案資料夾。批准提醒在你看過之前不會被其他工作階段的回覆蓋掉，後面還有幾則會顯示在橫幅上。
-- ⌨️ **用鍵盤叫我** — 在「設定 → 瀏海」選一組快速鍵，在任何 App 都能開關面板。用快速鍵打開時，⌘1–⌘6 切換分頁、Esc 收合，不需要輔助使用權限。
+- ⌨️ **用鍵盤叫我** — 在「設定 → 瀏海」選一組快速鍵，在任何 App 都能開關面板。用快速鍵打開時，⌘1–⌘7 切換分頁、Esc 收合，不需要輔助使用權限。
 - 🐦 **安靜地陪著你** — 收合時也能顯示音樂與系統資訊，不佔用多餘的桌面空間。全螢幕看影片時也可以讓我先躲起來。
 - ✨ **照你的習慣生活** — 自訂面板尺寸、顯示位置、互動方式與音樂主題，支援外接螢幕。
 
 <p align="center">
-  <img src="docs/images/status.png" width="520" alt="展開的 Status 面板顯示六項系統指標">
+  <img src="docs/images/status.png" width="520" alt="展開的系統狀態面板顯示六項系統指標">
   <br>
-  <img src="docs/images/compact.png" width="348" alt="收合的 Status 摘要，左側顯示播放中的唱片">
+  <img src="docs/images/compact.png" width="348" alt="收合的系統狀態摘要，左側顯示播放中的唱片">
 </p>
 
 <p align="center">
-  <img src="docs/images/ai-usage.png" width="488" alt="使用微雪背景的 AI Usage 頁面，顯示 Codex 與 Claude Code 範例額度">
+  <img src="docs/images/ai-usage.png" width="488" alt="使用微雪背景的 AI 額度頁面，顯示 Codex 與 Claude Code 範例額度">
   <br>
   <img src="docs/images/notification.png" width="348" alt="收合面板下方的 Codex 等待批准通知">
 </p>
 
-截圖來自原始碼建置，帳號、用量與讀值都是範例資料。執行 `bash Tests/run.sh DocScreenshots` 可重新產生首頁、Status 與 AI Usage 截圖。
+截圖來自原始碼建置，帳號、用量與讀值都是範例資料。執行 `bash Tests/run.sh DocScreenshots` 可重新產生首頁、系統狀態與 AI 額度截圖。
 
 展開時，是你的工作空間
 收起來的時候，就是一隻安靜的小鳥
@@ -98,16 +99,16 @@ bash run.sh
   - **全螢幕時隱藏**：全螢幕 App 或影片蓋住螢幕時，把面板收到頂端。
   - **鍵盤快速鍵**：在任何 App 開關面板。
   - **背景主題**：經典黑、霧面玻璃、透明面與微雪。
-- **設定 → Status**可勾選要顯示的指標，包括 Codex、Claude 的額度，並拖曳上方的範例預覽交換位置。按「調整摘要尺寸」可前往瀏海頁調整寬度與厚度，或恢復依螢幕和指標計算的自動尺寸。有實體瀏海時，部分指標可在游標停留後顯示於瀏海下方的補充列。
+- **設定 → 系統狀態**可勾選要顯示的指標，包括 Codex、Claude 的額度，並拖曳上方的範例預覽交換位置。按「調整摘要尺寸」可前往瀏海頁調整寬度與厚度，或恢復依螢幕和指標計算的自動尺寸。有實體瀏海時，部分指標可在游標停留後顯示於瀏海下方的補充列。
 - **設定 → 寵物**可開關寵物、選擇角色並預覽每個動作。寵物和左側唱片的大小會跟著收合橫條的厚度，底色跟著瀏海的背景主題。
-- **設定 → 通知**可在**橫幅 → 動畫**選擇：玻璃反光、柔和淡入、俐落滑入、微彈展開或靜態。切換時會預覽一次橫幅。**提示音**可為批准、回覆和計時器各選一個音效。
+- **設定 → 通知**可在**橫幅 → 動畫**選擇：玻璃反光、柔和淡入、俐落滑入、微彈展開或靜態。切換時會預覽一次橫幅。**提示音**可為批准、回覆、計時器和會議提醒各選一個音效。
 - **設定 → 音樂**可選擇同步歌詞的位置、換行效果、收合唱片和播放面板主題。主題選單旁會顯示當前的色票。[同步歌詞說明](docs/module/lyrics.md)
 
 ### 設定 AI 用量與通知
 
-從 **App 總管**開啟 **AI Usage**。Boughmate 透過本機 Codex CLI 讀取已登入的 ChatGPT 帳號用量，Claude Code 的額度則由 statusLine 回報。把游標停在 Codex 名稱上可看到登入的帳號。AI Usage 或首頁 AI 額度卡片顯示時，Codex 用量預設每 5 分鐘更新。到 **設定 → AI Usage** 可調整間隔，以及首頁卡片要顯示哪些服務。
+從 **App 總管**開啟 **AI 額度**。Boughmate 透過本機 Codex CLI 讀取已登入的 ChatGPT 帳號用量，Claude Code 的額度則由 statusLine 回報。把游標停在 Codex 名稱上可看到登入的帳號。AI 額度頁面或首頁卡片顯示時，Codex 用量預設每 5 分鐘更新。到 **設定 → AI 額度** 可調整間隔，以及首頁卡片要顯示哪些服務。
 
-Claude Code 的額度要在 **設定 → AI Usage → Claude Code** 按「設定狀態列」。
+Claude Code 的額度要在 **設定 → AI 額度 → Claude Code** 按「設定狀態列」。
 
 想在助理回覆完成或等待批准時收到通知：
 
@@ -124,7 +125,7 @@ Claude Code 的額度要在 **設定 → AI Usage → Claude Code** 按「設定
 - 個人偏好儲存在本機
 - 音樂資訊透過 macOS Now Playing 取得
 - 同步歌詞預設關閉。開啟後，Boughmate 會把曲名與演出者送至 LRCLIB 查詢。
-- AI Usage 透過本機 Codex app server 取得帳號和額度資訊。通知 hook 透過 macOS 分散式通知傳送事件類型、識別碼與助理工作資料夾的名稱。
+- AI 額度頁面透過本機 Codex app server 取得帳號和額度資訊。通知 hook 透過 macOS 分散式通知傳送事件類型、識別碼與助理工作資料夾的名稱。
 - 用滑鼠打開面板後，要在其他 App 中按 Esc 收合，需要 macOS 輔助使用權限；用快速鍵打開時不需要。媒體橋接使用的 MediaRemote 介面可能隨 macOS 更新而變更。
 - 「全螢幕時隱藏」只讀取視窗的位置與層級，不需要螢幕錄製權限。螢幕睡眠時會暫停系統狀態採樣。
 
@@ -141,9 +142,9 @@ bash Tests/run.sh --headless
 
 | 功能說明 | 開發參考 |
 | --- | --- |
-| [Status](docs/module/status.md) | [架構](docs/architecture.md) |
+| [系統狀態](docs/module/status.md) | [架構](docs/architecture.md) |
 | [同步歌詞](docs/module/lyrics.md) | [開發進度與後續規劃](docs/handoff.md) |
-| [AI Usage 與瀏海通知](docs/module/ai.md) | [發行打包](docs/release.md) |
+| [AI 額度與瀏海通知](docs/module/ai.md) | [發行打包](docs/release.md) |
 | [計時器與提示音](docs/module/timer.md) | [開源授權](docs/open-source.md) |
 | [像素寵物](docs/module/pet.md) | [Commit 規範](docs/commit-conventions.md)（英文） |
 

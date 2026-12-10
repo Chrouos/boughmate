@@ -89,7 +89,7 @@ struct NotchHomeView: View {
                         Label(language.text("新增首頁卡片"), systemImage: "plus.square")
                             .padding(.horizontal, 10)
                             .frame(height: Self.headerHeight)
-                            .modifier(HomeEditHover(animates: animatesHover))
+                            .hoverHighlight(Capsule(), resting: 0.09, hover: 0.14)
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -146,7 +146,7 @@ struct NotchHomeView: View {
             }
             .padding(.horizontal, 10)
             .frame(height: Self.headerHeight)
-            .modifier(HomeEditHover(animates: animatesHover))
+            .hoverHighlight(Capsule(), resting: 0.09, hover: 0.14)
         }
         .buttonStyle(.plain)
         .accessibilityValue(language.format("可新增 %@", "\(availableCards.count)"))
@@ -160,7 +160,7 @@ struct NotchHomeView: View {
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .padding(.horizontal, 9)
                 .frame(height: 24)
-                .modifier(HomeEditHover(animates: animatesHover))
+                .hoverHighlight(Capsule(), resting: 0.09, hover: 0.14)
         }
         .buttonStyle(.plain)
         .disabled(unavailable)
@@ -220,7 +220,7 @@ struct NotchHomeView: View {
                     Image(systemName: "chevron.up")
                         .font(.system(size: 9, weight: .bold))
                         .frame(width: 22, height: 22)
-                        .modifier(HomeEditHover(animates: animatesHover))
+                        .hoverHighlight(Capsule(), resting: 0.09, hover: 0.14)
                 }
                 .buttonStyle(.plain)
                 .help(language.text("收起小工具"))
@@ -276,7 +276,7 @@ struct NotchHomeView: View {
             Image(systemName: icon)
                 .font(.system(size: 9, weight: .bold))
                 .frame(width: 22, height: 22)
-                .modifier(HomeEditHover(animates: animatesHover))
+                .hoverHighlight(Capsule(), resting: 0.09, hover: 0.14)
         }
         .buttonStyle(.plain)
         .disabled(target == nil)
@@ -464,7 +464,7 @@ struct NotchHomeView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.8))
                     .frame(width: 25, height: 25)
-                    .modifier(HomeEditHover(animates: animatesHover, restingOpacity: 0.06))
+                    .hoverHighlight(Capsule(), resting: 0.06, hover: 0.14)
                     .gesture(cardGesture(card, pitch: pitch, resizes: true))
                     .padding(2)
                     .help(language.text("拖曳調整大小"))
@@ -555,7 +555,7 @@ struct NotchHomeView: View {
             Image(systemName: icon)
                 .font(.system(size: 10, weight: .semibold))
                 .frame(width: 25, height: 25)
-                .modifier(HomeEditHover(animates: animatesHover, restingOpacity: 0.06))
+                .hoverHighlight(Capsule(), resting: 0.06, hover: 0.14)
         }
         .buttonStyle(.plain)
         .help(label)
@@ -565,6 +565,8 @@ struct NotchHomeView: View {
     private func cardContent(_ card: HomeLayout.Card, preview: Bool = false) -> some View {
         let tone = tone(for: card.kind)
         let shape = RoundedRectangle(cornerRadius: 13)
+        let navigable = !isEditing && !preview
+        let page = Self.page(for: card.kind)
         return Group {
             if card.kind == .music {
                 musicCard
@@ -572,6 +574,8 @@ struct NotchHomeView: View {
                 codexCard
             } else if card.kind == .timer {
                 HomeTimerCard(controller: controller, card: card, interactive: !isEditing && !preview)
+            } else if card.kind == .calendar {
+                HomeCalendarCard(controller: controller, card: card, interactive: !isEditing && !preview)
             } else {
                 HomeMetricCard(card: card, snapshot: status.snapshot, history: status.history, tone: tone,
                                title: card.kind == .disk ? language.text("磁碟可用空間") : language.text(card.kind.title),
@@ -584,8 +588,13 @@ struct NotchHomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
             // An opaque base keeps the edit grid from showing through the tinted card.
-            let fill = card.kind == .timer ? NotchTimerView.tint.opacity(0.08) : tone.cardFill
-            let border = card.kind == .timer ? NotchTimerView.tint.opacity(0.18) : tone.cardBorder
+            let pageTint: Color? = switch card.kind {
+            case .timer: NotchTimerView.tint
+            case .calendar: NotchCalendarView.tint
+            default: nil
+            }
+            let fill = pageTint.map { $0.opacity(0.08) } ?? tone.cardFill
+            let border = pageTint.map { $0.opacity(0.18) } ?? tone.cardBorder
             shape.fill(.black)
                 .overlay { shape.fill(fill) }
                 .overlay { shape.strokeBorder(border) }
@@ -593,6 +602,27 @@ struct NotchHomeView: View {
         // Content that outgrows a small card must not draw over its neighbour.
         .clipShape(shape)
         .contentShape(shape)
+        // Outside editing, a click that no control inside takes opens the card's page instead of
+        // falling through to the panel, which would collapse it.
+        .hoverHighlight(shape, hover: 0.05, onTop: true, isActive: navigable)
+        .gesture(TapGesture().onEnded { controller.open(page) }, including: navigable ? .all : .subviews)
+        .accessibilityAddTraits(navigable && (card.kind.isSystem || card.kind == .codex) ? .isButton : [])
+        .accessibilityActions {
+            if navigable {
+                Button(language.text(page.title)) { controller.open(page) }
+            }
+        }
+    }
+
+    /// The page a Home card opens when clicked.
+    private static func page(for kind: HomeLayout.Kind) -> NotchTab {
+        switch kind {
+        case .music: .music
+        case .codex: .aiUsage
+        case .timer: .timer
+        case .calendar: .calendar
+        case .cpu, .memory, .battery, .thermal, .disk, .network: .status
+        }
     }
 
     private var musicCard: some View {
@@ -952,7 +982,7 @@ struct NotchHomeView: View {
             let codex = controller.homeShowsCodex ? controller.codexSnapshot?.windows ?? [] : []
             let claude = controller.homeShowsClaude ? controller.claudeUsage?.windows.filter { !$0.isExpired(at: .now) } ?? [] : []
             return .codex((codex + claude).map(\.usedPercent).max())
-        case .music, .timer: return .unavailable
+        case .music, .timer, .calendar: return .unavailable
         }
     }
 
@@ -962,8 +992,8 @@ struct NotchHomeView: View {
         case .cpu: return snapshot?.cpu
         case .memory: return snapshot?.memory.map { Double($0.used) / Double($0.total) }
         case .battery: return snapshot?.battery?.fraction
-        case .disk: return snapshot?.disk?.usedFraction
-        case .music, .thermal, .network, .codex, .timer: return nil
+        case .disk: return snapshot?.disk?.freeFraction
+        case .music, .thermal, .network, .codex, .timer, .calendar: return nil
         }
     }
 
@@ -977,7 +1007,7 @@ struct NotchHomeView: View {
         case .thermal:
             return snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
         case .disk: return snapshot?.disk.map { NotchStatusView.diskSpace($0.free) } ?? "—"
-        case .network, .codex, .timer: return "—"
+        case .network, .codex, .timer, .calendar: return "—"
         }
     }
 }
@@ -985,7 +1015,6 @@ struct NotchHomeView: View {
 struct HomeEditToggle: View {
     @ObservedObject var controller: NotchController
     private var language: SettingsLanguage { controller.settingsLanguage }
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let editing = controller.isEditingHome
@@ -998,40 +1027,8 @@ struct HomeEditToggle: View {
                 .padding(.horizontal, 9)
                 .frame(height: 28)
                 .foregroundStyle(accent)
-                .modifier(HomeEditHover(animates: !reduceMotion && controller.motion != .off, tint: accent))
+                .hoverHighlight(Capsule(), tint: accent, resting: 0.09, hover: 0.14)
         }
         .buttonStyle(.plain)
-    }
-}
-
-private struct HomeEditHover: ViewModifier {
-    let animates: Bool
-    var tint: Color = .white
-    var restingOpacity = 0.09
-
-    @Environment(\.isEnabled) private var isEnabled
-    private var hover = State(wrappedValue: false)
-
-    // Spelled out: before Swift 6.4, a private property with a default value makes the
-    // memberwise initializer private, and the Xcode 26 toolchain in CI rejects the call.
-    init(animates: Bool, tint: Color = .white, restingOpacity: Double = 0.09) {
-        self.animates = animates
-        self.tint = tint
-        self.restingOpacity = restingOpacity
-    }
-
-    func body(content: Content) -> some View {
-        let highlighted = isEnabled && hover.wrappedValue
-        content
-            .background {
-                Capsule().fill(tint.opacity(restingOpacity))
-                    .overlay {
-                        Capsule().fill(tint.opacity(0.14))
-                            .opacity(highlighted ? 1 : 0)
-                            .animation(animates ? .easeOut(duration: 0.12) : nil, value: highlighted)
-                    }
-            }
-            .contentShape(Rectangle())
-            .onHover { hover.wrappedValue = $0 }
     }
 }

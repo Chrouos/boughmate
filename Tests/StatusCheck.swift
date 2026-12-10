@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @main
 enum StatusCheck {
@@ -67,6 +67,13 @@ enum StatusCheck {
         precondition(StatusTone.battery(.init(fraction: 0.10, isCharging: false, isPluggedIn: true)) == .normal)
         precondition(StatusTone.disk(.init(free: 10, total: 100)) == .warning)
         precondition(StatusTone.disk(.init(free: 5, total: 100)) == .critical)
+        precondition(SystemStatus.Disk(free: 5, total: 100).freeFraction == 0.05,
+                     "the disk bar fills with free space, so a nearly full disk is a short red bar")
+        for destination in SystemDestination.allCases {
+            // Every Status card opens something on this Mac: the app, or a System Settings pane.
+            precondition(destination.url.map { $0.isFileURL || NSWorkspace.shared.urlForApplication(toOpen: $0) != nil } == true,
+                         "\(destination) has a way to open")
+        }
         precondition(StatusTone.thermal(.nominal) == .normal)
         precondition(StatusTone.thermal(.critical) == .critical)
         precondition(StatusTone.thermal(nil) == .unavailable)

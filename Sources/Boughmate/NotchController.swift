@@ -71,7 +71,7 @@ enum PlaybackTheme: String, CaseIterable {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, notch, music, status, aiUsage, pet, notifications
+    case general, notch, music, status, aiUsage, calendar, pet, notifications
 
     var id: Self { self }
 
@@ -80,8 +80,9 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: "一般"
         case .notch: "瀏海"
         case .music: "音樂"
-        case .status: "Status"
-        case .aiUsage: "AI Usage"
+        case .status: NotchTab.status.title
+        case .aiUsage: NotchTab.aiUsage.title
+        case .calendar: NotchTab.calendar.title
         case .pet: "寵物"
         case .notifications: "通知"
         }
@@ -94,22 +95,25 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .music: "music.note"
         case .status: "waveform.path"
         case .aiUsage: "chart.bar.xaxis"
+        case .calendar: "calendar"
         case .pet: "pawprint"
         case .notifications: "bell"
         }
     }
 }
 
+/// The raw values are saved with the pinned tabs, so they stay as they were when the names changed.
 enum NotchTab: String, CaseIterable {
     case home = "首頁"
     case music = "音樂"
     case status = "Status"
     case aiUsage = "AI Usage"
     case timer = "計時器"
+    case calendar = "行事曆"
     case appManager = "App 總管"
 
     static let defaultPinnedApps: [Self] = [.music, .status]
-    static let apps: [Self] = defaultPinnedApps + [.aiUsage, .timer]
+    static let apps: [Self] = defaultPinnedApps + [.aiUsage, .timer, .calendar]
 
     var icon: String {
         switch self {
@@ -118,7 +122,17 @@ enum NotchTab: String, CaseIterable {
         case .status: "waveform.path"
         case .aiUsage: "chart.bar.xaxis"
         case .timer: "timer"
+        case .calendar: "calendar"
         case .appManager: "square.grid.2x2"
+        }
+    }
+
+    /// The name shown on the tab, in the App manager and in Settings, before translation.
+    var title: String {
+        switch self {
+        case .status: "系統狀態"
+        case .aiUsage: "AI 額度"
+        default: rawValue
         }
     }
 }
@@ -599,19 +613,75 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var compactDiscGap: CGFloat { max(4, min(Self.compactDiscGap, compactDiscDiameter / 4)) }
 
-    /// The circles left of the bar: the record, and a countdown beside it until it is dismissed.
+    /// The circles left of the bar: the record, a countdown beside it until it is dismissed, and
+    /// outermost a meeting about to start.
     var compactDiscSpace: CGFloat {
         isExpanded ? 0 : CGFloat(compactLeadingCount) * (compactDiscDiameter + compactDiscGap)
     }
 
     var showsCompactTimer: Bool { countdown.timer.isActive }
+    var showsCompactMeeting: Bool { meetingReminder != nil }
     var showsCompactLeading: Bool { compactLeadingCount > 0 }
-    private var compactLeadingCount: Int { (showsCompactTimer ? 1 : 0) + (showsCompactDisc ? 1 : 0) }
+    private var compactLeadingCount: Int {
+        (showsCompactMeeting ? 1 : 0) + (showsCompactTimer ? 1 : 0) + (showsCompactDisc ? 1 : 0)
+    }
 
     // MARK: Timer
 
     /// The countdown, observed by the views that show it.
     let countdown: TimerModel
+
+    /// The coming events, read once a calendar view appears, or at launch for the reminder.
+    let calendarModel = CalendarModel()
+
+    // MARK: Meeting reminder
+
+    private static let meetingReminderKey = "calendar.meetingReminder"
+    private static let remindedEventKey = "calendar.remindedEvent"
+
+    @Published var meetingReminderEnabled: Bool {
+        didSet {
+            guard meetingReminderEnabled != oldValue else { return }
+            defaults.set(meetingReminderEnabled, forKey: Self.meetingReminderKey)
+            // Only an existing grant is used here; this never asks for access.
+            if meetingReminderEnabled && CalendarModel.currentAccess() == .granted { calendarModel.activate() }
+            updateMeetingReminder()
+        }
+    }
+    /// The event shown beside the bar, from five minutes before its start until five after.
+    @Published private(set) var meetingReminder: CalendarEvent?
+    private var meetingReminderTask: Task<Void, Never>?
+
+    /// Shows or drops the badge for the current moment, then sleeps until the next time it can
+    /// change. The agenda reloading or the Mac waking calls this again.
+    func updateMeetingReminder(now: Date = .now) {
+        meetingReminderTask?.cancel()
+        meetingReminderTask = nil
+        let agenda = meetingReminderEnabled && calendarModel.access == .granted ? calendarModel.agenda : CalendarAgenda()
+        let event = MeetingReminder.event(in: agenda, at: now)
+        if event != meetingReminder {
+            let hadBadge = meetingReminder != nil
+            let isNew = event != nil && event?.id != meetingReminder?.id
+            meetingReminder = event
+            // One chime per event, kept across relaunches; one already under way stays quiet.
+            if isNew, let event, event.start > now, defaults.string(forKey: Self.remindedEventKey) != event.id {
+                defaults.set(event.id, forKey: Self.remindedEventKey)
+                sounds.play(.meeting)
+            }
+            if hadBadge != (event != nil) && !isExpanded { updatePanelSize() }
+        }
+        guard let next = MeetingReminder.nextChange(in: agenda, after: now) else { return }
+        meetingReminderTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(next.timeIntervalSinceNow), clock: .continuous) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.updateMeetingReminder()
+        }
+    }
+
+    /// Clicking the meeting beside the bar opens the Calendar page.
+    func showCalendar() {
+        open(.calendar)
+    }
 
     /// Clicking the countdown beside the bar opens its page; a finished one is dismissed on the way.
     func showTimer() {
@@ -987,7 +1057,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
     }
 
-    /// Opens and closes the panel from any app. When it opens the panel, Esc and ⌘1–⌘5 work in the
+    /// Opens and closes the panel from any app. When it opens the panel, Esc and ⌘1–⌘7 work in the
     /// panel too; opening it by pointer leaves those keys to the frontmost app.
     @Published var panelShortcut: PanelShortcut {
         didSet {
@@ -1002,8 +1072,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private static let toggleHotKeyID: UInt32 = 1
     private static let escapeHotKeyID: UInt32 = 2
     /// Home, every app pinned, and App Manager: one key per tab the selector can show.
-    private static let tabHotKeyIDs: [UInt32] = [11, 12, 13, 14, 15, 16]
-    private static let tabKeyCodes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6]
+    private static let tabHotKeyIDs: [UInt32] = [11, 12, 13, 14, 15, 16, 17]
+    private static let tabKeyCodes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7]
 
     /// The tabs in the expanded panel's selector, in order.
     var selectorTabs: [NotchTab] { [.home] + pinnedApps + [.appManager] }
@@ -1059,6 +1129,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var lyricsMenuItem: NSMenuItem?
+    private var panelMenuItem: NSMenuItem?
+    private var timerMenuItem: NSMenuItem?
     private var soundsMenuItem: NSMenuItem?
     private var displayID: NSNumber?
     private var displayOptionsByNumber: [NSNumber: DisplayOption] = [:]
@@ -1136,6 +1208,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         homeShowsCodex = defaults.object(forKey: "home.ai.codex") as? Bool ?? true
         countdown = TimerModel(defaults: defaults)
         homeShowsClaude = defaults.object(forKey: "home.ai.claude") as? Bool ?? true
+        meetingReminderEnabled = defaults.object(forKey: Self.meetingReminderKey) as? Bool ?? true
         let savedRefreshInterval = defaults.integer(forKey: "codex.usage.refreshMinutes")
         codexRefreshMinutes = CodexUsage.refreshIntervals.contains(savedRefreshInterval)
             ? savedRefreshInterval : CodexUsage.defaultRefreshInterval
@@ -1239,6 +1312,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             self.objectWillChange.send()
             if !self.isExpanded { self.updatePanelSize() }
         }
+        calendarModel.onChange = { [weak self] in self?.updateMeetingReminder() }
         countdown.onFinish = { [weak self] in
             self?.sounds.play(.timer)
             self?.peek()
@@ -1339,6 +1413,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             workspace.addObserver(self, selector: #selector(activeSpaceChanged(_:)), name: name, object: nil)
         }
         reloadClaudeUsage()
+        // The reminder reads events only with access already granted; it never asks for it.
+        if meetingReminderEnabled && CalendarModel.currentAccess() == .granted { calendarModel.activate() }
         hotKeys = GlobalHotKeys()
         registerPanelShortcut()
         installStatusItem()
@@ -1363,6 +1439,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         agentSessionExpiry?.cancel()
+        meetingReminderTask?.cancel()
         noticeTimeout?.cancel()
         noticeLifetimeTask?.cancel()
         cancelNoticeExit()
@@ -1388,6 +1465,18 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func updateStatusMenu(for item: NSStatusItem) {
         let menu = NSMenu()
+        // The panel and timer items change with their state, so they are filled in as the menu opens.
+        menu.delegate = self
+        let panelItem = NSMenuItem(title: "", action: #selector(togglePanelFromMenu), keyEquivalent: "")
+        panelItem.target = self
+        menu.addItem(panelItem)
+        panelMenuItem = panelItem
+        let timerItem = NSMenuItem(title: settingsLanguage.text("計時器"), action: nil, keyEquivalent: "")
+        timerItem.submenu = NSMenu()
+        menu.addItem(timerItem)
+        timerMenuItem = timerItem
+        updateDynamicMenuItems()
+        menu.addItem(.separator())
         let settings = NSMenuItem(title: settingsLanguage.text("設定⋯"), action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -1411,6 +1500,50 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         menu.addItem(quit)
         item.menu = menu
     }
+
+    /// Titles that follow the panel and the countdown, refreshed each time the menu opens.
+    private func updateDynamicMenuItems() {
+        let language = settingsLanguage
+        panelMenuItem?.title = language.text(isExpanded ? "收合面板" : "展開面板")
+        guard let submenu = timerMenuItem?.submenu else { return }
+        submenu.removeAllItems()
+        let timer = countdown.timer
+        switch timer.state {
+        case .idle, .finished:
+            for seconds in CountdownTimer.presets {
+                let item = NSMenuItem(title: language.format("%@ 分", "\(Int(seconds / 60))"),
+                                      action: #selector(startTimerPreset(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = seconds
+                submenu.addItem(item)
+            }
+        case .running, .paused:
+            let remaining = CountdownTimer.clock(timer.remaining(at: .now))
+            submenu.addItem(withTitle: language.format(timer.isRunning ? "計時器剩餘 %@" : "計時器已暫停，剩餘 %@", remaining),
+                            action: nil, keyEquivalent: "").isEnabled = false
+            let pause = NSMenuItem(title: language.text(timer.isRunning ? "暫停" : "繼續"),
+                                   action: #selector(toggleTimerFromMenu), keyEquivalent: "")
+            pause.target = self
+            submenu.addItem(pause)
+            let cancel = NSMenuItem(title: language.text("取消"), action: #selector(cancelTimerFromMenu), keyEquivalent: "")
+            cancel.target = self
+            submenu.addItem(cancel)
+        }
+    }
+
+    @objc private func togglePanelFromMenu() { toggle() }
+
+    @objc private func startTimerPreset(_ item: NSMenuItem) {
+        guard let seconds = item.representedObject as? TimeInterval else { return }
+        countdown.setDuration(seconds)
+        countdown.start()
+    }
+
+    @objc private func toggleTimerFromMenu() {
+        if countdown.timer.isRunning { countdown.pause() } else { countdown.start() }
+    }
+
+    @objc private func cancelTimerFromMenu() { countdown.reset() }
 
     @objc private func toggleLyrics() {
         lyricsEnabled.toggle()
@@ -1450,6 +1583,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         default: return
         }
         if canReadPanel != couldRead { updatePanelObservation() }
+        if canReadPanel { updateMeetingReminder() }
     }
 
     private func updatePanelObservation() {
@@ -1464,7 +1598,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         // Sampling stops while the displays sleep: no one can read the panel, and it saves power.
         systemStatus.setActive(displaysStatus && canReadPanel,
                                includesStorageAndNetwork: statusIsVisible || compactShowsDetails || homeShowsDetails,
-                               showsTrends: homeCards.contains { card in
+                               showsTrends: statusIsVisible || homeCards.contains { card in
                                    card.width >= 3 && [.cpu, .memory, .network].contains(card.kind)
                                })
         lyrics.setLyricsEnabled(lyricsEnabled)
@@ -1806,6 +1940,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         case .timer:
             pageWidth = 440
             pageHeight = NotchTimerView.contentHeight
+        case .calendar:
+            pageWidth = 488
+            pageHeight = NotchCalendarView.contentHeight
         case .aiUsage:
             pageWidth = 488
             pageHeight = NotchAIUsageView.contentHeight
@@ -1942,4 +2079,10 @@ final class NotchPanel: NSPanel {
 
 private final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+extension NotchController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        updateDynamicMenuItems()
+    }
 }

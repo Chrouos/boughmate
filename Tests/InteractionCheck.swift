@@ -15,6 +15,8 @@ enum InteractionCheck {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "onboarding.completed")
+        // A real meeting starting during the run would add its badge beside the bar and move the geometry.
+        defaults.set(false, forKey: "calendar.meetingReminder")
         // Checks send many notices; keep them silent.
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         let controller = NotchController(defaults: defaults)
@@ -32,10 +34,32 @@ enum InteractionCheck {
         }
         let statusItem = Mirror(reflecting: controller).children
             .compactMap { $0.value as? NSStatusItem }.first
+        let menu = statusItem?.menu
+        func menuItem(_ title: String) -> NSMenuItem? { menu?.items.first { $0.title == title } }
         check(statusItem?.button?.image != nil &&
-              statusItem?.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == ["設定⋯", "同步歌詞（LRCLIB）", "提示音", "結束 Boughmate"] &&
-              statusItem?.menu?.item(at: 0)?.target === controller, "status item has Settings and Quit")
-        let lyricsItem = statusItem?.menu?.item(at: 1)
+              menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ==
+                ["展開面板", "計時器", "設定⋯", "同步歌詞（LRCLIB）", "提示音", "結束 Boughmate"] &&
+              menuItem("設定⋯")?.target === controller, "status item has quick actions, Settings and Quit")
+        let timerMenu = menuItem("計時器")?.submenu
+        check(timerMenu?.items.map(\.title) == CountdownTimer.presets.map { "\(Int($0 / 60)) 分" },
+              "the timer menu offers every preset while idle")
+        if let menu, let preset = timerMenu?.items.last, let action = preset.action {
+            _ = app.sendAction(action, to: preset.target, from: preset)
+            menu.delegate?.menuNeedsUpdate?(menu)
+            check(controller.countdown.timer.isRunning && controller.countdown.timer.duration == CountdownTimer.presets.last! &&
+                  timerMenu?.items.map(\.title).dropFirst() == ["暫停", "取消"] && timerMenu?.items.first?.isEnabled == false,
+                  "a preset starts the countdown and the menu turns to pause and cancel")
+            if let cancel = timerMenu?.items.last, let cancelAction = cancel.action {
+                _ = app.sendAction(cancelAction, to: cancel.target, from: cancel)
+            }
+            check(!controller.countdown.timer.isActive, "cancelling from the menu stops the countdown")
+            controller.toggle()
+            menu.delegate?.menuNeedsUpdate?(menu)
+            check(menu.item(at: 0)?.title == "收合面板", "the panel item follows the panel")
+            controller.toggle()
+            menu.delegate?.menuNeedsUpdate?(menu)
+        }
+        let lyricsItem = menuItem("同步歌詞（LRCLIB）")
         check(lyricsItem?.state == .off && lyricsItem?.action != nil && lyricsItem?.target === controller,
               "status menu offers lyrics with opt-in off")
         if let lyricsItem, let action = lyricsItem.action {
@@ -197,7 +221,7 @@ enum InteractionCheck {
         app.sendEvent(mouseDown(in: outsideWindow))
         check(!controller.isExpanded, "outside click collapses")
         if !controller.isExpanded { controller.toggle() }
-        if let item = statusItem?.menu?.item(at: 0), let action = item.action {
+        if let item = menuItem("設定⋯"), let action = item.action {
             _ = app.sendAction(action, to: item.target, from: item)
         }
         if let settings = app.windows.first(where: { $0.title == "Boughmate 設定" }) {
@@ -205,12 +229,13 @@ enum InteractionCheck {
             controller.settingsLanguage = .english
             check(settings.title == "Boughmate Settings" && settings.isVisible,
                   "switching to English updates the open settings window")
-            check(statusItem?.menu?.item(at: 0)?.title == "Settings…" &&
+            check(statusItem?.menu?.item(at: 0)?.title == "Collapse Panel" &&
+                  statusItem?.menu?.items.contains { $0.title == "Settings…" } == true &&
                   statusItem?.menu?.items.last?.title == "Quit Boughmate",
                   "switching to English updates the menu bar")
             controller.settingsLanguage = .traditionalChinese
             check(settings.title == "Boughmate 設定", "switching back restores the Traditional Chinese title")
-            check(statusItem?.menu?.item(at: 0)?.title == "設定⋯",
+            check(statusItem?.menu?.items.contains { $0.title == "設定⋯" } == true,
                   "switching back restores the Traditional Chinese menu bar")
             app.sendEvent(mouseDown(in: settings))
             check(controller.isExpanded, "settings click preserves expansion")

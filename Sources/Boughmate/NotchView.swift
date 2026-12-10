@@ -174,11 +174,12 @@ struct NotchView: View {
         case .music: accent
         case .aiUsage: NotchAIUsageView.tint
         case .timer: NotchTimerView.tint
+        case .calendar: NotchCalendarView.tint
         default: NotchStatusView.tint
         }
     }
     static let headerHeight: CGFloat = 56
-    static let appManagerWidth: CGFloat = 420
+    static let appManagerWidth: CGFloat = 480
     static let appManagerHeight: CGFloat = 100
     static let idleMusicHeight: CGFloat = 56
     private static let lyricHeight: CGFloat = 41
@@ -246,8 +247,7 @@ struct NotchView: View {
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.82))
                                 .frame(width: 28, height: 28)
-                                .background(.white.opacity(0.07), in: Circle())
-                                .contentShape(Circle())
+                                .hoverHighlight(Circle(), resting: 0.07)
                         }
                         .buttonStyle(.plain)
                         .help(language.text("設定"))
@@ -264,6 +264,11 @@ struct NotchView: View {
                 let diameter = controller.compactDiscDiameter
                 // The countdown sits outermost so the record keeps its place against the bar.
                 HStack(spacing: controller.compactDiscGap) {
+                    if let meeting = controller.meetingReminder {
+                        CompactMeetingButton(event: meeting, language: language, diameter: diameter,
+                                             isVisible: controller.canReadPanel && !controller.isTucked,
+                                             action: controller.showCalendar)
+                    }
                     if controller.showsCompactTimer {
                         CompactTimerButton(countdown: controller.countdown, language: language, diameter: diameter,
                                            allowsMotion: !reduceMotion && controller.motion != .off,
@@ -343,6 +348,7 @@ struct NotchView: View {
             Button(language.text("結束 Boughmate")) { NSApp.terminate(nil) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.allowsPanelMotion, controller.motion != .off)
     }
 
     /// The banner style after the motion settings: no motion shows it still, Reduce Motion fades it.
@@ -527,6 +533,8 @@ struct NotchView: View {
             NotchAIUsageView(controller: controller)
         case .timer:
             NotchTimerView(controller: controller)
+        case .calendar:
+            NotchCalendarView(controller: controller)
         case .music:
             if controller.lyrics.track == nil {
                 idleMusicView
@@ -566,12 +574,11 @@ struct NotchView: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
                         .frame(height: 28)
-                        .background(.white.opacity(selected ? 0.15 : 0), in: Capsule())
-                        .contentShape(Capsule())
+                        .hoverHighlight(Capsule(), resting: selected ? 0.15 : 0, hover: 0.08, isActive: !selected)
                 }
                 .buttonStyle(.plain)
-                .help(language.text(tab.rawValue))
-                .accessibilityLabel(language.text(tab.rawValue))
+                .help(language.text(tab.title))
+                .accessibilityLabel(language.text(tab.title))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -580,7 +587,7 @@ struct NotchView: View {
     }
 
     private func tabLabel(_ tab: NotchTab) -> some View {
-        Text(tab == .appManager ? language.text("總管") : language.text(tab.rawValue))
+        Text(tab == .appManager ? language.text("總管") : language.text(tab.title))
             .lineLimit(1)
     }
 
@@ -588,7 +595,7 @@ struct NotchView: View {
         HStack(spacing: 12) {
             ForEach(NotchTab.apps, id: \.self) { app in
                 let pinned = controller.pinnedApps.contains(app)
-                let pinLabel = language.format(pinned ? "取消釘選%@" : "釘選%@", language.text(app.rawValue))
+                let pinLabel = language.format(pinned ? "取消釘選%@" : "釘選%@", language.text(app.title))
                 let tint = pageTint(app)
                 let tile = RoundedRectangle(cornerRadius: 18)
                 ZStack(alignment: .topTrailing) {
@@ -600,16 +607,15 @@ struct NotchView: View {
                                 .font(.system(size: 21, weight: .semibold))
                                 .foregroundStyle(tint)
                                 .accessibilityHidden(true)
-                            Text(language.text(app.rawValue))
+                            Text(language.text(app.title))
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                         }
                         .frame(maxWidth: 104)
                         .frame(height: 84)
-                        .background(tint.opacity(0.09), in: tile)
+                        .hoverHighlight(tile, tint: tint, resting: 0.09, hover: 0.08)
                         .overlay { tile.strokeBorder(tint.opacity(0.18)).allowsHitTesting(false) }
-                        .contentShape(tile)
                     }
-                    .help(language.text(app.rawValue))
+                    .help(language.text(app.title))
                     Button {
                         controller.togglePinnedApp(app)
                     } label: {
@@ -617,7 +623,7 @@ struct NotchView: View {
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(pinned ? tint : .white.opacity(0.55))
                             .frame(width: 24, height: 24)
-                            .contentShape(Rectangle())
+                            .hoverHighlight(Circle())
                     }
                     .help(pinLabel)
                     .accessibilityLabel(pinLabel)
@@ -644,9 +650,10 @@ struct NotchView: View {
             Button(action: controller.showMusicSettings) {
                 Image(systemName: "gearshape")
                     .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+                    .hoverHighlight(Circle())
             }
             .buttonStyle(.plain)
+            .help(language.text("設定"))
             .accessibilityLabel(language.text("設定"))
         }
         .padding(.horizontal, 20)
@@ -863,8 +870,7 @@ struct PlaybackControls: View {
                 .font(.system(size: isPrimary ? 15 : 13, weight: .semibold))
                 .foregroundStyle(isPrimary ? accent : .white.opacity(0.8))
                 .frame(width: isPrimary ? buttonHeight + 12 : buttonHeight + 6, height: buttonHeight)
-                .background(isPrimary ? accent.opacity(0.16) : .clear, in: Capsule())
-                .contentShape(Capsule())
+                .hoverHighlight(Capsule(), tint: isPrimary ? accent : .white, resting: isPrimary ? 0.16 : 0, hover: 0.1)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(language.text(label))

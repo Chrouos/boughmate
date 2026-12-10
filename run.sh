@@ -21,9 +21,25 @@ if [[ "$build_revision" =~ ^[0-9a-f]{40}$ ]]; then
     revision_literal="\"$build_revision\""
 fi
 printf 'enum BuildRevision { static let current: String? = %s }\n' "$revision_literal" > "$build_dir/BuildRevision.swift"
+# A source build has no app bundle, so the privacy prompt reads this embedded Info.plist instead.
+cat > "$build_dir/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.chrouos.boughmate.source</string>
+    <key>CFBundleName</key>
+    <string>Boughmate</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Boughmate shows your next event, the time left and its meeting link. Events are read on this Mac only.</string>
+</dict>
+</plist>
+EOF
 swiftc -target "$target" -module-cache-path "$build_dir/module-cache" \
     "${swift_flags[@]}" Sources/Boughmate/*.swift \
-    "$build_dir/BuildRevision.swift" -o "$build_dir/Boughmate"
+    "$build_dir/BuildRevision.swift" -o "$build_dir/Boughmate" \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$build_dir/Info.plist"
 cp Resources/AppIcon-transparent.png "$build_dir/AppIcon.png"
 mkdir -p "$build_dir/Pets"
 rsync -a --delete Resources/Pets/ "$build_dir/Pets/"

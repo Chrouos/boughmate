@@ -1,0 +1,122 @@
+import Foundation
+
+/// The agenda rules behind the Calendar page and Home card, and the meeting links found in an
+/// event. EventKit itself is not touched, so the check needs no calendar access.
+@main
+enum CalendarCheck {
+    static func main() {
+        let calendar = Calendar.current
+        let today = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: .now)!
+        func event(_ id: String, _ startMinutes: Double, _ endMinutes: Double) -> CalendarEvent {
+            CalendarEvent(id: id, title: id, start: today + startMinutes * 60, end: today + endMinutes * 60)
+        }
+
+        precondition(CalendarAgenda().focus(at: today) == nil, "no events, no focus")
+
+        // Back to back: standup 9:00–9:30, review 9:30–10:30, lunch at 12:00.
+        let standup = event("standup", 0, 30)
+        let review = event("review", 30, 90)
+        let lunch = event("lunch", 180, 240)
+        let day = CalendarAgenda(events: [lunch, review, standup])
+        precondition(day.events.map(\.id) == ["standup", "review", "lunch"], "events are kept in start order")
+        precondition(day.focus(at: today - 600)?.id == "standup", "before the day starts, the first event leads")
+        precondition(day.focus(at: today + 10 * 60)?.id == "standup", "an event in progress leads")
+        precondition(day.focus(at: today + 26 * 60)?.id == "review",
+                     "the next meeting leads in the five minutes before it starts")
+        precondition(day.later(at: today + 26 * 60, limit: 3).map(\.id) == ["standup", "lunch"],
+                     "the event still under way stays in the list")
+        precondition(day.focus(at: today + 30 * 60)?.id == "review", "an event that ended is dropped")
+        precondition(day.focus(at: today + 100 * 60)?.id == "lunch", "a gap leads to the next event")
+        precondition(day.focus(at: today + 240 * 60) == nil, "after the last event there is nothing to show")
+        precondition(day.later(at: today - 600, limit: 1).map(\.id) == ["review"], "the list keeps to its limit")
+
+        // Overlapping: a long focus block, with a call that starts inside it.
+        let block = event("block", 0, 180)
+        let call = event("call", 60, 90)
+        let overlap = CalendarAgenda(events: [block, call])
+        precondition(overlap.focus(at: today + 70 * 60)?.id == "call", "the event that began last leads")
+        precondition(overlap.focus(at: today + 100 * 60)?.id == "block", "the long block leads again once the call ends")
+
+        // Across midnight.
+        let late = event("late", 14 * 60, 16 * 60)
+        let tomorrow = event("tomorrow", 24 * 60, 25 * 60)
+        precondition(CalendarAgenda(events: [late]).focus(at: today + 15.5 * 60 * 60)?.id == "late",
+                     "an event past midnight still counts as in progress")
+        let english = SettingsLanguage.english
+        precondition(CalendarText.start(tomorrow, now: today, language: english).hasPrefix("Tomorrow "),
+                     "an event tomorrow says so")
+        precondition(!CalendarText.start(late, now: today + 15.5 * 60 * 60, language: english).hasPrefix("Tomorrow"),
+                     "an event under way shows its start time without the day")
+
+        // Further out: the weekday within a week, then the date.
+        let inThreeDays = event("soon", 3 * 24 * 60, 3 * 24 * 60 + 30)
+        let weekday = inThreeDays.start.formatted(Date.FormatStyle(locale: english.locale).weekday(.abbreviated))
+        precondition(CalendarText.start(inThreeDays, now: today, language: english).hasPrefix(weekday + " "),
+                     "an event later this week shows its weekday")
+        let inTwentyDays = event("later", 20 * 24 * 60, 20 * 24 * 60 + 30)
+        let date = inTwentyDays.start.formatted(Date.FormatStyle(locale: english.locale).month(.abbreviated).day())
+        precondition(CalendarText.headline(inTwentyDays, now: today, language: english).hasPrefix(date + " "),
+                     "an event weeks away leads with its date")
+
+        // The search looks two weeks ahead first, then a month at a time, up to a year, without gaps.
+        let windows = CalendarModel.searchWindows(from: today)
+        let midnight = calendar.startOfDay(for: today)
+        precondition(windows.first?.start == midnight &&
+                     windows.first?.end == calendar.date(byAdding: .day, value: 14, to: midnight),
+                     "the first window is the coming two weeks")
+        precondition(zip(windows, windows.dropFirst()).allSatisfy { $0.end == $1.start }, "the windows meet end to start")
+        precondition(windows.last?.end == calendar.date(byAdding: .day, value: 366, to: midnight),
+                     "the search stops a year out")
+
+        // Readings.
+        precondition(CalendarText.headline(standup, now: today + 10 * 60, language: english) == "20m left")
+        precondition(CalendarText.headline(standup, now: today + 29.5 * 60, language: english) == "1m left",
+                     "the last seconds read as a minute")
+        precondition(CalendarText.headline(review, now: today + 10 * 60, language: english) == "in 20m")
+        precondition(CalendarText.headline(review, now: today + 29.5 * 60, language: english) == "Starting")
+        precondition(CalendarText.headline(lunch, now: today, language: english) == CalendarText.time(lunch.start, language: english),
+                     "an event more than an hour away shows its start time")
+        precondition(CalendarText.duration(80 * 60, language: english) == "1h 20m")
+        precondition(CalendarText.duration(80 * 60, language: .traditionalChinese) == "1小時 20分鐘" ||
+                     CalendarText.duration(80 * 60, language: .traditionalChinese) == "1小時20分鐘")
+        precondition(CalendarText.title(CalendarEvent(id: "x", title: "", start: today, end: today + 60),
+                                        language: .traditionalChinese) == "未命名活動")
+
+        // Meeting links.
+        let zoom = MeetingLink.find(in: [nil, "Room 4", "Join: https://us02web.zoom.us/j/123?pwd=abc\nAgenda: https://docs.example.com/a"])
+        precondition(zoom?.provider == "Zoom" && zoom?.url.host() == "us02web.zoom.us", "a Zoom link in the notes is found")
+        let meet = MeetingLink.find(in: ["https://meet.google.com/abc-defg-hij", "https://zoom.us/j/1"])
+        precondition(meet?.provider == "Google Meet", "the event URL comes before the notes")
+        precondition(MeetingLink.find(in: ["https://teams.microsoft.com/l/meetup-join/19%3a"])?.provider == "Microsoft Teams")
+        precondition(MeetingLink.find(in: ["See https://docs.example.com/agenda", "Conference room B"]) == nil,
+                     "other links are not a way to join")
+        precondition(MeetingLink.find(in: ["https://notzoom.us.example.com/j/1"]) == nil,
+                     "a host only matches the service's own domain")
+
+        // The reminder beside the collapsed bar, with the standup at 9:00, review at 9:30, lunch at 12:00.
+        precondition(MeetingReminder.event(in: day, at: today - 6 * 60) == nil, "nothing shows six minutes before")
+        precondition(MeetingReminder.event(in: day, at: today - 5 * 60)?.id == "standup", "the badge appears five minutes before")
+        precondition(MeetingReminder.minutesLeft(until: standup.start, at: today - 5 * 60) == 5 &&
+                     MeetingReminder.minutesLeft(until: standup.start, at: today - 30) == 1 &&
+                     MeetingReminder.minutesLeft(until: standup.start, at: today) == nil,
+                     "the badge counts whole minutes, rounded up, then shows the glyph once under way")
+        precondition(MeetingReminder.event(in: day, at: today + 4 * 60)?.id == "standup", "it stays while the event is new")
+        precondition(MeetingReminder.event(in: day, at: today + 5 * 60) == nil, "it leaves five minutes after the start")
+        precondition(MeetingReminder.event(in: day, at: today + 26 * 60)?.id == "review",
+                     "the next meeting takes the badge over the one under way")
+        let short = event("short", 0, 2)
+        precondition(MeetingReminder.event(in: CalendarAgenda(events: [short]), at: today + 3 * 60) == nil,
+                     "an event that has ended leaves early")
+        precondition(MeetingReminder.nextChange(in: day, after: today - 60 * 60) == today - 5 * 60,
+                     "the first wake is five minutes before the next start")
+        precondition(MeetingReminder.nextChange(in: day, after: today - 5 * 60) == today + 5 * 60,
+                     "while shown, the next wake is when the badge leaves")
+        precondition(MeetingReminder.nextChange(in: day, after: today + 5 * 60) == today + 25 * 60)
+        precondition(MeetingReminder.nextChange(in: day, after: today + 185 * 60) == nil, "after the last event nothing is scheduled")
+        precondition(CalendarModel.showURL(for: CalendarEvent(id: "x", title: "", start: today, end: today + 60,
+                                                              eventIdentifier: "ABC:123"))?.absoluteString
+                     == "ical://ekevent/ABC:123?method=show&options=more", "an event opens in Calendar by its identifier")
+
+        print("Calendar checks passed")
+    }
+}

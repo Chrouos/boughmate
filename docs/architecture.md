@@ -10,7 +10,8 @@
 - [NotchView](../Sources/Boughmate/NotchView.swift) 組合分頁、收合內容和通知，[NotchSettingsView](../Sources/Boughmate/NotchSettingsView.swift) 負責設定側欄。
 - [NotchBackground](../Sources/Boughmate/NotchBackground.swift) 在展開與收合時套用背景主題，沿用面板外形和定位。
 - 偏好保存在 `UserDefaults`，包含顯示器、收合尺寸、背景主題、首頁配置、通知與語言。[SettingsLanguage](../Sources/Boughmate/SettingsLanguage.swift) 提供面板、選單與設定共用的字串。
-- [GlobalHotKeys](../Sources/Boughmate/GlobalHotKeys.swift) 以 Carbon 熱鍵註冊開關面板的快速鍵，不需要輔助使用權限。Esc 與 ⌘1–⌘6 只在用快速鍵打開面板時註冊，避免攔截其他 App 的按鍵。
+- [HoverHighlight](../Sources/Boughmate/HoverHighlight.swift) 是面板控制項共用的游標回饋。面板以環境值告知是否關閉動態，關閉或開啟「減少動態」時不播放過場。
+- [GlobalHotKeys](../Sources/Boughmate/GlobalHotKeys.swift) 以 Carbon 熱鍵註冊開關面板的快速鍵，不需要輔助使用權限。Esc 與 ⌘1–⌘7 只在用快速鍵打開面板時註冊，避免攔截其他 App 的按鍵。
 - [FullScreenDetector](../Sources/Boughmate/FullScreenDetector.swift) 在切換 Space 或 App 時讀取視窗層級與位置，判斷全螢幕 App 是否蓋住面板所在的螢幕，不做輪詢。
 - [LoginItem](../Sources/Boughmate/LoginItem.swift) 透過 `SMAppService` 管理登入時開啟，只在打包好的 App 可用。
 
@@ -28,14 +29,14 @@
 
 ### 系統狀態
 
-- [SystemStatus](../Sources/Boughmate/SystemStatus.swift) 依可見的 Status 或首頁指標啟停採樣，螢幕睡眠或切換到其他使用者時也會暫停。
-- 收合摘要的版面在 [CompactStatusSummary](../Sources/Boughmate/NotchStatusView.swift)，Status 指標與 AI 額度共用。
+- [SystemStatus](../Sources/Boughmate/SystemStatus.swift) 依可見的系統狀態頁或首頁指標啟停採樣，螢幕睡眠或切換到其他使用者時也會暫停。
+- 收合摘要的版面在 [CompactStatusSummary](../Sources/Boughmate/NotchStatusView.swift)，系統狀態指標與 AI 額度共用。
 - 只需定時更新的畫面改用 [SteadySchedule](../Sources/Boughmate/SteadySchedule.swift)，不隨螢幕更新率喚醒。
 
 ### AI 額度與通知
 
-- [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI Usage 頁面、首頁 AI 額度卡片或收合摘要顯示 Codex 時，控制器按設定的間隔更新；面板收起或螢幕睡眠時不更新。收合摘要只顯示 AI 額度時不啟動系統採樣。
-- [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知。控制器重新讀取後，AI Usage 頁面與首頁卡片共用同一份資料。
+- [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI 額度頁面、首頁卡片或收合摘要顯示 Codex 時，控制器按設定的間隔更新；面板收起或螢幕睡眠時不更新。收合摘要只顯示 AI 額度時不啟動系統採樣。
+- [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知。控制器重新讀取後，AI 額度頁面與首頁卡片共用同一份資料。
 - [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，附上工作資料夾的名稱，透過 macOS 分散式通知交給執行中的 App。
 - [NotchNotices](../Sources/Boughmate/NotchNotice.swift) 一次顯示一則通知，其餘依批准優先、時間新者優先排隊，同一工作階段的新事件取代舊的。控制器依來源開關顯示提示，並依 `UserPromptSubmit` 與結束事件追蹤進行中的工作階段，超過 3 小時未結束就自動清除。
 - [HookSetup](../Sources/Boughmate/HookSetup.swift) 把 hook 與 statusLine 合併寫入助理的設定檔：保留其他內容、取代舊的 Boughmate 項目、先備份原檔，無法解析的檔案不動；也提供可複製的設定。
@@ -45,6 +46,7 @@
 - [CountdownTimer](../Sources/Boughmate/TimerModel.swift) 只記錄結束時間，由 `TimerModel` 的一個工作睡到時間到為止，不逐秒計算。
 - 顯示倒數的畫面直接觀察 `TimerModel`，面板只在倒數出現、消失或時間到時收到通知；只有畫面上看得到的倒數才每秒重繪。
 - 進行中的倒數存在 `UserDefaults`，重新開啟後接著算，關閉期間已結束的顯示為時間到但不補響。
+- [MeetingReminder](../Sources/Boughmate/CalendarModel.swift) 決定收合橫條何時提醒會議。控制器只在下一場活動開始前 5 分鐘與提醒結束時各醒一次，行程重新讀取或喚醒時重排；只使用已取得的行事曆權限，不會主動詢問。
 - [AlertSoundPlayer](../Sources/Boughmate/AlertSounds.swift) 管理提示音，設定頁直接觀察它。每個 `AlertEvent`（需要批准、回覆完成、計時器時間到）各自選擇 macOS 內建音效或靜音，新的提示音會中斷仍在播放的上一個。
 
 ### 像素寵物
@@ -127,4 +129,4 @@ Boughmate 參考 Dynamic Ledge 的瀏海視窗、同步歌詞和狀態切換行�
 
 ## 開發路線
 
-首頁目前可配置音樂、系統指標、AI 額度與計時器卡片，後續規劃加入本機行事曆。待辦清單見 [開發進度與後續規劃](handoff.md)。
+首頁目前可配置音樂、系統指標、AI 額度、計時器與行事曆卡片。待辦清單見 [開發進度與後續規劃](handoff.md)。

@@ -24,13 +24,14 @@ enum AlertSound: String, CaseIterable {
 
 /// The events that can make a sound, each with its own choice in Notifications settings.
 enum AlertEvent: String, CaseIterable {
-    case approval, reply, timer
+    case approval, reply, timer, meeting
 
     var title: String {
         switch self {
         case .approval: "需要批准"
         case .reply: "回覆完成"
         case .timer: "計時器時間到"
+        case .meeting: "會議即將開始"
         }
     }
 
@@ -39,6 +40,7 @@ enum AlertEvent: String, CaseIterable {
         case .approval: .ping
         case .reply: .pop
         case .timer: .glass
+        case .meeting: .tink
         }
     }
 

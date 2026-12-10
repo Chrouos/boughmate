@@ -127,6 +127,21 @@ enum PreferencesCheck {
         aiSummary.countdown.pause()
         precondition(NotchController(defaults: defaults).countdown.timer == aiSummary.countdown.timer, "so does a paused one")
         aiSummary.countdown.reset()
+        // Holding −/+: a minute at a time at first, then whole five minutes, always within range.
+        precondition(CountdownTimer.adjusted(25 * 60, by: 1, heldFor: 0) == 26 * 60)
+        precondition(CountdownTimer.repeatInterval(heldFor: 1) < CountdownTimer.repeatInterval(heldFor: CountdownTimer.fastHold) &&
+                     CountdownTimer.repeatInterval(heldFor: CountdownTimer.fastHold) >= 0.25,
+                     "five-minute jumps repeat slowly enough to stop on the length wanted")
+        precondition(CountdownTimer.adjusted(27 * 60, by: 1, heldFor: CountdownTimer.fastHold) == 30 * 60 &&
+                     CountdownTimer.adjusted(30 * 60, by: 1, heldFor: 2) == 35 * 60 &&
+                     CountdownTimer.adjusted(27 * 60, by: -1, heldFor: 2) == 25 * 60,
+                     "a long hold moves to the next whole five minutes")
+        precondition(CountdownTimer.adjusted(98 * 60, by: 1, heldFor: 2) == 99 * 60 &&
+                     CountdownTimer.adjusted(4 * 60, by: -1, heldFor: 2) == 60 &&
+                     CountdownTimer.adjusted(60, by: -1, heldFor: 0) == 60, "holding stops at either end")
+        aiSummary.countdown.adjust(by: 1)
+        precondition(aiSummary.countdown.timer == CountdownTimer(duration: 11 * 60), "a click adds exactly one minute")
+        aiSummary.countdown.setDuration(600)
         precondition(!aiSummary.showsCompactTimer && aiSummary.countdown.timer.duration == 600,
                      "cancelling returns to the chosen length, not the extended one")
         precondition(!NotchController(defaults: defaults).showsCompactTimer, "a cancelled countdown stays gone")
@@ -164,7 +179,7 @@ enum PreferencesCheck {
             HomeLayout.Card(kind: .cpu, row: 1, width: 3)
         ])
         precondition(allStatusCards.cards.contains { $0.kind == .codex })
-        let futureKindLayout = Data(#"{"cards":[{"kind":"calendar","column":0,"row":0,"width":6,"height":1},{"kind":"cpu","column":0,"row":1,"width":3,"height":1}]}"#.utf8)
+        let futureKindLayout = Data(#"{"cards":[{"kind":"weather","column":0,"row":0,"width":6,"height":1},{"kind":"cpu","column":0,"row":1,"width":3,"height":1}]}"#.utf8)
         precondition(try! JSONDecoder().decode(HomeLayout.self, from: futureKindLayout).cards == [
             HomeLayout.Card(kind: .cpu, row: 1, width: 3)
         ])
@@ -305,6 +320,20 @@ enum PreferencesCheck {
         precondition(shortcuts.pinnedApps == [.status])
         shortcuts.togglePinnedApp(.status)
         precondition(NotchController(defaults: defaults).pinnedApps.isEmpty)
+        // Status and AI Usage took Chinese names; pins saved under the old names still load.
+        defaults.set(["Status", "AI Usage"], forKey: "notch.pinnedApps")
+        let renamed = NotchController(defaults: defaults)
+        precondition(renamed.pinnedApps == [.status, .aiUsage], "pins saved before the rename are kept")
+        precondition(NotchTab.status.title == "系統狀態" && NotchTab.aiUsage.title == "AI 額度" &&
+                     SettingsLanguage.english.text(NotchTab.status.title) == "Status" &&
+                     SettingsLanguage.english.text(NotchTab.aiUsage.title) == "AI Usage",
+                     "the tabs read in Chinese and keep their English names")
+        precondition(SettingsCategory.status.title == NotchTab.status.title &&
+                     SettingsCategory.allCases.firstIndex(of: .calendar) == SettingsCategory.allCases.firstIndex(of: .aiUsage)! + 1,
+                     "Settings names its pages like the tabs, with Calendar after AI Usage")
+        precondition(renamed.meetingReminderEnabled, "the meeting reminder starts on")
+        renamed.meetingReminderEnabled = false
+        precondition(!NotchController(defaults: defaults).meetingReminderEnabled, "turning the reminder off persists")
         defaults.removeObject(forKey: "notch.systemLyricsEnabled")
         defaults.set(true, forKey: "notch.lyricsEnabled")
         defaults.set(false, forKey: "notch.browserLyricsEnabled")

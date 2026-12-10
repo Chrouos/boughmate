@@ -37,7 +37,8 @@ final class SystemStatus: ObservableObject {
         let free: UInt64
         let total: UInt64
 
-        var usedFraction: Double { 1 - Double(free) / Double(total) }
+        /// What every disk bar fills with, like the battery: a nearly full disk is a short bar.
+        var freeFraction: Double { Double(free) / Double(total) }
     }
 
     struct NetworkRate: Equatable {
@@ -130,14 +131,15 @@ final class SystemStatus: ObservableObject {
         }
     }
 
-    /// A reading shown in place of live samples, for the documentation screenshots.
+    /// A reading shown in place of live samples, for the documentation screenshots and previews.
+    /// Earlier samples, oldest first, fill the trend charts.
     private var fixedReading: Snapshot?
 
-    func display(_ fixed: Snapshot) {
+    func display(_ fixed: Snapshot, after earlier: [Snapshot] = []) {
         setActive(false)
         fixedReading = fixed
+        history = Array((earlier + [fixed]).suffix(Self.historyLimit))
         snapshot = fixed
-        history = [fixed]
     }
 
     private func sample() {

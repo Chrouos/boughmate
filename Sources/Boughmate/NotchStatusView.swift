@@ -1,4 +1,35 @@
+import AppKit
 import SwiftUI
+
+/// The system tool each Status card opens. A pane or app that cannot open is skipped without a
+/// message, since the card is only a shortcut to it.
+enum SystemDestination: CaseIterable {
+    case activityMonitor, storage, network, battery
+
+    /// The tooltip and VoiceOver hint, naming where a click goes.
+    var title: String {
+        switch self {
+        case .activityMonitor: "在活動監視器中查看"
+        case .storage: "打開系統設定的儲存空間"
+        case .network: "打開系統設定的網路"
+        case .battery: "打開系統設定的電池"
+        }
+    }
+
+    var url: URL? {
+        switch self {
+        case .activityMonitor: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor")
+        case .storage: URL(string: "x-apple.systempreferences:com.apple.settings.Storage")
+        case .network: URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")
+        case .battery: URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")
+        }
+    }
+
+    func open() {
+        guard let url else { return }
+        NSWorkspace.shared.open(url)
+    }
+}
 
 struct NotchStatusView: View {
     static let tint = Color(red: 0.51, green: 0.79, blue: 1)
@@ -14,6 +45,7 @@ struct NotchStatusView: View {
 
     var body: some View {
         let snapshot = status.snapshot
+        let history = status.history
         let memory = snapshot?.memory
         let memoryUsage = memory.map { Double($0.used) / Double($0.total) }
         let battery = snapshot?.battery
@@ -21,44 +53,70 @@ struct NotchStatusView: View {
         let thermal = snapshot?.thermal
         let disk = snapshot?.disk
         let diskTone = StatusTone.disk(disk)
+        let cpuTone: StatusTone = snapshot?.cpu == nil ? .unavailable : .normal
+        let memoryTone: StatusTone = memory == nil ? .unavailable : .normal
+        let cpuHistory = history.compactMap(\.cpu)
 
         Grid(horizontalSpacing: Self.spacing, verticalSpacing: Self.spacing) {
             GridRow {
-                metric("CPU", icon: "cpu", value: Self.percent(snapshot?.cpu),
-                       tone: snapshot?.cpu == nil ? .unavailable : .normal, fraction: snapshot?.cpu)
-                metric("記憶體", icon: "memorychip", value: Self.percent(memoryUsage),
-                       tone: memory == nil ? .unavailable : .normal, fraction: memoryUsage,
-                       detail: memory.map(Self.memoryValue))
+                metric("CPU", icon: "cpu", value: Self.percent(snapshot?.cpu), tone: cpuTone,
+                       fraction: snapshot?.cpu,
+                       detail: cpuHistory.isEmpty ? nil : language.format(
+                           "平均 %@", Self.percent(cpuHistory.reduce(0, +) / Double(cpuHistory.count))),
+                       trend: [.init(values: cpuHistory, color: cpuTone.tint)], destination: .activityMonitor)
+                metric("記憶體", icon: "memorychip", value: Self.percent(memoryUsage), tone: memoryTone,
+                       fraction: memoryUsage, detail: memory.map(Self.memoryValue),
+                       trend: [.init(values: history.compactMap { $0.memory.map { Double($0.used) / Double($0.total) } },
+                                     color: memoryTone.tint)],
+                       destination: .activityMonitor)
+                // Like the battery, the bar shows what is left, so a nearly full disk is a short red bar.
                 metric("磁碟", icon: "internaldrive", value: disk.map { Self.diskSpace($0.free) } ?? "—",
-                       tone: diskTone, fraction: disk?.usedFraction,
+                       tone: diskTone, fraction: disk?.freeFraction,
                        detail: disk.map { diskTone.isAlert ? language.text("空間不足") :
-                           language.format("可用 · 共 %@", Self.diskSpace($0.total)) })
+                           language.format("可用 · 共 %@", Self.diskSpace($0.total)) },
+                       destination: .storage)
             }
             GridRow {
-                networkMetric(snapshot?.network)
+                networkMetric(snapshot?.network, history: history)
                 metric("電池", icon: battery?.isCharging == true ? "bolt.fill" : "battery.50percent",
                        value: Self.percent(battery?.fraction), tone: batteryTone,
                        fraction: battery?.fraction,
                        detail: batteryTone.isAlert ? language.text("電量偏低") :
-                           battery.map { Self.powerLabel($0, language: language) })
+                           battery.map { Self.powerLabel($0, language: language) },
+                       destination: .battery)
                 metric("散熱", icon: "thermometer.medium",
-                       value: thermal.map { language.text(Self.thermalLabel($0)) } ?? "—", tone: .thermal(thermal))
+                       value: thermal.map { language.text(Self.thermalLabel($0)) } ?? "—", tone: .thermal(thermal),
+                       detail: thermal.map { language.text(Self.thermalDetail($0)) },
+                       steps: thermal.map(Self.thermalLevel), destination: .activityMonitor)
             }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, Self.bottomInset)
     }
 
+    /// A card's reading: the value with its detail below, a trend beside them when there is
+    /// history, and the bar or the thermal steps along the bottom.
     private func metric(_ title: String, icon: String, value: String, tone: StatusTone,
-                        fraction: Double? = nil, detail: String? = nil) -> some View {
-        card(title, icon: icon, tone: tone) {
-            Text(value)
-                .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(tone.valueColor)
-            if let detail {
-                Text(detail)
-                    .font(.system(size: 10, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.72))
+                        fraction: Double? = nil, detail: String? = nil, trend: [Sparkline.Series]? = nil,
+                        steps: Int? = nil, destination: SystemDestination) -> some View {
+        card(title, icon: icon, tone: tone, destination: destination) {
+            HStack(alignment: .bottom, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(value)
+                        .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(tone.valueColor)
+                    if let detail {
+                        Text(detail)
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
+                    }
+                }
+                .layoutPriority(1)
+                if let trend {
+                    Sparkline(series: trend, fixedMaximum: 1)
+                        .frame(height: 30)
+                        .frame(maxWidth: .infinity)
+                }
             }
             Spacer(minLength: 0)
             if let fraction {
@@ -73,41 +131,63 @@ struct NotchStatusView: View {
                     .clipShape(Capsule())
                     .frame(height: 4)
                     .accessibilityHidden(true)
+            } else if let steps {
+                HStack(spacing: 3) {
+                    ForEach(1...4, id: \.self) { step in
+                        Capsule().fill(step <= steps ? tone.tint : .white.opacity(0.14))
+                    }
+                }
+                .frame(height: 4)
+                .accessibilityHidden(true)
             }
         }
     }
 
-    private func networkMetric(_ rate: SystemStatus.NetworkRate?) -> some View {
-        card("網路", icon: "network", tone: rate == nil ? .unavailable : .normal) {
+    private func networkMetric(_ rate: SystemStatus.NetworkRate?, history: [SystemStatus.Snapshot]) -> some View {
+        card("網路", icon: "network", tone: rate == nil ? .unavailable : .normal, destination: .network) {
             NetworkRateLabel(bytesPerSecond: rate?.download, direction: .download, fontSize: 14, language: language)
             NetworkRateLabel(bytesPerSecond: rate?.upload, direction: .upload, fontSize: 14, language: language)
+            Sparkline(series: [
+                .init(values: history.compactMap { $0.network?.download }, color: NetworkRateLabel.Direction.download.color),
+                .init(values: history.compactMap { $0.network?.upload }, color: NetworkRateLabel.Direction.upload.color)
+            ], fixedMaximum: nil)
+            .frame(maxHeight: .infinity)
         }
     }
 
-    private func card<Content: View>(_ title: String, icon: String, tone: StatusTone,
+    /// Each card is a shortcut to the system tool behind its reading. Without the button, a click
+    /// would fall through to the panel and collapse it.
+    private func card<Content: View>(_ title: String, icon: String, tone: StatusTone, destination: SystemDestination,
                                     @ViewBuilder content: () -> Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 15)
-        return VStack(alignment: .leading, spacing: 5) {
-            Label {
-                Text(language.text(title))
-                    .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
-            } icon: {
-                Image(systemName: icon)
-                    .foregroundStyle(tone.tint)
+        let hint = language.text(destination.title)
+        return Button(action: destination.open) {
+            VStack(alignment: .leading, spacing: 5) {
+                Label {
+                    Text(language.text(title))
+                        .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
+                } icon: {
+                    Image(systemName: icon)
+                        .foregroundStyle(tone.tint)
+                }
+                .font(.system(size: 11, weight: .semibold))
+                content()
             }
-            .font(.system(size: 11, weight: .semibold))
-            content()
+            .lineLimit(1)
+            .minimumScaleFactor(0.78)
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: Self.cardHeight, alignment: .top)
+            .background {
+                shape.fill(tone.cardFill)
+                    .overlay { shape.strokeBorder(tone.cardBorder) }
+            }
+            .hoverHighlight(shape, hover: 0.05, onTop: true)
+            .accessibilityElement(children: .combine)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.78)
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: Self.cardHeight, alignment: .top)
-        .background {
-            shape.fill(tone.cardFill)
-                .overlay { shape.strokeBorder(tone.cardBorder) }
-        }
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .help(hint)
+        .accessibilityHint(hint)
     }
 
     static func bytes<T: BinaryInteger>(_ bytes: T) -> String {
@@ -151,6 +231,27 @@ struct NotchStatusView: View {
         case .serious: "偏熱"
         case .critical: "過熱"
         @unknown default: "—"
+        }
+    }
+
+    /// What the state means for the Mac, in the words of the Status card.
+    static func thermalDetail(_ state: ProcessInfo.ThermalState) -> String {
+        switch state {
+        case .nominal: "效能未受限制"
+        case .fair: "溫度略高，效能尚未受限"
+        case .serious, .critical: "系統正在降速以散熱"
+        @unknown default: "—"
+        }
+    }
+
+    /// One to four steps, filled as the Mac warms up.
+    static func thermalLevel(_ state: ProcessInfo.ThermalState) -> Int {
+        switch state {
+        case .nominal: 1
+        case .fair: 2
+        case .serious: 3
+        case .critical: 4
+        @unknown default: 0
         }
     }
 }
@@ -480,7 +581,7 @@ struct CompactStatusSummary: View {
                         tone: .thermal(snapshot?.thermal), layout: layout)
         case .disk:
             metricValue(metric, value: snapshot?.disk.map { NotchStatusView.diskSpace($0.free) } ?? "—",
-                        tone: .disk(snapshot?.disk), layout: layout, fraction: snapshot?.disk?.usedFraction)
+                        tone: .disk(snapshot?.disk), layout: layout, fraction: snapshot?.disk?.freeFraction)
         case .network:
             let rate = snapshot?.network
             let fontSize = 11 * min(1, layout.scale)

@@ -1,4 +1,4 @@
-# AI Usage 與瀏海通知
+# AI 額度與瀏海通知
 
 Boughmate 可以顯示 Codex 與 Claude Code 的剩餘額度，也能在助理回覆完成或等待批准時通知你。
 
@@ -22,28 +22,28 @@ Boughmate 可以顯示 Codex 與 Claude Code 的剩餘額度，也能在助理�
 ## 查看 Codex 額度
 
 1. 安裝 Codex CLI，並用 ChatGPT 帳號登入。
-2. 在 Boughmate 的 **App 總管** 開啟 **AI Usage**。常用的話可以在總管釘選這個分頁，或從 **首頁 → 編輯 → 新增小工具** 加入「AI 額度」卡片。
+2. 在 Boughmate 的 **App 總管** 開啟 **AI 額度**。常用的話可以在總管釘選這個分頁，或從 **首頁 → 編輯 → 新增小工具** 加入「AI 額度」卡片。
 
-![微雪背景下的 AI Usage 頁面，使用範例帳號與用量](../images/ai-usage.png)
+![微雪背景下的 AI 額度頁面，使用範例帳號與用量](../images/ai-usage.png)
 
-AI Usage 為 Codex 和 Claude Code 各顯示一排：
+AI 額度頁面為 Codex 和 Claude Code 各顯示一排：
 
 - 上方是方案與上次更新時間。把游標停在 Codex 名稱上，可看到目前登入的帳號。
 - 下方每個圓環是一個額度。圓環和中間的數字是**剩餘**額度，旁邊列出已用比例和重設時間。
-- 剩餘 20% 以下時轉黃，10% 以下轉紅，與 Status 的電量警示一致。
+- 剩餘 20% 以下時轉黃，10% 以下轉紅，與系統狀態的電量警示一致。
 - 實際顯示哪些額度由服務回報決定。例如部分方案只有每週額度，頁面就只顯示每週額度。
 
-首頁只有一張「AI 額度」卡片，會同時列出 Codex 和 Claude Code。到 **設定 → AI Usage** 可選擇卡片顯示哪些服務，至少保留一個。卡片依尺寸調整內容：小卡片只顯示最吃緊的一項，加寬後並排每個額度，加高後再加上進度條與重設時間。
+首頁只有一張「AI 額度」卡片，會同時列出 Codex 和 Claude Code。到 **設定 → AI 額度** 可選擇卡片顯示哪些服務，至少保留一個。卡片依尺寸調整內容：小卡片只顯示最吃緊的一項，加寬後並排每個額度，加高後再加上進度條與重設時間。
 
-AI Usage 頁面或首頁的 AI 額度卡片顯示時，Codex 用量預設每 5 分鐘更新一次；面板收起或螢幕睡眠時不更新。到 **設定 → AI Usage** 可改成 1、5、10、15 或 30 分鐘，也可以按頁面右上角的重新整理按鈕立即更新。
+AI 額度頁面或首頁卡片顯示時，Codex 用量預設每 5 分鐘更新一次；面板收起或螢幕睡眠時不更新。到 **設定 → AI 額度** 可改成 1、5、10、15 或 30 分鐘，也可以按頁面右上角的重新整理按鈕立即更新。
 
-收合的瀏海也能顯示 AI 額度：在 **設定 → 瀏海** 把收合內容選為「AI 額度」，或在 **設定 → Status** 勾選 Codex、Claude，和系統讀值放在一起。
+收合的瀏海也能顯示 AI 額度：在 **設定 → 瀏海** 把收合內容選為「AI 額度」，或在 **設定 → 系統狀態** 勾選 Codex、Claude，和系統讀值放在一起。
 
 ## 查看 Claude Code 額度
 
 ### 自動設定
 
-在 **設定 → AI Usage → Claude Code** 按「設定狀態列」。Boughmate 會把 `statusLine` 寫進 `~/.claude/settings.json`，指向目前執行中的 Boughmate，原檔另存為 `settings.json.boughmate-backup`。
+在 **設定 → AI 額度 → Claude Code** 按「設定狀態列」。Boughmate 會把 `statusLine` 寫進 `~/.claude/settings.json`，指向目前執行中的 Boughmate，原檔另存為 `settings.json.boughmate-backup`。還沒收到額度時，AI 額度頁面的 Claude Code 列有 **前往設定** 按鈕，直接開到這裡。
 
 如果你已經有自己的狀態列，Boughmate 不會覆蓋它。請改用下方的手動設定串接。
 
@@ -64,7 +64,7 @@ AI Usage 頁面或首頁的 AI 額度卡片顯示時，Codex 用量預設每 5 �
 
 ### 確認有收到
 
-設定好後，在使用支援方案的 Claude Code 工作階段取得一次回覆，再到 **App 總管 → AI Usage** 查看。Claude Code 只在提供資料時更新，頁面會標出上次更新時間。最近一次收到的額度保存在本機 `~/Library/Application Support/Boughmate/claude-usage.json`。
+設定好後，在使用支援方案的 Claude Code 工作階段取得一次回覆，再到 **App 總管 → AI 額度** 查看。Claude Code 只在提供資料時更新，頁面會標出上次更新時間。最近一次收到的額度保存在本機 `~/Library/Application Support/Boughmate/claude-usage.json`。
 
 ## 開啟 Codex 或 Claude Code 通知
 

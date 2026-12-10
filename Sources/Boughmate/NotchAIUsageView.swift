@@ -82,7 +82,12 @@ struct NotchAIUsageView: View {
         return serviceCard(windows: windows, now: now, marksExpiredReadings: true) {
             if windows.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    identity
+                    // The way out sits where the other row has its refresh button, so the card keeps its height.
+                    HStack(spacing: 12) {
+                        identity
+                        Spacer(minLength: 4)
+                        settingsButton
+                    }
                     Text(language.text("設定 Claude Code 的 statusLine 後，完成一輪對話以取得額度。"))
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.7))
@@ -222,6 +227,24 @@ struct NotchAIUsageView: View {
             .accessibilityLabel(language.text("Claude Code 每次回覆後會自動回報額度，無法手動更新。"))
     }
 
+    /// Opens Settings on AI Usage, where the status line is set up in one click.
+    private var settingsButton: some View {
+        Button {
+            controller.settingsCategory = .aiUsage
+            controller.showSettings()
+        } label: {
+            Label(language.text("前往設定"), systemImage: "gearshape")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Self.claudeTint)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .hoverHighlight(Capsule(), tint: Self.claudeTint, resting: 0.14, hover: 0.12)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(language.text("在設定中設定 Claude Code 的狀態列"))
+    }
+
     private func refreshButton(now: Date) -> some View {
         Button {
             Task { await controller.refreshCodexUsage() }
@@ -236,8 +259,7 @@ struct NotchAIUsageView: View {
                 }
             }
             .frame(width: 26, height: 26)
-            .background(.white.opacity(0.08), in: Circle())
-            .contentShape(Circle())
+            .hoverHighlight(Circle(), resting: 0.08)
         }
         .buttonStyle(.plain)
         .disabled(controller.isRefreshingCodexUsage)
