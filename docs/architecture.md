@@ -7,10 +7,12 @@
 - 偏好保存在 `UserDefaults`，包含顯示器、收合尺寸、背景主題、首頁配置、通知與語言。[SettingsLanguage](../Sources/Boughmate/SettingsLanguage.swift) 提供面板、選單與設定共用的字串。
 - 媒體橋接依可見頁面、收合內容、唱片或同步歌詞的需求啟停。LRCLIB 查詢由同步歌詞開關控制。[SystemStatus](../Sources/Boughmate/SystemStatus.swift) 依可見的 Status 或首頁指標啟停採樣，螢幕睡眠或切換到其他使用者時也會暫停。行事曆仍在後續規劃。
 - [HomeLayout](../Sources/Boughmate/HomeLayout.swift) 儲存卡片的格線位置與尺寸，並讀取舊版配置。[NotchHomeView](../Sources/Boughmate/NotchHomeView.swift) 負責小工具預覽及編輯，[HomeMetricCard](../Sources/Boughmate/HomeMetricCard.swift) 依可用空間顯示指標。
-- [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI Usage 頁面或首頁 AI 額度卡片顯示時，控制器按設定的間隔更新。
+- [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI Usage 頁面、首頁 AI 額度卡片或收合摘要顯示 Codex 時，控制器按設定的間隔更新；面板收起或螢幕睡眠時不更新。收合摘要的「AI 額度」模式與 Status 指標共用 [CompactStatusSummary](../Sources/Boughmate/NotchStatusView.swift) 的版面，只顯示 AI 額度時不啟動系統採樣。
 - [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知。控制器重新讀取後，AI Usage 頁面與首頁卡片共用同一份資料。
 - [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，透過 macOS 分散式通知交給執行中的 App。hook 會一併附上工作資料夾的名稱。[NotchNotices](../Sources/Boughmate/NotchNotice.swift) 一次顯示一則通知，其餘依批准優先、時間新者優先排隊，同一工作階段的新事件取代舊的。控制器依來源開關顯示提示，並依 `UserPromptSubmit` 與結束事件追蹤進行中的工作階段，超過 3 小時未結束就自動清除。[HookSetup](../Sources/Boughmate/HookSetup.swift) 把 hook 與 statusLine 合併寫入助理的設定檔：保留其他內容、取代舊的 Boughmate 項目、先備份原檔，無法解析的檔案不動；也提供可複製的設定。
-- [GlobalHotKeys](../Sources/Boughmate/GlobalHotKeys.swift) 以 Carbon 熱鍵註冊開關面板的快速鍵，不需要輔助使用權限。Esc 與 ⌘1–⌘5 只在用快速鍵打開面板時註冊，避免攔截其他 App 的按鍵。
+- [CountdownTimer](../Sources/Boughmate/NotchTimer.swift) 只記錄結束時間，由一個工作睡到時間到為止，不逐秒計算；只有畫面上看得到的倒數才每秒重繪。計時中，收合橫條左側以會縮小的圓餅顯示剩餘時間，和唱片並排；點圓餅或唱片會直接打開對應的分頁。時間到後鈴鐺閃動 10 秒，點擊後清除。進行中的倒數存在 `UserDefaults`，重新開啟後接著算，關閉期間已結束的顯示為時間到但不補響。首頁的計時器卡片依尺寸顯示圓餅、時間、控制鈕與預設時間。
+- 提示音由 `AlertEvent`（需要批准、回覆完成、計時器時間到）各自選擇 macOS 內建音效或靜音，在「設定 → 通知」設定。新的提示音會中斷仍在播放的上一個。設定頁與選單列都有總開關，可一鍵關閉所有提示音。
+- [GlobalHotKeys](../Sources/Boughmate/GlobalHotKeys.swift) 以 Carbon 熱鍵註冊開關面板的快速鍵，不需要輔助使用權限。Esc 與 ⌘1–⌘6 只在用快速鍵打開面板時註冊，避免攔截其他 App 的按鍵。
 - [FullScreenDetector](../Sources/Boughmate/FullScreenDetector.swift) 在切換 Space 或 App 時讀取視窗層級與位置，判斷全螢幕 App 是否蓋住面板所在的螢幕，不做輪詢。[LoginItem](../Sources/Boughmate/LoginItem.swift) 透過 `SMAppService` 管理登入時開啟，只在打包好的 App 可用。
 - [NotchPetDefinition](../Sources/Boughmate/NotchPetDefinition.swift) 讀取並驗證內建與自訂寵物的 JSON，[NotchPetView](../Sources/Boughmate/NotchPetView.swift) 依通知、點擊、系統狀態與工作階段選出動作，並以共用比例繪製像素圖。
 
