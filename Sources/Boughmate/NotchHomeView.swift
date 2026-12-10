@@ -13,6 +13,13 @@ struct NotchHomeView: View {
     private typealias GalleryNavigationState = State<GalleryNavigation>
     @WidthState private var contentWidth: CGFloat = 0
     @GalleryNavigationState private var galleryNavigation = GalleryNavigation()
+
+    // Spelled out: before Swift 6.4, a private property with a default value makes the
+    // memberwise initializer private, and the Xcode 26 toolchain in CI rejects the call.
+    init(controller: NotchController, status: SystemStatus) {
+        _controller = ObservedObject(wrappedValue: controller)
+        _status = ObservedObject(wrappedValue: status)
+    }
     private static let rowHeight: CGFloat = 54
     private static let gap: CGFloat = 10
     private static let headerHeight: CGFloat = 28
@@ -1000,6 +1007,14 @@ private struct HomeEditHover: ViewModifier {
 
     @Environment(\.isEnabled) private var isEnabled
     private var hover = State(wrappedValue: false)
+
+    // Spelled out: before Swift 6.4, a private property with a default value makes the
+    // memberwise initializer private, and the Xcode 26 toolchain in CI rejects the call.
+    init(animates: Bool, tint: Color = .white, restingOpacity: Double = 0.09) {
+        self.animates = animates
+        self.tint = tint
+        self.restingOpacity = restingOpacity
+    }
 
     func body(content: Content) -> some View {
         let highlighted = isEnabled && hover.wrappedValue

@@ -18,11 +18,24 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Show toolchain
-        run: swiftc --version
+        run: |
+          swiftc --version
+          xcrun --show-sdk-version
       - name: Build
-        run: bash run.sh --build-only
+        run: |
+          set -o pipefail
+          bash run.sh --build-only 2>&1 | tee build.log
       - name: Run headless checks
         # Window and animation checks need a logged-in desktop, so CI runs the headless set.
-        run: bash Tests/run.sh --headless
+        run: |
+          set -o pipefail
+          bash Tests/run.sh --headless 2>&1 | tee checks.log
+      - name: Report errors as annotations
+        # Annotations are readable without signing in, unlike the raw logs.
+        if: failure()
+        run: |
+          cat build.log checks.log 2>/dev/null |
+            grep -E '^[^ ]+:[0-9]+:[0-9]+: error: |^FAIL|Fatal error|failed' | head -20 |
+            sed -E 's/^([^ :]+):([0-9]+):([0-9]+): error: (.*)$/::error file=\1,line=\2,col=\3::\4/; /^::error/!s/^(.*)$/::error::\1/'

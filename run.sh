@@ -5,7 +5,8 @@ cd "$(dirname "$0")"
 build_dir="${BOUGHMATE_BUILD_DIR:-.build}"
 mkdir -p "$build_dir"
 target="$(uname -m)-apple-macosx14.0"
-swift_flags=(-parse-as-library)
+# Report every file's errors, not only those of the first batch that fails.
+swift_flags=(-parse-as-library -continue-building-after-errors)
 if [[ "${BOUGHMATE_RELEASE_BUILD:-0}" == 1 ]]; then
     swift_flags+=(-O)
 fi

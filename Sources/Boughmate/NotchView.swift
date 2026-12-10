@@ -20,6 +20,15 @@ private struct NoticeDrop: ViewModifier {
     @DropState private var hasEntered = false
     @SheenState private var sheen: CGFloat = 0
 
+    // Spelled out: before Swift 6.4, a private property with a default value makes the
+    // memberwise initializer private, and the Xcode 26 toolchain in CI rejects the call.
+    init(style: NoticeStyle, isLeaving: Bool, exitDuration: TimeInterval, height: CGFloat) {
+        self.style = style
+        self.isLeaving = isLeaving
+        self.exitDuration = exitDuration
+        self.height = height
+    }
+
     private var entry: Animation? {
         switch style {
         case .glass: .easeOut(duration: 0.3)

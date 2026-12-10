@@ -723,6 +723,14 @@ private struct AgentSourceRow: View {
     @StateValue private var state = HookSetup.InstallState.notInstalled
     @ErrorValue private var failure: HookSetup.InstallError?
 
+    // Spelled out: before Swift 6.4, a private property with a default value makes the
+    // memberwise initializer private, and the Xcode 26 toolchain in CI rejects the call.
+    init(controller: NotchController, source: NotchNotice.Source, isOn: Binding<Bool>) {
+        _controller = ObservedObject(wrappedValue: controller)
+        self.source = source
+        _isOn = isOn
+    }
+
     private var language: SettingsLanguage { controller.settingsLanguage }
     private var file: URL { HookSetup.configURL(for: source) }
 
@@ -791,6 +799,12 @@ private struct ClaudeStatusLineRow: View {
     private typealias ErrorValue = State<HookSetup.InstallError?>
     @StateValue private var state = HookSetup.InstallState.notInstalled
     @ErrorValue private var failure: HookSetup.InstallError?
+
+    // Spelled out: before Swift 6.4, a private property with a default value makes the
+    // memberwise initializer private, and the Xcode 26 toolchain in CI rejects the call.
+    init(language: SettingsLanguage) {
+        self.language = language
+    }
     private var file: URL { HookSetup.configURL(for: .claude) }
 
     var body: some View {

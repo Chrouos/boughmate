@@ -119,6 +119,17 @@ struct NotchPetBadge: View {
     private var pokeStarted = State<Date?>(wrappedValue: nil)
     private var hovering = State(wrappedValue: false)
 
+    // Spelled out: before Swift 6.4, a private property with a default value makes the
+    // memberwise initializer private, and the Xcode 26 toolchain in CI rejects the call.
+    init(controller: NotchController, status: SystemStatus, diameter: CGFloat, theme: NotchBackgroundTheme,
+         pet: NotchPetDefinition) {
+        _controller = ObservedObject(wrappedValue: controller)
+        _status = ObservedObject(wrappedValue: status)
+        self.diameter = diameter
+        self.theme = theme
+        self.pet = pet
+    }
+
     private var notice: NotchNotice? {
         controller.notices.visible ?? controller.notices.unread
     }
