@@ -1,5 +1,7 @@
 # Boughmate 發行打包
 
+## 打包
+
 在 macOS 14 或更新版本安裝 Xcode Command Line Tools，切到 Boughmate 的 repo 根目錄，再執行 [打包腳本](../package-release.sh)。
 
 ```bash
@@ -10,6 +12,8 @@ bash package-release.sh 0.1.0-preview.1 2
 - `2` 是 App 內的建置編號，接受 `1` 到 `9999` 的整數。如果同一個發行版本要交付修正後的新打包檔，就把建置編號加一。
 
 腳本會在 `.build/releases/` 下為每次打包建立獨立目錄，並印出 `Boughmate.app` 和 ZIP 的完整路徑。打包會採用目前終端機執行的架構，Apple Silicon 原生終端機產出的 ZIP 檔名會以 `-macOS-arm64.zip` 結尾。
+
+## 確認打包結果
 
 打包完成後，從 ZIP 解壓縮並在 Finder 開啟 `Boughmate.app`，確認圖示與啟動正常。打包會一併放入 `Resources/Pets/` 與 `Resources/Localization/`，可在 **設定 → 寵物** 看到內建雪雀，並在 **設定 → 一般** 切換各語言確認翻譯有載入。
 

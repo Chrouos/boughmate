@@ -27,8 +27,8 @@ Boughmate puts music controls, Mac status, and Codex usage at the top of your sc
 - **Check your Mac.** Status shows CPU, memory, battery, thermal state, free disk space, and network download and upload rates. Green marks normal readings, with warning colors for low battery, low disk space, or heat.
 - **Choose what stays visible.** Automatic mode shows music during playback and system metrics the rest of the time. You can also fix the preview category and choose individual metrics in Status settings. The preview adapts from icons to values, labels, and progress bars as space allows. With the record enabled, it spins to the left of the panel during playback, including alongside a fixed Status preview.
 - **Follow the lyrics.** Enable synced lyrics in Music settings and choose whether they appear inside or below the notch. The same page controls the record, playback theme, and lyric transitions. The theme picker shows a swatch for the current theme.
-- **Check AI usage.** AI Usage gives Codex and Claude Code one row each. Each ring shows what remains of a limit, with the share used and the reset time beside it. Rings turn yellow below 20% remaining and red below 10%. Add the AI Usage card to Home to see both services at a glance. [Claude Code setup](docs/module/ai.md#查看-claude-code-額度)
-- **Count down.** Pin Timer from App Manager, pick 1 to 25 minutes or set your own, and start. While it runs, a shrinking pie with the minutes left sits beside the record at the left of the collapsed bar. When time is up it chimes and shows a bell. Click the pie to open Timer, or the record to open Music. A Timer widget for Home works at every size and survives a relaunch, and Settings → Notifications picks a sound for approvals, replies, and the timer, with a quick mute in the menu bar menu.
+- **Check AI usage.** AI Usage gives Codex and Claude Code one row each. Each ring shows what remains of a limit, with the share used and the reset time beside it. Rings turn yellow below 20% remaining and red below 10%. Add the AI Usage card to Home to see both services at a glance. [Setup guide](docs/module/ai.md) (Traditional Chinese)
+- **Count down.** Pin Timer from App Manager or add it to Home, pick a length, and start. While it runs, a shrinking pie with the minutes left sits at the left of the collapsed bar. When time is up it chimes and shows a bell, and a countdown survives a relaunch. Settings → Notifications picks a sound for approvals, replies, and the timer. [Timer and alert sounds](docs/module/timer.md) (Traditional Chinese)
 - **Keep a pixel pet.** A small pet sits beside the notch. It sleeps when idle or the battery is nearly empty, hops while Codex or Claude Code is working, keeps flying while your Mac is under strain, and carries new notifications in its beak. Click it to read a notice, or enable automatic banners. You can draw your own pet, too. [Poses and custom pets](docs/module/pet.md) (Traditional Chinese)
 - **Tell agents apart.** Notifications name the project folder the agent works in. An approval stays on show until you read it, and a reply from another session waits behind it; the banner counts the notices still waiting.
 - **Set up your display.** Use the built-in notch or an external display. Choose click or hover to expand, or enable Auto-Hide to reveal the panel when the pointer moves to the top center of the screen. Hide in Full Screen tucks it away while a full-screen app or video covers the display. Select Classic Black, Frosted Glass, Transparent, or Light Snow in **Settings → Notch → Background Theme**.
@@ -86,14 +86,21 @@ Use **Settings → General → Check for Updates** to compare your build with th
 1. In **Settings → Notch**, choose **Automatic**, **Music**, **Status**, **AI Usage**, or **None**. Automatic shows music during playback and the system summary otherwise. AI Usage shows what is left of the Codex and Claude Code quotas in the same summary layout.
 2. In **Settings → Status**, turn metrics on or off, including Codex and Claude to mix the quotas with system readings, and drag the sample preview to swap their positions. The list below the preview keeps a fixed order for easy selection.
 3. Use **Adjust Summary Size** to open the width and height controls in **Notch**. Restore Automatic Size returns to the dimensions calculated for your selected metrics and display. On a MacBook with a physical notch, some metrics can appear on an additional row below the camera area when you hover.
-
 4. In **Settings → Pet**, turn the pet on or off, choose a character, and preview each pose. The pet can grow up to the height of the collapsed bar, and its background follows the notch's background theme.
 
-### Set up Codex usage and notifications
+### Set up AI usage and notifications
 
 Open **AI Usage** from **App Manager**. Boughmate reads usage through the local Codex CLI with your existing ChatGPT sign-in, and Claude Code reports its limits through its status line. Hover over the Codex name to see the signed-in account. While the page or the Home card is visible, Codex usage refreshes every five minutes by default. In **Settings → AI Usage**, change the interval and choose which services the Home card shows.
 
-In **Settings → Notifications → Banner**, choose an animation: Glass Reflection, Soft Fade, Quick Slide, Gentle Bounce, or Static. Changing the animation plays a preview, and **Test Notification** plays it again. Day to day, the pet carries notifications; click it to open the banner, or turn on **Expand Automatically**. Turn on each source you want under **Sources**; Boughmate adds its hooks to the agent's settings file, keeps everything else in it, and saves the original as `.boughmate-backup`. In Codex, run `/hooks` afterward to trust them. **Settings → AI Usage → Claude Code** sets up the status line the same way. Each button's menu can copy the settings instead if you prefer to edit the file yourself. [Hook setup guide](docs/module/ai.md)
+For Claude Code limits, click **Set Up Status Line** in **Settings → AI Usage → Claude Code**.
+
+To get notified when an agent finishes or needs approval:
+
+1. In **Settings → Notifications → Sources**, turn on each agent you use. Boughmate adds its hooks to the agent's settings file, keeps everything else in it, and saves the original as `.boughmate-backup`.
+2. In Codex, run `/hooks` to review and trust them.
+3. Click **Test Notification** to preview the banner. Under **Banner**, choose an animation (Glass Reflection, Soft Fade, Quick Slide, Gentle Bounce, or Static) or turn on **Expand Automatically**.
+
+Day to day, the pet carries notifications; click it to open the banner. Each setup button's menu can copy the settings if you prefer to edit the files yourself. [Setup guide](docs/module/ai.md)
 
 ## Privacy and permissions
 
@@ -112,7 +119,17 @@ bash Tests/run.sh --headless
 
 Build output lives in `.build/`. Run `./.build/Boughmate` to launch the last build. From a logged-in macOS desktop, run `bash Tests/run.sh` to include window interaction and animation checks. GitHub Actions runs the build and headless checks on every pull request.
 
-[Roadmap](docs/handoff.md) · [Architecture](docs/architecture.md) · [Licensing and third-party sources](docs/open-source.md) (Traditional Chinese) · [Commit conventions](docs/commit-conventions.md)
+### Documentation
+
+The guides below are in Traditional Chinese, except the commit conventions.
+
+| Feature guides | Development |
+| --- | --- |
+| [Status](docs/module/status.md) | [Architecture](docs/architecture.md) |
+| [Synced lyrics](docs/module/lyrics.md) | [Roadmap](docs/handoff.md) |
+| [AI Usage and notifications](docs/module/ai.md) | [Packaging a release](docs/release.md) |
+| [Timer and alert sounds](docs/module/timer.md) | [Licensing and third-party sources](docs/open-source.md) |
+| [Pixel pet](docs/module/pet.md) | [Commit conventions](docs/commit-conventions.md) |
 
 Thanks to [Dynamic Ledge](https://github.com/shandilyaswagat/dynamic_ledge) for inspiring the notch interactions and README layout.
 
