@@ -384,6 +384,7 @@ enum InteractionCheck {
         controller.testNotice(kind: .approval)
         check(controller.lastCodexEventDates.isEmpty && controller.lastAgentEventDates.isEmpty,
               "a built-in preview does not count as a hook event")
+        controller.dismissNotice()
         controller.codexNoticesEnabled = true
         NotchNotice.postCodexEvent(input: Data(
             #"{"hook_event_name":"PermissionRequest","session_id":"interaction","turn_id":"approval"}"#.utf8

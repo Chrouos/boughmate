@@ -35,6 +35,8 @@ struct NotchNotice: Equatable {
     let date: Date
 
     var kind: Kind = .reply
+    /// The name of the folder the agent works in, so notices from several projects can be told apart.
+    var project: String?
 
     func title(in language: SettingsLanguage) -> String {
         language.format(kind == .reply ? "%@ 已回覆" : "%@ 等待批准", source.name)
@@ -42,10 +44,26 @@ struct NotchNotice: Equatable {
 
     var badgeID: String { source.rawValue + ":" + kind.rawValue + ":" + id }
     var turnID: String { source.rawValue + ":" + id }
+    /// Ids are "session:turn"; a later event from the same session supersedes this one.
+    var sessionID: String {
+        source.rawValue + ":" + (id.split(separator: ":", maxSplits: 1).first.map(String.init) ?? id)
+    }
 
     static let agentEvent = Notification.Name("local.boughmate.codex.completed")
+    static let projectNameLimit = 80
 
     static func postCodexEvent(input: Data) { postEvent(from: .codex, input: input) }
+
+    /// The last path component of the agent's working folder, or nil when there is none to show.
+    static func projectName(fromWorkingDirectory path: String?) -> String? {
+        guard let path, path.hasPrefix("/") else { return nil }
+        let folder = URL(fileURLWithPath: path).standardizedFileURL
+        // The home folder or the disk root names no project.
+        guard folder.path != "/", folder.path != URL(fileURLWithPath: NSHomeDirectory()).standardizedFileURL.path
+        else { return nil }
+        let name = folder.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : String(name.prefix(projectNameLimit))
+    }
 
     /// Codex identifies each turn; Claude Code only identifies the session, so each of its events is unique.
     static func postEvent(from source: Source, input: Data) {
@@ -53,6 +71,7 @@ struct NotchNotice: Equatable {
             let hook_event_name: String
             let session_id: String
             let turn_id: String?
+            let cwd: String?
         }
         guard let event = try? JSONDecoder().decode(HookEvent.self, from: input),
               !event.session_id.isEmpty, event.session_id.utf8.count <= 256 else { return }
@@ -75,25 +94,49 @@ struct NotchNotice: Equatable {
             turn = event.turn_id.flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString
         }
         info["id"] = "\(event.session_id):\(turn)"
+        if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
         DistributedNotificationCenter.default().postNotificationName(
             agentEvent, object: nil, userInfo: info, deliverImmediately: true
         )
     }
 }
 
+/// The notice on show, and the ones waiting behind it.
+///
+/// One notice shows at a time. Approvals come first, because an agent is blocked until someone
+/// answers; a reply from another session waits instead of covering an approval that has not been
+/// seen. A newer event from the same session replaces the older one, since only the session's
+/// latest state still matters. Closing or reading the notice on show brings up the next one.
 struct NotchNotices {
     private(set) var visible: NotchNotice?
     private(set) var unread: NotchNotice?
     private(set) var isReviewing = false
+    /// Notices not yet seen, most important first.
+    private(set) var waiting: [NotchNotice] = []
     private var completedIDs: [String] = []
+    static let waitingLimit = 8
+
+    /// The notice on show, read or not.
+    var current: NotchNotice? { visible ?? unread }
 
     @discardableResult
     mutating func receive(_ notice: NotchNotice) -> Bool {
         guard !completedIDs.contains(notice.turnID), visible?.badgeID != notice.badgeID,
-              unread?.badgeID != notice.badgeID else { return false }
+              unread?.badgeID != notice.badgeID, !waiting.contains(where: { $0.badgeID == notice.badgeID })
+        else { return false }
         if notice.kind == .reply {
             completedIDs.append(notice.turnID)
             if completedIDs.count > 256 { completedIDs.removeFirst() }
+        }
+        waiting.removeAll { $0.sessionID == notice.sessionID }
+        // A notice the person has opened is read, so a new one may take its place.
+        if let current, !isReviewing, current.sessionID != notice.sessionID,
+           current.kind == .approval, notice.kind == .reply {
+            enqueue(notice)
+            return true
+        }
+        if let current, !isReviewing, current.sessionID != notice.sessionID {
+            enqueue(current)
         }
         visible = notice
         unread = nil
@@ -102,9 +145,14 @@ struct NotchNotices {
     }
 
     mutating func expire() {
-        if let visible, !isReviewing { unread = visible }
-        visible = nil
-        isReviewing = false
+        if let visible, !isReviewing {
+            unread = visible
+            self.visible = nil
+        } else {
+            visible = nil
+            isReviewing = false
+            showNext()
+        }
     }
 
     /// Drops notices that arrived at or before the cutoff.
@@ -112,17 +160,21 @@ struct NotchNotices {
     mutating func forget(arrivedThrough cutoff: Date) {
         if let visible, !isReviewing, visible.date <= cutoff { self.visible = nil }
         if let unread, unread.date <= cutoff { self.unread = nil }
+        waiting.removeAll { $0.date <= cutoff }
+        if visible == nil && unread == nil { showNext() }
     }
 
     /// The arrival of the oldest notice that can still expire.
     var oldestForgettableDate: Date? {
-        [isReviewing ? nil : visible?.date, unread?.date].compactMap { $0 }.min()
+        ([isReviewing ? nil : visible?.date, unread?.date] + waiting.map(\.date)).compactMap { $0 }.min()
     }
 
+    /// Puts the notice on show away and brings up the next one.
     mutating func dismiss() {
         visible = nil
         unread = nil
         isReviewing = false
+        showNext()
     }
 
     mutating func open() {
@@ -143,5 +195,20 @@ struct NotchNotices {
         self.unread = nil
         visible = unread
         isReviewing = true
+    }
+
+    private mutating func showNext() {
+        guard visible == nil, unread == nil, !waiting.isEmpty else { return }
+        visible = waiting.removeFirst()
+    }
+
+    /// Approvals first, then newest first; past the limit the oldest replies go first.
+    private mutating func enqueue(_ notice: NotchNotice) {
+        waiting.removeAll { $0.sessionID == notice.sessionID }
+        waiting.append(notice)
+        waiting.sort { lhs, rhs in
+            lhs.kind != rhs.kind ? lhs.kind == .approval : lhs.date > rhs.date
+        }
+        if waiting.count > Self.waitingLimit { waiting.removeLast(waiting.count - Self.waitingLimit) }
     }
 }

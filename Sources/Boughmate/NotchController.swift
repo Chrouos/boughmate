@@ -344,13 +344,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         noticeExitDuration > 0 ? noticeExitDuration + 0.02 : 0
     }
 
-    func testNotice(kind: NotchNotice.Kind = .reply, source: NotchNotice.Source = .codex) {
-        receiveNotice(id: UUID().uuidString, kind: kind, source: source)
+    func testNotice(kind: NotchNotice.Kind = .reply, source: NotchNotice.Source = .codex, project: String? = nil) {
+        receiveNotice(id: UUID().uuidString, kind: kind, source: source, project: project)
     }
 
     /// Shows a sample notice as an open banner, so the chosen style plays even while the pet carries mail.
     func previewNotice() {
-        testNotice(kind: Bool.random() ? .approval : .reply, source: NotchNotice.Source.allCases.randomElement() ?? .codex)
+        testNotice(kind: Bool.random() ? .approval : .reply, source: NotchNotice.Source.allCases.randomElement() ?? .codex,
+                   project: "Boughmate")
         if !notices.isReviewing { openNotice() }
     }
 
@@ -412,9 +413,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNotice()
     }
 
-    private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source) {
+    private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source, project: String? = nil) {
         var updated = notices
-        guard updated.receive(NotchNotice(id: id, source: source, date: .now, kind: kind)) else { return }
+        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project)
+        guard updated.receive(notice) else { return }
         let changedVisibleNotice = notices.visible != updated.visible
         cancelNoticeExit()
         notices = updated
@@ -491,7 +493,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         case .claude:
             guard claudeNoticesEnabled else { return }
         }
-        receiveNotice(id: id, kind: kind, source: source)
+        let project = (event.userInfo?["project"] as? String).flatMap { name in
+            name.isEmpty || name.count > NotchNotice.projectNameLimit ? nil : name
+        }
+        receiveNotice(id: id, kind: kind, source: source, project: project)
     }
 
     private func refreshNotice() {

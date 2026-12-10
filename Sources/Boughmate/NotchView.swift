@@ -256,7 +256,7 @@ struct NotchView: View {
         .padding(.bottom, controller.noticeBannerSpace)
         .overlay(alignment: .bottom) {
             if controller.noticeBannerSpace > 0, !controller.isResizingForToggle,
-               let notice = controller.notices.visible ?? controller.closingNotice {
+               let notice = controller.closingNotice ?? controller.notices.visible {
                 noticeBanner(notice)
                     .modifier(NoticeDrop(style: noticeStyle,
                                          isLeaving: controller.closingNotice != nil,
@@ -269,7 +269,7 @@ struct NotchView: View {
         .padding(.trailing, controller.noticeWidth)
         .overlay(alignment: .topTrailing) {
             if controller.noticeWidth > 0, !controller.isResizingForToggle,
-               let notice = controller.notices.visible ?? controller.notices.unread ?? controller.closingNotice {
+               let notice = controller.closingNotice ?? controller.notices.current {
                 let isLeaving = controller.closingNotice != nil
                 let showsSummary = controller.notices.isReviewing || isLeaving
                 let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
@@ -316,13 +316,13 @@ struct NotchView: View {
     }
 
     private func noticeBadge(_ notice: NotchNotice, showsSummary: Bool, size: CGSize, rowHeight: CGFloat) -> some View {
-        let title = notice.title(in: language)
+        let title = noticeTitle(notice)
         return Button(action: controller.openNotice) {
             Group {
                 if showsSummary {
                     ViewThatFits(in: .horizontal) {
                         TimelineView(.periodic(from: notice.date, by: 1)) { context in
-                            Text(noticeSummary(title, received: notice.date, now: context.date))
+                            Text(noticeSummary(title, received: notice.date, now: context.date) + waitingSuffix)
                                 .fixedSize()
                                 .padding(.horizontal, 8)
                         }
@@ -347,6 +347,7 @@ struct NotchView: View {
         .accessibilityLabel(controller.notices.visible == nil
                             ? language.format("查看未讀通知 · %@", title)
                             : title)
+        .accessibilityValue(waitingDescription ?? "")
         .environment(\.locale, language.locale)
     }
 
@@ -354,7 +355,30 @@ struct NotchView: View {
         Image(systemName: "envelope.fill")
             .font(.system(size: min(18, height * 0.48), weight: .semibold))
             .foregroundStyle(.white)
+            .overlay(alignment: .topTrailing) {
+                if controller.notices.waiting.count > 0 {
+                    // A dot says more notices wait behind this one; the banner gives the count.
+                    Circle().fill(noticeTint(.approval))
+                        .frame(width: max(4, height * 0.18), height: max(4, height * 0.18))
+                        .offset(x: height * 0.12, y: -height * 0.06)
+                }
+            }
             .accessibilityHidden(true)
+    }
+
+    /// The notice's title with its project, as read aloud and in the summary.
+    private func noticeTitle(_ notice: NotchNotice) -> String {
+        [notice.title(in: language), notice.project].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var waitingSuffix: String {
+        let count = controller.notices.waiting.count
+        return count > 0 ? " · +\(count)" : ""
+    }
+
+    private var waitingDescription: String? {
+        let count = controller.notices.waiting.count
+        return count > 0 ? language.format("還有 %@ 則通知", "\(count)") : nil
     }
 
     private func noticeSummary(_ title: String, received: Date, now: Date) -> String {
@@ -388,13 +412,31 @@ struct NotchView: View {
                     .foregroundStyle(tint)
                     .frame(width: 24 * scale, height: 24 * scale)
                     .background(tint.opacity(0.18), in: Circle())
-                Text(verbatim: notice.source.name)
+                (Text(verbatim: notice.source.name)
                     .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
                     .foregroundStyle(tint)
                 + Text(verbatim: " " + language.text(notice.kind == .reply ? "已回覆" : "等待批准"))
                     .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.white))
+                    .layoutPriority(2)
+                if let project = notice.project {
+                    // The project gives way first when the banner is narrow.
+                    Text(verbatim: project)
+                        .font(.system(size: 11 * scale, weight: .medium, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.62))
+                        .truncationMode(.middle)
+                        .help(project)
+                }
                 Spacer(minLength: 6 * scale)
+                if controller.notices.waiting.count > 0 {
+                    Text(verbatim: "+\(controller.notices.waiting.count)")
+                        .font(.system(size: 9 * scale, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 5 * scale)
+                        .frame(height: 15 * scale)
+                        .background(.white.opacity(0.14), in: Capsule())
+                        .layoutPriority(1)
+                }
                 TimelineView(.periodic(from: notice.date, by: 15)) { context in
                     Text(verbatim: relativeTime(notice.date, now: context.date))
                         .font(.system(size: 10 * scale, weight: .medium).monospacedDigit())
@@ -422,7 +464,8 @@ struct NotchView: View {
         }
         .buttonStyle(.plain)
         .help(language.text("收回通知"))
-        .accessibilityLabel(notice.title(in: language))
+        .accessibilityLabel(noticeTitle(notice))
+        .accessibilityValue(waitingDescription ?? "")
         .accessibilityHint(language.text("收回通知"))
         .environment(\.locale, language.locale)
     }
