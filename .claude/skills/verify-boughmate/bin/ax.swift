@@ -60,8 +60,9 @@ func roots(_ app: AXUIElement, window: String?) -> [AXUIElement] {
 func matches(_ element: AXUIElement, label: String, role: String?) -> Bool {
     if let role, text(element, kAXRoleAttribute) != role { return false }
     if text(element, kAXDescriptionAttribute) == label || text(element, kAXTitleAttribute) == label { return true }
-    // Plain text carries its words in the value.
-    return text(element, kAXRoleAttribute) == kAXStaticTextRole && text(element, kAXValueAttribute) == label
+    // Plain text and pop-up buttons carry their words in the value.
+    return [kAXStaticTextRole, kAXPopUpButtonRole].contains(text(element, kAXRoleAttribute))
+        && text(element, kAXValueAttribute) == label
 }
 
 func find(_ app: AXUIElement, label: String, role: String?, window: String?) -> [AXUIElement] {

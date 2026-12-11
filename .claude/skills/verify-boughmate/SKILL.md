@@ -28,6 +28,7 @@ $V launch --display builtin \
   - `--language en|ja|zh-TW` 改介面語言，標籤也會跟著換。功能地圖的標籤以 `zh-TW` 為準。
   - `--pref <key> <-bool|-int|-float|-string|-array> <值…>` 可重複，啟動前寫入。App 啟動後會快取偏好，執行中改 `defaults` 不會生效，要改就 `stop` 再 `launch`。
 - 就緒的判斷：輔助使用樹裡出現 `AXButton label="展開 Boughmate"`（英文介面是 `Expand Boughmate`），代表面板已經畫好並能點擊。啟動成功會印出 `ready pid=… run=… evidence=…`。
+- 重新開啟：`$V restart` 結束並重新啟動同一個實例，保留偏好，用來驗證重開後仍保存的狀態。
 - 拆除：`$V stop`，見「清理」。
 
 ## Doctor
@@ -48,6 +49,7 @@ $V doctor
 | `ax windows` | 列出視窗。第一個無標題的 `AXWindow` 就是瀏海面板，設定視窗標題是 `Boughmate 設定` |
 | `ax find <標籤> [--role R] [--window W]` | 找元素並印出位置 |
 | `ax press <標籤>` | 觸發 `AXPress`，按鈕、選單項目、勾選框都能用，不會移動游標 |
+| `ax press <目前的值> --role AXPopUpButton` | 打開彈出選單（標籤是目前的值，例如 `繁體中文`），再用 `ax press <項目> --role AXMenuItem` 選擇 |
 | `ax select <標籤> --window "Boughmate 設定"` | 選取設定側欄的分類，例如 `瀏海`、`系統狀態` |
 | `ax increment\|decrement <標籤> --role AXSlider [--times N]` | 一次移動滑桿一格，印出新值。拉到底就給大一點的 N |
 | `ax set <標籤> <數字>` | 直接設定滑桿的值 |
@@ -56,7 +58,7 @@ $V doctor
 
 固定入口：
 
-- 選單列圖示：`--window menubar`。項目有 `展開面板`／`收合面板`、`計時器` 底下的 `1 分`…`25 分`、`設定⋯`、`同步歌詞（LRCLIB）`、`提示音`、`結束 Boughmate`。選單不用打開，直接 `ax press "設定⋯" --window menubar` 就能觸發。
+- 選單列圖示：`--window menubar`。項目有 `展開面板`／`收合面板`、`計時器` 底下的 `1 分`…`25 分`、`設定⋯`、`同步歌詞（LRCLIB）`、`提示音`、`結束 Boughmate`。選單不用打開，直接 `ax press "設定⋯" --window menubar` 就能觸發。選單文字只在打開時更新，用 AX 讀到的標題（例如計時器剩餘時間、`展開面板`／`收合面板`）可能是舊的，狀態要看面板本身。
 - 面板：`展開 Boughmate`／`收合 Boughmate` 按鈕；收合摘要的每個指標是一個 `AXUnknown`，`label` 是指標名稱，例如 `CPU`、`記憶體`。
 - Hook 通知：`echo '<JSON>' | $V notify claude|codex`，走的是 App 自己的 `--claude-notify`／`--codex-notify` 入口，和 Claude Code、Codex 的 hook 呼叫方式相同。
 

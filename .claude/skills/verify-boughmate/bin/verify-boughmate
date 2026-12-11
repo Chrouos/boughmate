@@ -109,6 +109,25 @@ cmd_launch() {
     die "the collapsed panel never appeared; see $run_dir/app.log"
 }
 
+cmd_restart() {
+    # Quit and relaunch our instance with its preferences kept, as a user reopening the app would.
+    local pid; pid="$(require_pid)"
+    kill "$pid"
+    for _ in $(seq 1 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+    kill -0 "$pid" 2>/dev/null && die "pid $pid did not quit"
+    nohup "$build/Boughmate" >> "$run_dir/app.log" 2>&1 &
+    pid=$!
+    echo "$pid" > "$pid_file"
+    for _ in $(seq 1 50); do
+        if "$build/ax" find "$pid" "展開 Boughmate" 2>/dev/null | grep -q AXButton ||
+           "$build/ax" find "$pid" "Expand Boughmate" 2>/dev/null | grep -q AXButton; then
+            echo "ready pid=$pid"; return 0
+        fi
+        sleep 0.2
+    done
+    die "the collapsed panel never appeared after restart; see $run_dir/app.log"
+}
+
 cmd_doctor() {
     local ok=1
     if pid="$(our_pid)"; then echo "ok   instance pid=$pid binary=$build/Boughmate"; else echo "FAIL no verification instance (pid file: $pid_file)"; ok=0; fi
@@ -185,6 +204,7 @@ cmd_stop() {
 case "${1:-help}" in
     build) shift; cmd_build "$@" ;;
     launch) shift; cmd_launch "$@" ;;
+    restart) shift; cmd_restart "$@" ;;
     doctor) shift; cmd_doctor "$@" ;;
     ax) shift; cmd_ax "$@" ;;
     shot) shift; cmd_shot "$@" ;;
