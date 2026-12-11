@@ -80,6 +80,8 @@ enum HookSetup {
         case unreadable
         /// Claude Code's status line is set, but not as a command Boughmate can hand its input on to.
         case statusLineTaken
+        /// macOS is running a temporary copy of the app, so a command pointing at it would break.
+        case translocated
         case writeFailed
     }
 
@@ -101,6 +103,7 @@ enum HookSetup {
     /// Earlier Boughmate hooks are replaced, so running it again never duplicates them.
     static func installHooks(for source: NotchNotice.Source, file: URL,
                              executable: String? = Bundle.main.executableURL?.path) throws {
+        guard !isTranslocated(executable) else { throw InstallError.translocated }
         var root = try readObject(file) ?? [:]
         var hooks = root["hooks"] as? [String: Any] ?? [:]
         var handler: [String: Any] = ["type": "command", "command": command(source.flag, executable: executable)]
@@ -141,6 +144,7 @@ enum HookSetup {
     /// Sets Boughmate as Claude Code's status line. A status line already there keeps running after
     /// Boughmate, and installing again, from this copy or another, never wraps it twice.
     static func installStatusLine(file: URL, executable: String? = Bundle.main.executableURL?.path) throws {
+        guard !isTranslocated(executable) else { throw InstallError.translocated }
         var root = try readObject(file) ?? [:]
         var statusLine: [String: Any] = [:]
         var chained: String?
@@ -170,6 +174,44 @@ enum HookSetup {
         statusLine["command"] = chained
         root["statusLine"] = statusLine
         try write(root, to: file)
+    }
+
+    /// An unsigned app opened where it was downloaded runs from a temporary copy under
+    /// AppTranslocation, which is gone once the app is moved or the Mac restarts.
+    static func isTranslocated(_ executable: String?) -> Bool {
+        executable?.contains("/AppTranslocation/") == true
+    }
+
+    /// Points the hooks and the status line back at this copy when the copy they name no longer
+    /// exists, as after the app was moved. A copy that still exists is left alone, so two copies of
+    /// Boughmate on one Mac never take turns rewriting the settings.
+    static func repairMovedCommands(enabledSources: [NotchNotice.Source]) {
+        for source in enabledSources {
+            repairMovedHooks(for: source, file: configURL(for: source))
+        }
+        repairMovedStatusLine(file: configURL(for: .claude))
+    }
+
+    @discardableResult
+    static func repairMovedHooks(for source: NotchNotice.Source, file: URL,
+                                 executable: String? = Bundle.main.executableURL?.path,
+                                 fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
+        guard !isTranslocated(executable), hookState(for: source, file: file, executable: executable) == .outdated,
+              let hooks = (try? readObject(file))?["hooks"] as? [String: Any] else { return false }
+        let named = events(for: source).flatMap { handlers(in: hooks[$0]) }.compactMap { $0["command"] as? String }
+            .compactMap { boughmateCommand($0, flag: source.flag)?.executable }
+        guard !named.isEmpty, !named.contains(where: fileExists) else { return false }
+        return (try? installHooks(for: source, file: file, executable: executable)) != nil
+    }
+
+    @discardableResult
+    static func repairMovedStatusLine(file: URL, executable: String? = Bundle.main.executableURL?.path,
+                                      fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
+        guard !isTranslocated(executable), statusLineState(file: file, executable: executable) == .outdated,
+              let current = ((try? readObject(file))?["statusLine"] as? [String: Any])?["command"] as? String,
+              let named = boughmateCommand(current, flag: ClaudeUsage.flag)?.executable, !fileExists(named)
+        else { return false }
+        return (try? installStatusLine(file: file, executable: executable)) != nil
     }
 
     private static func isBoughmateCommand(_ command: String, flag: String) -> Bool {

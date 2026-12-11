@@ -72,7 +72,7 @@ bash run.sh
 
 The panel appears at the top of your selected display, and the first launch opens Settings with a short Get Started note and the Accessibility permission. Turn on **Open at Login** in **Settings → General** to start Boughmate with your Mac; it needs the packaged app. In automatic mode, Boughmate keeps its current display when possible. Open **Settings → General** to see the active display or switch between English, Traditional Chinese, and Japanese. The choice applies to the panel, menu, and settings and is saved for the next launch.
 
-Use **Settings → General → Check for Updates** to compare your build with the latest source commit on GitHub. Download packaged updates from Releases.
+Use **Settings → General → Check for Updates** to compare your copy with GitHub. The downloaded app compares itself with the latest release and offers its ZIP when a newer one is out. A source build compares itself with the latest commit on `main`.
 
 | To do this | Use this |
 | --- | --- |

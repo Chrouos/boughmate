@@ -1259,7 +1259,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         guard !updateCheck.isChecking else { return }
         updateCheck = .checking
         do {
-            updateCheck = .finished(try await UpdateChecker.check(currentRevision: buildRevision))
+            updateCheck = .finished(try await UpdateChecker.check(currentRevision: buildRevision, channel: .current))
         } catch is CancellationError {
             updateCheck = .idle
         } catch {

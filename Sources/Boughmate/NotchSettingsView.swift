@@ -321,11 +321,22 @@ struct NotchSettingsView: View {
         }
     }
 
+    /// A downloaded app names its version; a source build only has its commit.
+    private var currentBuild: String {
+        let revision = controller.buildRevision.map { String($0.prefix(7)) }
+        guard UpdateChecker.Channel.current != .source,
+              let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
+            return revision ?? tr("未知")
+        }
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return [build.map { "\(version) (\($0))" } ?? version, revision].compactMap { $0 }.joined(separator: " · ")
+    }
+
     private var updateSettings: some View {
         Section(tr("更新")) {
             LabeledContent(tr("目前建置")) {
                 HStack(spacing: 10) {
-                    Text(controller.buildRevision.map { String($0.prefix(7)) } ?? tr("未知"))
+                    Text(verbatim: currentBuild)
                         .monospaced()
                         .foregroundStyle(.secondary)
                     Button {
@@ -347,17 +358,25 @@ struct NotchSettingsView: View {
                 .foregroundStyle(.secondary)
             case .finished(let result):
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(tr(result.comparison.title))
-                        .font(.callout.weight(.semibold))
+                    HStack {
+                        Text(tr(result.comparison.title(for: result.channel)))
+                            .font(.callout.weight(.semibold))
+                        Spacer()
+                        if result.comparison == .updateAvailable, let download = result.latest.downloadURL {
+                            Link(tr("下載新版"), destination: download)
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                        }
+                    }
                     Text(verbatim: result.latest.title)
                         .textSelection(.enabled)
                     HStack {
-                        if result.latest.sha != controller.buildRevision {
-                            Text(String(result.latest.sha.prefix(7))).monospaced()
+                        if result.comparison != .current {
+                            Text(verbatim: result.latest.label).monospaced()
                         }
                         Text(result.latest.date, format: .dateTime.year().month().day())
                         Spacer()
-                        Link(tr("查看最新提交"), destination: result.latest.webURL)
+                        Link(tr(result.channel == .source ? "查看最新提交" : "查看發行說明"), destination: result.latest.pageURL)
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -989,6 +1008,7 @@ extension HookSetup.InstallError {
         switch self {
         case .unreadable: "設定檔不是有效的 JSON，請從選單複製設定手動加入"
         case .statusLineTaken: "狀態列的設定無法辨識，請從選單複製設定手動加入"
+        case .translocated: "請先把 Boughmate 移到「應用程式」資料夾，再從那裡打開"
         case .writeFailed: "無法寫入設定檔"
         }
     }

@@ -386,3 +386,11 @@
 "活動開始時" = "At Start";
 "%@ 分鐘前" = "%@ Minutes Before";
 "接著" = "Then";
+"有新版本可以下載" = "A new version is ready to download";
+"已是最新版本" = "You have the latest version";
+"目前的版本比最新發行版還新" = "This version is newer than the latest release";
+"目前的版本不在發行版的歷史上" = "This version is not on the release history";
+"已找到最新版本，無法比對目前的版本" = "Found the latest version, but could not compare this one";
+"下載新版" = "Download";
+"查看發行說明" = "View Release Notes";
+"請先把 Boughmate 移到「應用程式」資料夾，再從那裡打開" = "Move Boughmate to the Applications folder first, then open it from there";

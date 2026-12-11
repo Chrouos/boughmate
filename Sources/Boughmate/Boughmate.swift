@@ -17,6 +17,8 @@ enum Boughmate {
             print("{}")
             return
         }
+        let enabled = NotchNotice.Source.allCases.filter { UserDefaults.standard.bool(forKey: "notifications." + $0.rawValue) }
+        HookSetup.repairMovedCommands(enabledSources: enabled)
         let app = NSApplication.shared
         if let iconURL = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("AppIcon.png"),
            let icon = NSImage(contentsOf: iconURL) {

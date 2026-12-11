@@ -159,6 +159,29 @@ enum NotificationCheck {
             as? [String: Any]
         precondition(restored?["command"] as? String == own && restored?["padding"] as? Int == 2 &&
                      HookSetup.statusLineState(file: custom, executable: moved) == .notInstalled)
+        // A moved app takes its hooks and status line along, but only when the copy they named is gone.
+        let gone = "/Volumes/Old/Boughmate.app/Contents/MacOS/Boughmate"
+        let repaired = folder.appendingPathComponent("repaired.json")
+        try HookSetup.installHooks(for: .claude, file: repaired, executable: gone)
+        try HookSetup.installStatusLine(file: repaired, executable: gone)
+        precondition(!HookSetup.repairMovedHooks(for: .claude, file: repaired, executable: moved) { _ in true },
+                     "a copy that still exists keeps its hooks")
+        precondition(HookSetup.repairMovedHooks(for: .claude, file: repaired, executable: moved) { _ in false })
+        precondition(HookSetup.hookState(for: .claude, file: repaired, executable: moved) == .installed)
+        precondition(!HookSetup.repairMovedStatusLine(file: repaired, executable: moved) { _ in true })
+        precondition(HookSetup.repairMovedStatusLine(file: repaired, executable: moved) { _ in false })
+        precondition(HookSetup.statusLineState(file: repaired, executable: moved) == .installed)
+        precondition(!HookSetup.repairMovedHooks(for: .claude, file: repaired, executable: moved) { _ in false },
+                     "hooks already pointing here are left alone")
+        let translocated = "/private/var/folders/x/AppTranslocation/ABC/d/Boughmate.app/Contents/MacOS/Boughmate"
+        precondition(!HookSetup.repairMovedHooks(for: .claude, file: repaired, executable: translocated) { _ in false })
+        do {
+            try HookSetup.installHooks(for: .codex, file: repaired, executable: translocated)
+            preconditionFailure("a temporary copy is never written into the settings")
+        } catch {
+            precondition(error as? HookSetup.InstallError == .translocated)
+        }
+
         let odd = folder.appendingPathComponent("odd.json")
         try Data(#"{"statusLine":"my-line"}"#.utf8).write(to: odd)
         do {
