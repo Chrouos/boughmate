@@ -37,6 +37,8 @@ struct NotchNotice: Equatable {
     var kind: Kind = .reply
     /// The name of the folder the agent works in, so notices from several projects can be told apart.
     var project: String?
+    /// The bundle identifier of the app the agent runs in, when the hook found one.
+    var appID: String?
 
     func title(in language: SettingsLanguage) -> String {
         language.format(kind == .reply ? "%@ 已回覆" : "%@ 等待批准", source.name)
@@ -80,6 +82,7 @@ struct NotchNotice: Equatable {
         else { return }
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
         if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
+        if let app = AgentApp.launching() { info["app"] = app }
         if kind == nil {
             DistributedNotificationCenter.default().postNotificationName(
                 agentEvent, object: nil, userInfo: info, deliverImmediately: true

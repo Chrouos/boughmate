@@ -611,6 +611,9 @@ enum InteractionCheck {
         check(asking?.state == .askedForApproval && asking?.project == "away-project" &&
               controller.notices.current?.kind == .approval,
               "an approval marks its session and names the project the prompt came from")
+        check(asking?.appID == AgentApp.launching() && controller.notices.current?.appID == AgentApp.launching(),
+              "the session and the notice carry the app the agent runs in")
+        check(!controller.switchToAgent(appID: "com.example.not-installed"), "an app that is not open is not switched to")
         var later = controller.notices
         later.forget(arrivedThrough: .now.addingTimeInterval(NotchController.noticeLifetime))
         check(later.current?.id == "away:t1", "the approval outlives the reply lifetime")

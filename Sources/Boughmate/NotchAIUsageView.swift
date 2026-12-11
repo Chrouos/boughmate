@@ -175,10 +175,27 @@ struct NotchAIUsageView: View {
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize()
+            if let app = AgentApp.running(session.appID) {
+                let appName = app.localizedName ?? app.bundleIdentifier ?? ""
+                Button { controller.switchToAgent(appID: session.appID) } label: {
+                    Group {
+                        if let icon = app.icon {
+                            Image(nsImage: icon).resizable().interpolation(.high)
+                        } else {
+                            Image(systemName: "macwindow").resizable().scaledToFit()
+                        }
+                    }
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(language.format("切換到 %@", appName))
+                .accessibilityLabel(language.format("切換到 %@", appName))
+            }
         }
         .lineLimit(1)
         .frame(height: Self.sessionRowHeight)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel([session.source.name, name, state, elapsed].joined(separator: ", "))
     }
 

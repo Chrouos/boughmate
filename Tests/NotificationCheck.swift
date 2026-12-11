@@ -91,6 +91,20 @@ enum NotificationCheck {
         precondition(away.settleApproval(session: "claude:z") && away.visible == firstAsk && away.waiting.isEmpty,
                      "settling the approval on show brings up the next one")
 
+        // The hook names the app the agent runs in; only a well-formed identifier is kept.
+        precondition(AgentApp.isValid("com.mitchellh.ghostty") && AgentApp.isValid("com.todesktop.230313mzl4w4u92"))
+        precondition(!AgentApp.isValid("") && !AgentApp.isValid("com.example/../x") && !AgentApp.isValid("app id") &&
+                     !AgentApp.isValid("com.exämple") && !AgentApp.isValid(String(repeating: "a", count: 200)))
+        precondition(AgentApp.launching(parent: { _ in nil }, environment: [:]) == nil, "no parent and no hint finds nothing")
+        precondition(AgentApp.launching(parent: { _ in nil }, environment: ["__CFBundleIdentifier": "com.apple.finder"]) ==
+                     "com.apple.finder", "tmux falls back to the app that started it, while it runs")
+        precondition(AgentApp.launching(parent: { _ in nil },
+                                        environment: ["__CFBundleIdentifier": "com.example.not-installed"]) == nil)
+        precondition(AgentApp.launching(parent: { _ in nil },
+                                        environment: ["__CFBundleIdentifier": "io.github.chrouos.boughmate"]) == nil,
+                     "Boughmate never switches to itself")
+        precondition(AgentApp.running("com.example.not-installed") == nil && AgentApp.running(nil) == nil)
+
         // The sessions list puts approvals first, then the latest event.
         let older = AgentSession(id: "codex:a", source: .codex, project: "api", state: .working,
                                  started: .now.addingTimeInterval(-900), lastEvent: .now.addingTimeInterval(-300))

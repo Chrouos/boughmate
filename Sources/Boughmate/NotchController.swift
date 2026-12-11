@@ -398,6 +398,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNotice()
     }
 
+    /// Brings forward the app the agent runs in and puts the notice away, since what is left
+    /// to do happens there. Returns false when the app is no longer open.
+    @discardableResult
+    func switchToAgent(appID: String?, dismissing notice: NotchNotice? = nil) -> Bool {
+        guard let app = AgentApp.running(appID) else { return false }
+        if let notice, notices.current?.badgeID == notice.badgeID { dismissNotice() }
+        if isExpanded { toggle() }
+        return app.activate()
+    }
+
     func refreshCodexUsage() async {
         guard !isRefreshingCodexUsage, !Task.isCancelled else { return }
         isRefreshingCodexUsage = true
@@ -449,9 +459,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNotice()
     }
 
-    private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source, project: String? = nil) {
+    private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source, project: String? = nil,
+                               appID: String? = nil) {
         var updated = notices
-        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project)
+        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID)
         guard updated.receive(notice) else { return }
         sounds.play(kind == .approval ? .approval : .reply)
         let changedVisibleNotice = notices.visible != updated.visible
@@ -525,20 +536,22 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let project = (event.userInfo?["project"] as? String).flatMap { name in
             name.isEmpty || name.count > NotchNotice.projectNameLimit ? nil : name
         }
+        let appID = (event.userInfo?["app"] as? String).flatMap { AgentApp.isValid($0) ? $0 : nil }
         if let session = event.userInfo?["session"] as? String, !session.isEmpty, session.utf8.count <= 256 {
             let key = source.rawValue + ":" + session
             switch rawKind {
             case "UserPromptSubmit":
-                agentSessions[key] = AgentSession(id: key, source: source, project: project, state: .working,
-                                                  started: .now, lastEvent: .now)
+                agentSessions[key] = AgentSession(id: key, source: source, project: project, appID: appID,
+                                                  state: .working, started: .now, lastEvent: .now)
                 scheduleAgentSessionExpiry()
             case "PermissionRequest":
                 // A turn that began before Boughmate opened is still under way.
-                var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project,
+                var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project, appID: appID,
                                                                  state: .working, started: .now, lastEvent: .now)
                 asking.state = .askedForApproval
                 asking.lastEvent = .now
                 asking.project = project ?? asking.project
+                asking.appID = appID ?? asking.appID
                 agentSessions[key] = asking
                 scheduleAgentSessionExpiry()
             case "Stop", "Interrupt", "SessionEnd":
@@ -558,7 +571,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         case .claude:
             guard claudeNoticesEnabled else { return }
         }
-        receiveNotice(id: id, kind: kind, source: source, project: project)
+        receiveNotice(id: id, kind: kind, source: source, project: project, appID: appID)
     }
 
     private func refreshNotice() {

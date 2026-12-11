@@ -400,3 +400,4 @@
 "%d 分鐘" = "%d min";
 "%d 小時 %d 分" = "%d h %d min";
 "還有 %d 個工作階段" = "%d more sessions";
+"切換到 %@" = "Switch to %@";

@@ -512,32 +512,62 @@ struct NotchView: View {
         let status = noticeTint(notice.kind)
         let height = controller.noticeBannerHeight
         let scale = controller.noticeBannerScale
-        return Button(action: controller.dismissNotice) {
-            // The time gives way before the project, which tells agents in several folders apart.
-            ViewThatFits(in: .horizontal) {
-                noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: true)
-                noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: false)
+        let app = AgentApp.running(notice.appID)
+        return HStack(spacing: 6 * scale) {
+            Button(action: controller.dismissNotice) {
+                // The time gives way before the project, which tells agents in several folders apart.
+                ViewThatFits(in: .horizontal) {
+                    noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: true)
+                    noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: false)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
-            .lineLimit(1)
-            .padding(.leading, 5 * scale)
-            .padding(.trailing, 8 * scale)
-            .frame(width: min(controller.noticeBannerWidth,
-                              max(0, controller.shapeSize.width - controller.compactDiscSpace)), height: height)
-            .background(.black, in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(
-                    LinearGradient(colors: [tint.opacity(0.9), status.opacity(0.7)], startPoint: .leading, endPoint: .trailing),
-                    lineWidth: 1.2 * max(1, scale))
+            .buttonStyle(.plain)
+            .help(language.text("收回通知"))
+            .accessibilityLabel(noticeTitle(notice))
+            .accessibilityValue(waitingDescription ?? "")
+            .accessibilityHint(language.text("收回通知"))
+            if let app {
+                agentAppButton(app, size: 22 * scale) {
+                    controller.switchToAgent(appID: notice.appID, dismissing: notice)
+                }
             }
-            .shadow(color: tint.opacity(0.35), radius: 6 * scale, y: 1)
-            .contentShape(Capsule())
+        }
+        .padding(.leading, 5 * scale)
+        .padding(.trailing, (app == nil ? 8 : 5) * scale)
+        .frame(width: min(controller.noticeBannerWidth,
+                          max(0, controller.shapeSize.width - controller.compactDiscSpace)), height: height)
+        .background(.black, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(
+                LinearGradient(colors: [tint.opacity(0.9), status.opacity(0.7)], startPoint: .leading, endPoint: .trailing),
+                lineWidth: 1.2 * max(1, scale))
+            .allowsHitTesting(false)
+        }
+        .shadow(color: tint.opacity(0.35), radius: 6 * scale, y: 1)
+        .contentShape(Capsule())
+        .environment(\.locale, language.locale)
+    }
+
+    /// The app the agent runs in, by its own icon, so one click goes back to answer it.
+    private func agentAppButton(_ app: NSRunningApplication, size: CGFloat, action: @escaping () -> Void) -> some View {
+        let name = app.localizedName ?? app.bundleIdentifier ?? ""
+        return Button(action: action) {
+            Group {
+                if let icon = app.icon {
+                    Image(nsImage: icon).resizable().interpolation(.high)
+                } else {
+                    Image(systemName: "macwindow").resizable().scaledToFit().padding(size * 0.2)
+                }
+            }
+            .frame(width: size, height: size)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(language.text("收回通知"))
-        .accessibilityLabel(noticeTitle(notice))
-        .accessibilityValue(waitingDescription ?? "")
-        .accessibilityHint(language.text("收回通知"))
-        .environment(\.locale, language.locale)
+        .help(language.format("切換到 %@", name))
+        .accessibilityLabel(language.format("切換到 %@", name))
     }
 
     /// A meeting about to start, drawn like an agent's notice: its calendar's colour, the title,

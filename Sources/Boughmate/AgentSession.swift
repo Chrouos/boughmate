@@ -14,6 +14,8 @@ struct AgentSession: Equatable, Identifiable {
     let id: String
     let source: NotchNotice.Source
     var project: String?
+    /// The app the agent runs in, so the row can bring it forward.
+    var appID: String?
     var state: State
     /// When the turn started; a session without an end event is dropped a while after this.
     let started: Date
