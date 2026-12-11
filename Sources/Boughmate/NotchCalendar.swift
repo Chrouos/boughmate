@@ -13,20 +13,39 @@ enum CalendarText {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: language.locale))
     }
 
-    /// The start time, with the day when it is not today: tomorrow, the weekday within a week,
-    /// or the date further out.
-    static func start(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
+    /// Calendar days from today to the day of `date`.
+    static func days(until date: Date, now: Date) -> Int {
         let calendar = Calendar.current
-        let time = time(event.start, language: language)
-        if calendar.isDate(event.start, inSameDayAs: now) || event.isInProgress(at: now) { return time }
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
-                                           to: calendar.startOfDay(for: event.start)).day ?? 0
-        if days == 1 { return language.format("明天 %@", time) }
+        return calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
+                                       to: calendar.startOfDay(for: date)).day ?? 0
+    }
+
+    /// The start time, or 整天 for an all-day event, without the day.
+    static func clock(_ event: CalendarEvent, language: SettingsLanguage) -> String {
+        event.isAllDay ? language.text("整天") : time(event.start, language: language)
+    }
+
+    /// The start time, with the day when it is not today: tomorrow, the weekday within a week,
+    /// or the date further out. An all-day event gives its day alone.
+    static func start(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
+        let clock = clock(event, language: language)
+        if Calendar.current.isDate(event.start, inSameDayAs: now) || event.isInProgress(at: now) { return clock }
+        let days = days(until: event.start, now: now)
+        if days == 1 { return event.isAllDay ? language.text("明天") : language.format("明天 %@", clock) }
         let style = Date.FormatStyle(locale: language.locale)
         let day = days < 7
             ? event.start.formatted(style.weekday(.abbreviated))
             : event.start.formatted(style.month(.abbreviated).day())
-        return "\(day) \(time)"
+        return event.isAllDay ? day : "\(day) \(clock)"
+    }
+
+    /// A day's heading in the list: today, tomorrow, or the date with its weekday.
+    static func day(_ date: Date, now: Date, language: SettingsLanguage) -> String {
+        switch days(until: date, now: now) {
+        case 0: language.text("今天")
+        case 1: language.text("明天")
+        default: date.formatted(Date.FormatStyle(locale: language.locale).month(.abbreviated).day().weekday(.abbreviated))
+        }
     }
 
     static func range(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
@@ -46,16 +65,19 @@ enum CalendarText {
         return formatter.string(from: minutes * 60) ?? ""
     }
 
-    /// The reading the card and page lead with: the time left in an event under way, a countdown
-    /// to one starting within the hour, or its start time.
+    /// The reading the card and page lead with: the time left in an event under way, how long
+    /// until one later today, or how many days until one further out. The time itself is on the
+    /// line above, so it is not repeated here.
     static func headline(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
         if event.isInProgress(at: now) {
             return language.format("剩 %@", duration(event.end.timeIntervalSince(now), language: language))
         }
         let wait = event.start.timeIntervalSince(now)
         if wait < 60 { return language.text("即將開始") }
-        if wait <= countdownWindow { return language.format("%@後", duration(wait, language: language)) }
-        return start(event, now: now, language: language)
+        let days = days(until: event.start, now: now)
+        if wait <= countdownWindow || days == 0 { return language.format("%@後", duration(wait, language: language)) }
+        if days == 1 { return language.text("明天") }
+        return language.format("%@ 天後", "\(days)")
     }
 
     static func status(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
@@ -97,23 +119,27 @@ struct NotchCalendarView: View {
 
     @ViewBuilder
     private func agenda(now: Date) -> some View {
-        if let focus = calendar.agenda.focus(at: now) {
-            let later = calendar.agenda.later(at: now, limit: 3)
+        let focus = calendar.agenda.focus(at: now)
+        let hasLater = !calendar.agenda.lines(at: now, limit: 2).isEmpty
+        if let focus {
             HStack(alignment: .top, spacing: 16) {
                 // The join button inside keeps its own click; the rest of the block opens Calendar.
                 focusView(focus, now: now)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .accessibilityElement(children: .contain)
                     .modifier(OpensInCalendar(language: language) { calendar.show(focus) })
-                if !later.isEmpty {
+                if hasLater {
                     Rectangle()
                         .fill(.white.opacity(0.1))
                         .frame(width: 1)
                         .padding(.vertical, 4)
-                    laterList(later, now: now)
-                        .frame(width: 196, alignment: .leading)
+                    laterList(now: now)
+                        .frame(width: 196)
                 }
             }
+        } else if hasLater {
+            // Only all-day events ahead: the list takes the whole page.
+            laterList(now: now)
         } else {
             CalendarMessage(icon: "calendar", text: language.text("一年內沒有行程"))
         }
@@ -149,20 +175,42 @@ struct NotchCalendarView: View {
         }
     }
 
-    private func laterList(_ events: [CalendarEvent], now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(language.text("稍後"))
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.55))
-            ForEach(events) { event in
-                Button { calendar.show(event) } label: {
-                    CalendarRow(event: event, now: now, language: language)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(OpensInCalendar(language: language, inset: 3))
+    /// Each line's height and the gap between lines, which decide how many fit.
+    private static let lineHeight: CGFloat = 15
+    private static let lineSpacing: CGFloat = 4
+
+    /// The events after the focus under their days, as many lines as the height holds.
+    private func laterList(now: Date) -> some View {
+        GeometryReader { geometry in
+            let limit = Int((geometry.size.height + Self.lineSpacing) / (Self.lineHeight + Self.lineSpacing))
+            let lines = calendar.agenda.lines(at: now, limit: limit)
+            VStack(alignment: .leading, spacing: Self.lineSpacing) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    switch line {
+                    case let .day(date, isFree):
+                        dayHeading(date, isFree: isFree, now: now)
+                            .frame(height: Self.lineHeight)
+                    case let .event(event):
+                        Button { calendar.show(event) } label: {
+                            CalendarRow(event: event, now: now, language: language, showsDay: false)
+                                .frame(maxWidth: .infinity, minHeight: Self.lineHeight, alignment: .leading)
+                                .modifier(OpensInCalendar(language: language, inset: 2))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
             }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+    }
+
+    private func dayHeading(_ date: Date, isFree: Bool, now: Date) -> some View {
+        let day = CalendarText.day(date, now: now, language: language)
+        return Text(isFree ? "\(day) · \(language.text("沒有行程"))" : day)
+            .font(.system(size: 10, weight: .semibold, design: .rounded))
+            .foregroundStyle(.white.opacity(0.55))
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -188,17 +236,20 @@ private struct OpensInCalendar: ViewModifier {
     }
 }
 
-/// One later event: a strip of its calendar's colour, its start, and its title.
+/// One later event: a strip of its calendar's colour, its start, and its title. Under a day's
+/// heading the start leaves out the day.
 struct CalendarRow: View {
     let event: CalendarEvent
     let now: Date
     let language: SettingsLanguage
     var fontSize: CGFloat = 11
+    var showsDay = true
 
     var body: some View {
         HStack(spacing: 7) {
             Capsule().fill(event.color).frame(width: 3, height: fontSize + 3)
-            Text(CalendarText.start(event, now: now, language: language))
+            Text(showsDay ? CalendarText.start(event, now: now, language: language)
+                          : CalendarText.clock(event, language: language))
                 .font(.system(size: fontSize - 1, weight: .medium).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.6))
                 .fixedSize()
@@ -231,6 +282,8 @@ struct CalendarJoinButton: View {
                 } else {
                     Label(language.text("加入會議"), systemImage: "video.fill")
                         .font(.system(size: 12, weight: .semibold))
+                        // The reading beside it shrinks first, so the label is never cut short.
+                        .fixedSize()
                         .padding(.horizontal, 12)
                         .frame(height: size)
                         .hoverHighlight(Capsule(), tint: NotchCalendarView.tint, resting: 0.2, hover: 0.12)

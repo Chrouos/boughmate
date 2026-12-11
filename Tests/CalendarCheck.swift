@@ -55,8 +55,40 @@ enum CalendarCheck {
                      "an event later this week shows its weekday")
         let inTwentyDays = event("later", 20 * 24 * 60, 20 * 24 * 60 + 30)
         let date = inTwentyDays.start.formatted(Date.FormatStyle(locale: english.locale).month(.abbreviated).day())
-        precondition(CalendarText.headline(inTwentyDays, now: today, language: english).hasPrefix(date + " "),
-                     "an event weeks away leads with its date")
+        precondition(CalendarText.start(inTwentyDays, now: today, language: english).hasPrefix(date + " "),
+                     "an event weeks away shows its date")
+        precondition(CalendarText.headline(inTwentyDays, now: today, language: english) == "in 20 days",
+                     "the reading counts the days to an event further out")
+        precondition(CalendarText.headline(tomorrow, now: today, language: english) == "Tomorrow")
+
+        // All-day events: listed under their day, never leading or reminded of.
+        let midnightToday = calendar.startOfDay(for: today)
+        func allDay(_ id: String, _ day: Int, length: Int = 1) -> CalendarEvent {
+            let start = calendar.date(byAdding: .day, value: day, to: midnightToday)!
+            return CalendarEvent(id: id, title: id, start: start,
+                                 end: calendar.date(byAdding: .day, value: length, to: start)! - 1, isAllDay: true)
+        }
+        let trip = allDay("trip", -1, length: 3)
+        let birthday = allDay("birthday", 1)
+        let mixed = CalendarAgenda(events: [birthday, trip, lunch, tomorrow])
+        precondition(mixed.timed.map(\.id) == ["lunch", "tomorrow"], "only timed events can lead")
+        precondition(mixed.focus(at: today)?.id == "lunch", "an all-day event never leads")
+        precondition(MeetingReminder.event(in: CalendarAgenda(events: [allDay("holiday", 0)]), at: midnightToday + 60) == nil,
+                     "an all-day event is not reminded of")
+        let tomorrowMidnight = calendar.date(byAdding: .day, value: 1, to: midnightToday)!
+        precondition(mixed.lines(at: today, limit: 10) == [
+            .day(midnightToday, isFree: false), .event(trip),
+            .day(tomorrowMidnight, isFree: false), .event(birthday), .event(tomorrow)
+        ], "events after the focus are grouped by day, a trip under way under today")
+        precondition(mixed.lines(at: today, limit: 3) == [.day(midnightToday, isFree: false), .event(trip)],
+                     "a heading is not left at the bottom alone")
+        precondition(CalendarAgenda(events: [tomorrow]).lines(at: today, limit: 10).first == .day(midnightToday, isFree: true),
+                     "a free today says so")
+        precondition(CalendarAgenda(events: [lunch]).lines(at: today, limit: 10).isEmpty,
+                     "today is not called free while the focus is on it")
+        precondition(CalendarText.start(birthday, now: today, language: english) == "Tomorrow" &&
+                     CalendarText.start(trip, now: today, language: english) == "All Day",
+                     "an all-day event gives its day, or All Day today")
 
         // The search looks two weeks ahead first, then a month at a time, up to a year, without gaps.
         let windows = CalendarModel.searchWindows(from: today)
@@ -74,8 +106,8 @@ enum CalendarCheck {
                      "the last seconds read as a minute")
         precondition(CalendarText.headline(review, now: today + 10 * 60, language: english) == "in 20m")
         precondition(CalendarText.headline(review, now: today + 29.5 * 60, language: english) == "Starting")
-        precondition(CalendarText.headline(lunch, now: today, language: english) == CalendarText.time(lunch.start, language: english),
-                     "an event more than an hour away shows its start time")
+        precondition(CalendarText.headline(lunch, now: today, language: english) == "in 3h",
+                     "an event later today counts down in hours")
         precondition(CalendarText.duration(80 * 60, language: english) == "1h 20m")
         precondition(CalendarText.duration(80 * 60, language: .traditionalChinese) == "1小時 20分鐘" ||
                      CalendarText.duration(80 * 60, language: .traditionalChinese) == "1小時20分鐘")

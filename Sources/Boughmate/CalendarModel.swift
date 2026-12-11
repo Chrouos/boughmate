@@ -2,7 +2,7 @@ import AppKit
 import EventKit
 import SwiftUI
 
-/// One timed event, copied out of EventKit so the views and checks never hold an `EKEvent`.
+/// One event, copied out of EventKit so the views and checks never hold an `EKEvent`.
 struct CalendarEvent: Equatable, Identifiable {
     /// Repeating events share an EventKit identifier, so the start keeps each occurrence apart.
     let id: String
@@ -13,15 +13,19 @@ struct CalendarEvent: Equatable, Identifiable {
     var meeting: MeetingLink?
     /// EventKit's identifier, which Calendar uses to show the event.
     var eventIdentifier: String?
+    /// All-day events are listed under their day but never lead or count down, since they have
+    /// no start time.
+    var isAllDay = false
 
     func isInProgress(at now: Date) -> Bool { start <= now && now < end }
 }
 
 /// The events still ahead, and the one the page and the Home card lead with.
 struct CalendarAgenda: Equatable {
-    /// Timed events in start order. All-day events have no start time to count down to, so they
-    /// are left out before they get here.
+    /// Timed and all-day events in start order.
     let events: [CalendarEvent]
+    /// The timed events only: the ones that can lead, count down and be reminded of.
+    let timed: [CalendarEvent]
 
     /// An event this close to its start leads even over the one in progress, so a meeting is not
     /// hidden behind a long block of focus time.
@@ -29,6 +33,7 @@ struct CalendarAgenda: Equatable {
 
     init(events: [CalendarEvent] = []) {
         self.events = events.sorted { ($0.start, $0.end, $0.id) < ($1.start, $1.end, $1.id) }
+        timed = self.events.filter { !$0.isAllDay }
     }
 
     func remaining(at now: Date) -> [CalendarEvent] { events.filter { $0.end > now } }
@@ -36,7 +41,7 @@ struct CalendarAgenda: Equatable {
     /// An event starting within five minutes, else the one in progress that began last, else the
     /// next to start.
     func focus(at now: Date) -> CalendarEvent? {
-        let ahead = remaining(at: now)
+        let ahead = timed.filter { $0.end > now }
         let upcoming = ahead.filter { $0.start > now }
         if let next = upcoming.first, next.start.timeIntervalSince(now) <= Self.soon { return next }
         if let current = ahead.filter({ $0.start <= now }).max(by: { $0.start < $1.start }) { return current }
@@ -48,6 +53,41 @@ struct CalendarAgenda: Equatable {
     func later(at now: Date, limit: Int) -> [CalendarEvent] {
         let focus = focus(at: now)
         return Array(remaining(at: now).filter { $0.id != focus?.id }.prefix(limit))
+    }
+
+    /// One line of the list beside the focus: a day's heading, or an event under it.
+    enum Line: Equatable {
+        /// `isFree` marks today with nothing left on it, so the heading says so.
+        case day(Date, isFree: Bool)
+        case event(CalendarEvent)
+    }
+
+    /// The events after the focus grouped by day, at most `limit` lines in all. Today comes first
+    /// even when free, so the list answers whether anything is left today; a heading is never
+    /// left at the bottom without an event under it.
+    func lines(at now: Date, limit: Int, calendar: Calendar = .current) -> [Line] {
+        guard limit > 0 else { return [] }
+        let today = calendar.startOfDay(for: now)
+        let ahead = remaining(at: now)
+        let focus = focus(at: now)
+        var lines: [Line] = []
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
+           !ahead.contains(where: { $0.start < tomorrow }) {
+            lines.append(.day(today, isFree: true))
+        }
+        var current: Date?
+        // Events under way since an earlier day are listed under today.
+        for event in ahead where event.id != focus?.id {
+            let day = max(calendar.startOfDay(for: event.start), today)
+            if day != current {
+                lines.append(.day(day, isFree: false))
+                current = day
+            }
+            lines.append(.event(event))
+        }
+        var shown = Array(lines.prefix(limit))
+        if case .day(_, false) = shown.last { shown.removeLast() }
+        return shown
     }
 }
 
@@ -65,7 +105,7 @@ enum MeetingReminder {
 
     /// The event to remind of: the next to start, else the one that began last.
     static func event(in agenda: CalendarAgenda, at now: Date) -> CalendarEvent? {
-        let shown = agenda.events.filter { window($0).start <= now && now < window($0).end }
+        let shown = agenda.timed.filter { window($0).start <= now && now < window($0).end }
         return shown.filter { $0.start > now }.min { $0.start < $1.start }
             ?? shown.max { $0.start < $1.start }
     }
@@ -79,7 +119,7 @@ enum MeetingReminder {
     /// The next moment the reminder can change: an event coming within five minutes of its start,
     /// or the one shown leaving. Nothing is checked in between.
     static func nextChange(in agenda: CalendarAgenda, after now: Date) -> Date? {
-        agenda.events.flatMap { [window($0).start, window($0).end] }.filter { $0 > now }.min()
+        agenda.timed.flatMap { [window($0).start, window($0).end] }.filter { $0 > now }.min()
     }
 }
 
@@ -123,8 +163,8 @@ enum CalendarAccess: Equatable {
     case granted
 }
 
-/// The coming two weeks of events from the Calendar app's accounts, or the next ones further out
-/// when those weeks are empty. Nothing is read until a view showing the calendar appears; from then
+/// The coming two weeks of events from the Calendar app's accounts, or further out until a timed
+/// event turns up. Nothing is read until a view showing the calendar appears; from then
 /// on the events reload when EventKit reports a change, the Mac wakes, the day turns, the time zone
 /// changes or the last event read has ended.
 @MainActor
@@ -225,12 +265,16 @@ final class CalendarModel: ObservableObject {
         let store = eventStore
         let now = Date.now
         var events: [CalendarEvent] = []
-        // Stop at the first stretch with something still ahead, so a quiet fortnight still shows
-        // when the next event is without reading a whole year every time.
+        var seen: Set<String> = []
+        // Stop at the first stretch with a timed event still ahead, so a quiet fortnight still
+        // shows when the next one is without reading a whole year every time. All-day events read
+        // on the way are kept; one spanning two stretches is read twice and kept once.
         for window in Self.searchWindows(from: now) {
             let predicate = store.predicateForEvents(withStart: window.start, end: window.end, calendars: nil)
-            events = store.events(matching: predicate).compactMap(Self.event)
-            if events.contains(where: { $0.end > now }) { break }
+            for event in store.events(matching: predicate).compactMap(Self.event) where seen.insert(event.id).inserted {
+                events.append(event)
+            }
+            if events.contains(where: { !$0.isAllDay && $0.end > now }) { break }
         }
         let next = CalendarAgenda(events: events)
         if next != agenda { agenda = next }
@@ -261,7 +305,7 @@ final class CalendarModel: ObservableObject {
     }
 
     private static func event(_ event: EKEvent) -> CalendarEvent? {
-        guard !event.isAllDay, event.status != .canceled,
+        guard event.status != .canceled,
               event.endDate > event.startDate,
               event.attendees?.first(where: \.isCurrentUser)?.participantStatus != .declined
         else { return nil }
@@ -273,7 +317,8 @@ final class CalendarModel: ObservableObject {
             end: event.endDate,
             color: event.calendar.map { Color(cgColor: $0.cgColor) } ?? .white,
             meeting: MeetingLink.find(in: [event.url?.absoluteString, event.location, event.notes]),
-            eventIdentifier: event.eventIdentifier
+            eventIdentifier: event.eventIdentifier,
+            isAllDay: event.isAllDay
         )
     }
 

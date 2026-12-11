@@ -92,6 +92,9 @@ enum PagePreview {
         controller.countdown.pause()
         try await page(.timer, "timer-paused.png")
         try await page(.calendar, "calendar.png")
+        controller.calendarModel.showSample(quietWeekAgenda())
+        try await page(.calendar, "calendar-quiet-week.png")
+        controller.calendarModel.showSample(sampleAgenda())
         try await page(.appManager, "app-manager.png")
 
         controller.settingsLanguage = .english
@@ -175,9 +178,11 @@ enum PagePreview {
         return (controller, { defaults.removePersistentDomain(forName: suite) })
     }
 
-    /// A meeting in four minutes with a Zoom link, then three more today and tomorrow.
+    /// A meeting in four minutes with a Zoom link, then three more today and tomorrow, and an
+    /// all-day event the day after.
     private static func sampleAgenda() -> CalendarAgenda {
         let now = Date.now
+        let dayAfter = Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: now))!
         func event(_ id: String, _ title: String, in minutes: Double, length: Double, color: Color,
                    link: String? = nil) -> CalendarEvent {
             CalendarEvent(id: id, title: title, start: now + minutes * 60, end: now + (minutes + length) * 60,
@@ -187,7 +192,27 @@ enum PagePreview {
             event("standup", "產品週會", in: 4, length: 30, color: .orange, link: "https://us02web.zoom.us/j/123"),
             event("review", "設計審查：首頁卡片與計時器", in: 75, length: 45, color: .blue),
             event("lunch", "與 Mina 午餐", in: 180, length: 60, color: .green),
-            event("tomorrow", "一對一", in: 24 * 60, length: 30, color: .purple)
+            event("tomorrow", "一對一", in: 24 * 60, length: 30, color: .purple),
+            CalendarEvent(id: "trip", title: "台中出差", start: dayAfter, end: dayAfter + 86399, color: .teal, isAllDay: true)
+        ])
+    }
+
+    /// Nothing left today, the next meeting four days out, and all-day events in between.
+    private static func quietWeekAgenda() -> CalendarAgenda {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
+        func allDay(_ id: String, _ title: String, _ offset: Int, _ color: Color) -> CalendarEvent {
+            CalendarEvent(id: id, title: title, start: day(offset), end: day(offset + 1) - 1, color: color, isAllDay: true)
+        }
+        let review = day(4) + 10.5 * 3600
+        let opening = day(11) + 18 * 3600
+        return CalendarAgenda(events: [
+            allDay("escape", "和小紅密室逃脫", 1, .teal),
+            CalendarEvent(id: "review", title: "績效考核報告 (8E01)", start: review, end: review + 1800, color: .red),
+            allDay("card", "信用卡結帳（台新）", 5, .blue),
+            allDay("sing", "和學唱歌", 7, .teal),
+            CalendarEvent(id: "opening", title: "Graniph 搶先開幕！", start: opening, end: opening + 3600, color: .gray)
         ])
     }
 

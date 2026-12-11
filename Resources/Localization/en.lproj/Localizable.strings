@@ -335,12 +335,15 @@
 "行事曆" = "Calendar";
 "未命名活動" = "Untitled Event";
 "明天 %@" = "Tomorrow %@";
+"今天" = "Today";
+"明天" = "Tomorrow";
+"整天" = "All Day";
+"%@ 天後" = "in %@ days";
 "剩 %@" = "%@ left";
 "%@後" = "in %@";
 "即將開始" = "Starting";
 "進行中" = "Now";
 "下一場" = "Next";
-"稍後" = "Later";
 "加入會議" = "Join";
 "用 %@ 加入會議" = "Join with %@";
 "Boughmate 沒有讀取行事曆的權限。請在系統設定的「隱私權與安全性 → 行事曆」允許完整取用。" = "Boughmate can't read your calendars. Allow full access in System Settings → Privacy & Security → Calendars.";
