@@ -47,7 +47,7 @@
 - 顯示倒數的畫面直接觀察 `TimerModel`，面板只在倒數出現、消失或時間到時收到通知；只有畫面上看得到的倒數才每秒重繪。
 - 進行中的倒數存在 `UserDefaults`，重新開啟後接著算，關閉期間已結束的顯示為時間到但不補響。
 - [MeetingReminder](../Sources/Boughmate/CalendarModel.swift) 決定何時提醒會議，只看有開始時間的活動。控制器只在下一場活動進入設定的提醒時間與提醒結束時各醒一次，行程重新讀取或喚醒時重排；只使用已取得的行事曆權限，不會主動詢問。提醒出現時響一聲並在瀏海下方顯示橫幅，橫幅借用通知橫幅的空間，出現時優先於 Codex、Claude 的通知。
-- [AlertSoundPlayer](../Sources/Boughmate/AlertSounds.swift) 管理提示音，設定頁直接觀察它。每個 `AlertEvent`（需要批准、回覆完成、計時器時間到）各自選擇 macOS 內建音效或靜音，新的提示音會中斷仍在播放的上一個。
+- [AlertSoundPlayer](../Sources/Boughmate/AlertSounds.swift) 管理提示音，設定頁直接觀察它。每個 `AlertEvent`（需要批准、回覆完成、計時器時間到、會議即將開始）各自選擇 macOS 內建音效或靜音，新的提示音會中斷仍在播放的上一個。
 
 ### 像素寵物
 
