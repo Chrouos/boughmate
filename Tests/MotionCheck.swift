@@ -18,6 +18,9 @@ enum MotionCheck {
         defaults.set(false, forKey: "calendar.meetingReminder")
         // Checks send many notices; keep them silent.
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
+        // The pet's column grows with the expanded panel on one side only; these checks follow the
+        // panel's own motion, so they leave the pet out. InteractionCheck covers the pet's size.
+        defaults.set(false, forKey: "pet.enabled")
         let controller = NotchController(defaults: defaults)
         controller.autoHide = false
         controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))

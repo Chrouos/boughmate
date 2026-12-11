@@ -264,6 +264,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// The pet fills the collapsed bar's row, so it follows the bar's thickness instead of a
     /// separate size setting. Thin bars keep a recognisable minimum; thick ones stop at the maximum.
     static let petSizeRange: ClosedRange<CGFloat> = 24...60
+    /// The expanded panel has room to spare beside it, so the pet grows to half the panel's body,
+    /// up to this size, and shrinks back when the panel collapses.
+    static let expandedPetMaximum: CGFloat = 96
     /// The left record and the right pet grow with the bar up to this size.
     static let compactSideMaximum: CGFloat = 60
     @Published var petEnabled: Bool {
@@ -277,8 +280,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet { defaults.set(selectedPetID, forKey: "pet.species") }
     }
     @Published private(set) var petCatalog = NotchPetCatalog.load()
+    /// The pet a new install starts with, whatever other pets sort ahead of it.
+    static let defaultPetID = "snowSparrow"
     var selectedPet: NotchPetDefinition? {
-        petCatalog.pets.first { $0.id == selectedPetID } ?? petCatalog.pets.first
+        petCatalog.pets.first { $0.id == selectedPetID }
+            ?? petCatalog.pets.first { $0.id == Self.defaultPetID }
+            ?? petCatalog.pets.first
     }
 
     /// When Settings last reloaded the pets, so the button visibly confirms it ran.
@@ -2053,12 +2060,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if noticeBannerInset != bannerInset { noticeBannerInset = bannerInset }
         let sideSpace = max(0, (availableWidth - mainWidth) / 2 - bannerInset)
         // The pet stays inside the collapsed bar's row instead of hanging below it, keeping a
-        // recognisable minimum on the thinnest bars, and keeps that size when the panel expands.
+        // recognisable minimum on the thinnest bars. Expanded, it grows to half the panel's body.
         let compactRowHeight = showsStatusSummary ? compactStatusBaseHeight : compactHeight
         let rowSize = min(Self.petSizeRange.upperBound, max(Self.petSizeRange.lowerBound, compactRowHeight))
         let availablePetHeight = isExpanded ? max(0, expandedHeight - topInset - 8) : rowSize
+        let expandedPetSize = min(Self.expandedPetMaximum, ((expandedHeight - topInset) / 2).rounded(.down))
+        let petTarget = isExpanded ? max(rowSize, expandedPetSize) : rowSize
         let diameter = petEnabled && selectedPet != nil
-            ? min(rowSize, availablePetHeight, max(0, sideSpace - Self.noticeGap)) : 0
+            ? min(petTarget, availablePetHeight, max(0, sideSpace - Self.noticeGap)) : 0
         let petSpace = diameter > 0 ? diameter + Self.noticeGap : 0
         let compactBodyHeight = compactHeight + bannerSpace
         let bottomSpace = isExpanded ? 0 : max(0, diameter - compactBodyHeight)

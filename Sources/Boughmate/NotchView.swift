@@ -345,10 +345,18 @@ struct NotchView: View {
                 let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
                     : (controller.showsStatusSummary ? controller.compactStatusBaseHeight
                        : controller.shapeSize.height - controller.noticeBannerSpace - controller.petBottomSpace)
-                NotchPetBadge(controller: controller, status: controller.systemStatus, diameter: controller.petDiameter,
-                              theme: controller.backgroundTheme, pet: pet)
-                    .frame(width: controller.petWidth, height: max(rowHeight, controller.petDiameter), alignment: .trailing)
-                    .padding(.top, controller.isExpanded ? controller.cameraInset + 8 : 0)
+                let badge = NotchPetBadge(controller: controller, status: controller.systemStatus,
+                                          diameter: controller.petDiameter, theme: controller.backgroundTheme, pet: pet)
+                if controller.isExpanded {
+                    // Expanded, the larger pet sits level with the middle of the panel's body.
+                    badge
+                        .frame(width: controller.petWidth, alignment: .trailing)
+                        .frame(maxHeight: .infinity)
+                        .padding(.top, controller.cameraInset)
+                } else {
+                    badge
+                        .frame(width: controller.petWidth, height: max(rowHeight, controller.petDiameter), alignment: .trailing)
+                }
             }
         }
         .contextMenu {

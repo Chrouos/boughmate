@@ -347,6 +347,20 @@ enum InteractionCheck {
             check(controller.petDiameter == max(controller.compactStatusBaseHeight, NotchController.petSizeRange.lowerBound) &&
                   controller.petBottomSpace == 0,
                   "the pet fills the default status row on \(screen.localizedName) without hanging below it")
+            // The body is the panel without the pet's column: it stays under the notch while the pet grows.
+            func bodyMidX() -> CGFloat {
+                (panel.frame.minX + controller.compactDiscSpace + panel.frame.maxX - controller.petWidth - controller.noticeWidth) / 2
+            }
+            let restingPet = controller.petDiameter
+            let restingBody = bodyMidX()
+            controller.toggle()
+            let expandedPet = controller.petDiameter
+            check(controller.isExpanded && expandedPet > restingPet &&
+                  expandedPet <= NotchController.expandedPetMaximum && abs(bodyMidX() - restingBody) <= 1,
+                  "the pet grows with the expanded panel on \(screen.localizedName) while the panel stays under the notch")
+            controller.toggle()
+            check(!controller.isExpanded && controller.petDiameter == restingPet && abs(bodyMidX() - restingBody) <= 1,
+                  "the pet returns to the bar's size when the panel collapses on \(screen.localizedName)")
             controller.petEnabled = false
             controller.resetCompactStatusSize()
             controller.compactContent = .none

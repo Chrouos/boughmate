@@ -217,7 +217,9 @@ enum PreferencesCheck {
         defaults.set(46, forKey: "pet.size")
         _ = NotchController(defaults: defaults)
         precondition(defaults.object(forKey: "pet.size") == nil, "the old pet size setting is removed")
-        precondition(fallback.petCatalog.pets.map(\.id) == ["snowSparrow", "waddlePenguin"])
+        // New built-in pets may join; the two the guide names stay, in file name order.
+        let bundledPets = fallback.petCatalog.pets.map(\.id)
+        precondition(Set(bundledPets).isSuperset(of: ["snowSparrow", "waddlePenguin"]) && bundledPets == bundledPets.sorted())
         precondition(fallback.selectedPet?.size == 20 && fallback.selectedPet?.motion(.run)?.frames.count == 4)
         precondition(fallback.selectedPet?.motion(.poke)?.frames.count == 8)
         precondition(fallback.selectedPet?.motion(.poke)?.interval(for: .poke) == 0.12)
