@@ -1,0 +1,195 @@
+#!/bin/bash
+# Build, launch, drive and tear down an isolated Boughmate for verification.
+# Run `verify-boughmate help` for the commands.
+set -euo pipefail
+
+skill_dir="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$skill_dir/../../.." && pwd)"
+build="$repo/.build/verify"
+run_dir="$build/run"
+pid_file="$run_dir/pid"
+domain="io.github.chrouos.boughmate.verify"
+evidence_root="$repo/.build/verify-evidence"
+
+die() { echo "FAIL $*" >&2; exit 1; }
+
+our_pid() {
+    [[ -f "$pid_file" ]] || return 1
+    local pid; pid="$(cat "$pid_file")"
+    # Only a live process running our verification binary counts; a recycled pid does not.
+    [[ "$(ps -p "$pid" -o comm= 2>/dev/null)" == "$build/Boughmate" ]] || return 1
+    echo "$pid"
+}
+
+require_pid() { our_pid || die "no verification instance is running; run \`verify-boughmate launch\` first"; }
+
+evidence_dir() {
+    [[ -f "$run_dir/run-id" ]] || die "no run id; run \`verify-boughmate launch\` first"
+    local dir="$evidence_root/$(cat "$run_dir/run-id")"
+    mkdir -p "$dir"; echo "$dir"
+}
+
+other_instances() {
+    # Boughmate processes this run did not start: the user's own copy, a packaged app, an earlier run.
+    local mine; mine="$(our_pid || true)"
+    pgrep -x Boughmate 2>/dev/null | while read -r pid; do
+        [[ "$pid" == "$mine" ]] || echo "$pid $(ps -p "$pid" -o comm= 2>/dev/null)"
+    done
+}
+
+display_uuid() {
+    local want="$1"
+    case "$want" in
+        builtin) "$build/ax" displays | awk -F'\t' '$2 != "notch=0" {print $1; exit}' ;;
+        external) "$build/ax" displays | awk -F'\t' '$2 == "notch=0" {print $1; exit}' ;;
+        *) echo "$want" ;;
+    esac
+}
+
+cmd_build() {
+    (cd "$repo" && BOUGHMATE_BUILD_DIR="$build" BOUGHMATE_BUNDLE_ID="$domain" bash run.sh --build-only)
+    swiftc -module-cache-path "$repo/.build/module-cache" "$skill_dir/bin/ax.swift" -o "$build/ax"
+    echo "built $build/Boughmate at $(git -C "$repo" rev-parse --short HEAD)$(git -C "$repo" diff --quiet HEAD || echo '+dirty')"
+}
+
+cmd_launch() {
+    local display="" language="zh-TW" prefs=()
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --display) display="$2"; shift 2 ;;
+            # --pref <key> <-bool|-int|-float|-string|-array> <value…>; repeatable. Array values end at the next --option.
+            --pref)
+                local key="$2" type="$3"; shift 3
+                local values=()
+                while [[ $# -gt 0 && "$1" != --* ]]; do values+=("$1"); shift; done
+                prefs+=("$key" "$type" "${#values[@]}" "${values[@]}") ;;
+            --language) language="$2"; shift 2 ;;
+            *) die "unknown launch option $1" ;;
+        esac
+    done
+    [[ -x "$build/Boughmate" && -x "$build/ax" ]] || die "run \`verify-boughmate build\` first"
+    if our_pid >/dev/null; then die "a verification instance is already running (pid $(our_pid)); run \`verify-boughmate stop\`"; fi
+    rm -rf "$run_dir"; mkdir -p "$run_dir"
+    local run_id; run_id="$(date +%Y%m%d-%H%M%S)-$$"
+    echo "$run_id" > "$run_dir/run-id"
+    # Start from an empty preferences domain, then fix what would otherwise make runs differ.
+    defaults delete "$domain" >/dev/null 2>&1 || true
+    defaults write "$domain" onboarding.completed -bool true
+    defaults write "$domain" calendar.meetingReminder -bool false
+    defaults write "$domain" pet.enabled -bool false
+    defaults write "$domain" notch.autoHide -bool false
+    defaults write "$domain" notch.settingsLanguage -string "$language"
+    for event in approval reply timer meeting; do
+        defaults write "$domain" "notifications.sound.$event" -string none
+    done
+    local i=0
+    while [[ $i -lt ${#prefs[@]} ]]; do
+        local key="${prefs[$i]}" type="${prefs[$((i + 1))]}" count="${prefs[$((i + 2))]}"
+        defaults write "$domain" "$key" "$type" "${prefs[@]:$((i + 3)):$count}"
+        i=$((i + 3 + count))
+    done
+    if [[ -n "$display" ]]; then
+        local uuid; uuid="$(display_uuid "$display")"
+        [[ -n "$uuid" ]] || die "no $display display is connected"
+        defaults write "$domain" notch.preferredDisplayID -string "$uuid"
+    fi
+    nohup "$build/Boughmate" > "$run_dir/app.log" 2>&1 &
+    local pid=$!
+    echo "$pid" > "$pid_file"
+    for _ in $(seq 1 50); do
+        if "$build/ax" find "$pid" "展開 Boughmate" 2>/dev/null | grep -q AXButton ||
+           "$build/ax" find "$pid" "Expand Boughmate" 2>/dev/null | grep -q AXButton; then
+            echo "ready pid=$pid run=$run_id evidence=$evidence_root/$run_id"
+            local others; others="$(other_instances)"
+            [[ -z "$others" ]] || echo "WARN other Boughmate instances are running and share the notch and hook notifications: $others"
+            return 0
+        fi
+        sleep 0.2
+    done
+    die "the collapsed panel never appeared; see $run_dir/app.log"
+}
+
+cmd_doctor() {
+    local ok=1
+    if pid="$(our_pid)"; then echo "ok   instance pid=$pid binary=$build/Boughmate"; else echo "FAIL no verification instance (pid file: $pid_file)"; ok=0; fi
+    local built head
+    built="$(sed -n 's/.*current: String? = "\([0-9a-f]*\)".*/\1/p' "$build/BuildRevision.swift" 2>/dev/null)"
+    head="$(git -C "$repo" rev-parse HEAD)"
+    if [[ "$built" == "$head" ]]; then echo "ok   build revision $head"; else echo "WARN build revision ${built:-none} != HEAD $head; rebuild"; fi
+    git -C "$repo" diff --quiet HEAD || echo "info working tree has uncommitted changes; the build includes them only if built after they were made"
+    [[ "$build/Boughmate" -nt "$repo/Sources/Boughmate" ]] || echo "WARN sources changed after the last build; rebuild"
+    if [[ $ok == 1 ]]; then
+        if "$build/ax" windows "$pid" >/dev/null; then echo "ok   accessibility access"; else echo "FAIL accessibility access"; ok=0; fi
+        "$build/ax" windows "$pid" | sed 's/^/     /'
+    fi
+    echo "     preferences domain $domain: $(defaults read "$domain" 2>/dev/null | grep -c '=') keys"
+    "$build/ax" displays | sed 's/^/     display /'
+    local others; others="$(other_instances)"
+    [[ -z "$others" ]] && echo "ok   no other Boughmate instance" || echo "WARN other instances (never drive or kill these): $others"
+    [[ $ok == 1 ]]
+}
+
+cmd_ax() { local pid; pid="$(require_pid)"; local sub="$1"; shift; "$build/ax" "$sub" "$pid" "$@"; }
+
+cmd_shot() {
+    # shot <name> [element label] [--window title]: screenshot plus AX dump into the evidence folder.
+    local pid; pid="$(require_pid)"
+    local name="$1"; shift
+    local dir; dir="$(evidence_dir)"
+    local rect
+    if [[ $# -gt 0 && "$1" != --* ]]; then
+        rect="$("$build/ax" frame "$pid" "$@")"
+    else
+        # The whole panel: the first window, which is the notch panel.
+        rect="$("$build/ax" windows "$pid" | sed -n '1s/.*@\([0-9-]*\),\([0-9-]*\) \([0-9]*\)x\([0-9]*\).*/\1,\2,\3,\4/p')"
+    fi
+    [[ -n "$rect" ]] || die "nothing to capture"
+    # Pad so the notch outline and its corners are visible.
+    IFS=, read -r x y w h <<< "$rect"
+    rect="$((x - 12)),$((y > 0 ? y : 0)),$((w + 24)),$((h + 12))"
+    screencapture -x -R "$rect" "$dir/$name.png"
+    "$build/ax" tree "$pid" > "$dir/$name.ax.txt"
+    echo "$dir/$name.png ($rect)"
+    echo "$dir/$name.ax.txt"
+}
+
+cmd_prefs() { defaults read "$domain" "$@"; }
+
+cmd_notify() {
+    # notify codex|claude: pipes a hook event JSON from stdin through the app's own hook entry point.
+    local source="$1"
+    "$build/Boughmate" "--$source-notify"
+}
+
+cmd_stop() {
+    local pid
+    if pid="$(our_pid)"; then
+        kill "$pid"
+        for _ in $(seq 1 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+        kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
+        echo "stopped pid=$pid"
+    else
+        echo "no verification instance running"
+    fi
+    # The media bridge is a perl child of ours; it exits with its parent's pipe, but check.
+    pgrep -f "$build/libBoughmateMedia.dylib" | xargs -r kill 2>/dev/null || true
+    defaults delete "$domain" >/dev/null 2>&1 || true
+    local run_id=""; [[ -f "$run_dir/run-id" ]] && run_id="$(cat "$run_dir/run-id")"
+    rm -rf "$run_dir"
+    [[ -n "$run_id" && -d "$evidence_root/$run_id" ]] && echo "evidence kept at $evidence_root/$run_id"
+    return 0
+}
+
+case "${1:-help}" in
+    build) shift; cmd_build "$@" ;;
+    launch) shift; cmd_launch "$@" ;;
+    doctor) shift; cmd_doctor "$@" ;;
+    ax) shift; cmd_ax "$@" ;;
+    shot) shift; cmd_shot "$@" ;;
+    prefs) shift; cmd_prefs "$@" ;;
+    notify) shift; cmd_notify "$@" ;;
+    stop) shift; cmd_stop "$@" ;;
+    pid) require_pid ;;
+    evidence) evidence_dir ;;
+    *) sed -n '1,3p' "$0"; grep -o '^    [a-z-]*)' "$0" | tr -d ' )' ;;
+esac
