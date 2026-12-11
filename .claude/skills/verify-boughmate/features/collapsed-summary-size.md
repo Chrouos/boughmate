@@ -9,6 +9,7 @@
 - `size-density` 最窄時只剩圖示與讀值，變寬後加上標籤，夠高且有比例時加上進度條。
 - `size-restore` 「恢復自動尺寸」回到預設寬度，按鈕之後變成停用。
 - `size-display` 內建螢幕為瀏海留空、指標分到左右兩側，外接螢幕置中。
+- `size-icon-fallback` 磁碟和網路放不下完整讀值和單位時退回圖示。
 - `size-a11y` 圖示模式的指標仍保有輔助使用名稱。
 
 ## How to get to it (user POV)
@@ -29,14 +30,17 @@ Preconditions:
 - **開啟設定。**執行 `$V ax press "設定⋯" --window menubar` 和 `$V ax select "瀏海" --window "Boughmate 設定"`。`$V ax tree --window "Boughmate 設定"` 出現 `AXHeading label="狀態摘要尺寸"` 與 `AXSlider label="摘要寬度" value="313 點"`。
 - **最窄。**執行 `$V ax decrement "摘要寬度" --role AXSlider --window "Boughmate 設定" --times 60`，再執行 `$V shot size-narrowest`。滑桿值為 `261 點`，面板按鈕變成 `261x32`，`x + 寬/2` 和預設時相同。截圖只剩圖示和百分比，沒有被裁切。`$V prefs notch.compactStatusWidthOffset` 回報 `-52`。
 - **最寬。**執行 `$V ax increment "摘要寬度" --role AXSlider --window "Boughmate 設定" --times 80`，再執行 `$V shot size-widest`。滑桿值為 `341 點`，按鈕 `341x32`，中心點不變，截圖重新出現 `CPU`、`記憶體` 標籤。
-- **厚度。**內建螢幕執行 `$V ax decrement "補充列厚度" --role AXSlider --window "Boughmate 設定" --times 40`，外接螢幕改用標籤 `摘要厚度`。之後拍 `size-thinnest`，再用 `increment` 拍 `size-thickest`。外接螢幕的面板高度跟著變。內建螢幕的厚度屬於補充列，要讓游標停在面板上才看得到（`$V ax hover "展開 Boughmate" --role AXButton`）。
+- **厚度（外接螢幕）。**執行 `$V ax decrement "摘要厚度" --role AXSlider --window "Boughmate 設定" --times 60`，拍 `size-thinnest`；再 `increment --times 80`，拍 `size-thickest`。面板按鈕的高度跟著滑桿變（16 點到 88 點），寬度與中心點不變。最薄時是一行圖示加讀值，網路只剩圖示；最厚時加上標籤和進度條，網路沒有比例所以沒有進度條。
+- **厚度（內建螢幕）。**標籤是 `補充列厚度`，只影響滑鼠停留時出現的第二列。調整後執行 `$V ax hover "瀏海" --window "Boughmate 設定"`、等 1.5 秒，再執行 `$V ax hover "展開 Boughmate" --role AXButton`、等 1.5 秒，然後 `$V shot`。面板視窗變高，第二列出現電池、磁碟、網路。
 - **恢復自動尺寸。**執行 `$V ax press "恢復自動尺寸" --window "Boughmate 設定"`，再執行 `$V shot size-restored`。按鈕回到 `313x32`，滑桿回到 `313 點`，`$V prefs notch.compactStatusWidthOffset` 為 `0`。
 - **輔助使用名稱。**最窄時讀 `size-narrowest.ax.txt`。每個指標仍有 `AXUnknown label="CPU"`、`label="記憶體"`。
 - **Proof.**保存 `size-default`、`size-narrowest`、`size-widest`、`size-restored` 的 `.png` 與 `.ax.txt`，並記錄每一步的按鈕座標和中心點。
 
 ## Gotchas
 
-- 上面的數字是 2026-12-11 在 1512 點寬的內建 Retina 螢幕、五個指標的結果。換螢幕或換指標，預設值和範圍都會不同，要比較的是「前後相對」和中心點，不是固定數字。
+- 上面的數字是 2026-12-11、五個指標的結果。內建 Retina（1512 點寬）：寬度 261–341 點、預設 313，補充列厚度 16–88、預設 30。外接 BenQ（1920 點寬）：寬度 280–480 點、預設 400，厚度 16–88、預設 30，中心點 x=960。換螢幕或換指標，預設值和範圍都會不同，要比較的是「前後相對」和中心點，不是固定數字。
+- 外接螢幕在預設厚度 30 點時，拉到最寬也不會出現標籤；標籤要靠高度。驗證「加上標籤」要調厚度，不是寬度。
+- 內建螢幕的 `ax hover` 若游標原本就在面板上，不會觸發停留，補充列不出現。先把游標移到別處再移回來。這一步會移動使用者的游標，先確認使用者沒有在操作。
 - 滑桿每次只移動一格；`--times` 給大一點，到底後會停在邊界。
 - 內建螢幕只顯示兩個指標，其餘在補充列。只看收合列會誤以為其他指標不見了。
 - 設定視窗中的「範例資料」預覽不是實際面板。一定要量 `展開 Boughmate` 按鈕的尺寸，並拍面板本身。
