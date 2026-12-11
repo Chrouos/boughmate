@@ -9,6 +9,25 @@ struct AIUsageWindow: Codable {
         guard let resetsAt else { return false }
         return resetsAt <= date.timeIntervalSince1970
     }
+
+    /// The share of the window that must pass before its pace says anything: right after a
+    /// reset, one busy minute would read as running out within the hour.
+    static let paceWarmUp = 0.15
+
+    /// When the quota would run out if use went on at the window's average pace so far, as of
+    /// the reading taken at `readAt`. Nil when that comes after the reset, or the window is too
+    /// young, already spent, or missing its length or reset time. One reading is enough, so
+    /// nothing is sampled to make this.
+    func runsOut(readAt: Date) -> Date? {
+        guard let resetsAt, let minutes = windowDurationMins, minutes > 0,
+              usedPercent > 0, usedPercent < 100 else { return nil }
+        let reset = Date(timeIntervalSince1970: resetsAt)
+        let length = Double(minutes) * 60
+        let elapsed = readAt.timeIntervalSince(reset.addingTimeInterval(-length))
+        guard elapsed >= length * Self.paceWarmUp, elapsed < length else { return nil }
+        let runsOut = readAt.addingTimeInterval((100 - usedPercent) * elapsed / usedPercent)
+        return runsOut < reset ? runsOut : nil
+    }
 }
 
 enum ClaudeUsage {

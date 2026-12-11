@@ -72,7 +72,11 @@ enum DocScreenshots {
         let pages: [(NotchTab, NotchBackgroundTheme, CGFloat, CGFloat, String)] = [
             (.home, .classic, 488, NotchHomeView.contentHeight(controller.homeLayout, editing: false), "home.png"),
             (.status, .classic, 520, NotchStatusView.contentHeight, "status.png"),
-            (.aiUsage, .snow, 488, NotchAIUsageView.contentHeight, "ai-usage.png")
+            (.aiUsage, .snow, 488, NotchAIUsageView.contentHeight(
+                sessionCount: 0,
+                paceCards: NotchAIUsageView.paceCards(codex: controller.codexSnapshot?.windows ?? [],
+                                                      codexReadAt: controller.codexUsageUpdatedAt,
+                                                      claude: controller.claudeUsage, now: .now)), "ai-usage.png")
         ]
         for (tab, theme, width, pageHeight, name) in pages {
             controller.selectedTab = tab

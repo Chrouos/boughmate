@@ -353,7 +353,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if case .loaded(let snapshot) = codexUsage { return snapshot }
         return nil
     }
-    @Published private(set) var codexUsageUpdatedAt: Date?
+    @Published private(set) var codexUsageUpdatedAt: Date? {
+        // A new reading can add or drop a pace line, which changes the AI usage page's height.
+        didSet { if isExpanded, selectedTab == .aiUsage { positionPanel() } }
+    }
     /// The latest refresh failed while an earlier reading is still shown; the reading stays so a
     /// brief outage does not blank the gauges.
     @Published private(set) var codexUsageRefreshFailed = false
@@ -495,7 +498,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     // MARK: Claude Code usage
 
     /// The last limits Claude Code reported, shared by AI Usage and the Home card.
-    @Published private(set) var claudeUsage: ClaudeUsage.Snapshot?
+    @Published private(set) var claudeUsage: ClaudeUsage.Snapshot? {
+        didSet { if isExpanded, selectedTab == .aiUsage { positionPanel() } }
+    }
 
     /// Where the status line command saves Claude Code's limits; the screenshots read a sample instead.
     var claudeUsageFile = ClaudeUsage.file
@@ -2053,7 +2058,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             pageHeight = NotchCalendarView.contentHeight
         case .aiUsage:
             pageWidth = 488
-            pageHeight = NotchAIUsageView.contentHeight(sessionCount: agentSessions.count)
+            pageHeight = NotchAIUsageView.contentHeight(
+                sessionCount: agentSessions.count,
+                paceCards: NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
+                                                      claude: claudeUsage, now: .now))
         case .status:
             pageWidth = 520
             pageHeight = NotchStatusView.contentHeight

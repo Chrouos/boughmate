@@ -401,3 +401,7 @@
 "%d 小時 %d 分" = "%d h %d min";
 "還有 %d 個工作階段" = "%d more sessions";
 "切換到 %@" = "Switch to %@";
+"照目前速度可能已用完" = "May be used up at this pace";
+"照目前速度約 %@後用完" = "Runs out in about %@ at this pace";
+"%d 天 %d 小時" = "%d d %d h";
+"照這段期間到目前為止的平均使用速度估算" = "Estimated from the average pace so far in this window";

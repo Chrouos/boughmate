@@ -11,12 +11,28 @@ struct NotchAIUsageView: View {
     private static let sessionRowHeight: CGFloat = 22
     private static let sessionRowSpacing: CGFloat = 4
 
-    /// The page grows by the sessions card, so the services below it never scroll out of view.
-    static func contentHeight(sessionCount: Int) -> CGFloat {
-        guard sessionCount > 0 else { return contentHeight }
+    /// The pace line under a gauge, which makes its service's card taller.
+    static let paceLineHeight: CGFloat = 14
+
+    /// The page grows by the sessions card and by each service's pace line, so the services
+    /// below never scroll out of view.
+    static func contentHeight(sessionCount: Int, paceCards: Int = 0) -> CGFloat {
+        let pace = CGFloat(paceCards) * paceLineHeight
+        guard sessionCount > 0 else { return contentHeight + pace }
         let rows = CGFloat(min(sessionCount, sessionRowLimit) + (sessionCount > sessionRowLimit ? 1 : 0))
         // Card padding, the rows, and the gap before the services.
-        return contentHeight + 16 + rows * sessionRowHeight + (rows - 1) * sessionRowSpacing + 10
+        return contentHeight + pace + 16 + rows * sessionRowHeight + (rows - 1) * sessionRowSpacing + 10
+    }
+
+    /// How many service cards show a pace line at `now`: those with a live reading whose pace
+    /// runs out before the reset.
+    static func paceCards(codex: [AIUsageWindow], codexReadAt: Date?, claude: ClaudeUsage.Snapshot?, now: Date) -> Int {
+        func paces(_ windows: [AIUsageWindow], readAt: Date?, dropsExpired: Bool) -> Bool {
+            guard let readAt else { return false }
+            return windows.contains { !(dropsExpired && $0.isExpired(at: now)) && $0.runsOut(readAt: readAt) != nil }
+        }
+        return (paces(codex, readAt: codexReadAt, dropsExpired: false) ? 1 : 0) +
+            (paces(claude?.windows ?? [], readAt: claude?.updatedAt, dropsExpired: true) ? 1 : 0)
     }
     static let tint = Color(red: 0.57, green: 0.88, blue: 0.75)
     static let claudeTint = Color(red: 1, green: 0.66, blue: 0.48)
@@ -82,7 +98,7 @@ struct NotchAIUsageView: View {
         if windows.isEmpty {
             statusMessage
         } else {
-            gauges(windows, now: now, marksExpiredReadings: false)
+            gauges(windows, now: now, readAt: controller.codexUsageUpdatedAt, marksExpiredReadings: false)
         }
     }
 
@@ -111,7 +127,7 @@ struct NotchAIUsageView: View {
                     HStack(spacing: 10) {
                         identity
                         Spacer(minLength: 4)
-                        gauges(windows, now: now, marksExpiredReadings: true)
+                        gauges(windows, now: now, readAt: snapshot?.updatedAt, marksExpiredReadings: true)
                         reportMark
                     }
                     VStack(alignment: .leading, spacing: 10) {
@@ -120,7 +136,7 @@ struct NotchAIUsageView: View {
                             Spacer(minLength: 4)
                             reportMark
                         }
-                        gauges(windows, now: now, marksExpiredReadings: true)
+                        gauges(windows, now: now, readAt: snapshot?.updatedAt, marksExpiredReadings: true)
                     }
                 }
             }
@@ -241,16 +257,19 @@ struct NotchAIUsageView: View {
         .accessibilityValue(help ?? "")
     }
 
-    private func gauges(_ windows: [AIUsageWindow], now: Date, marksExpiredReadings: Bool) -> some View {
+    private func gauges(_ windows: [AIUsageWindow], now: Date, readAt: Date?, marksExpiredReadings: Bool) -> some View {
         HStack(spacing: 14) {
             ForEach(windows.indices, id: \.self) { index in
                 let window = windows[index]
-                gauge(window, now: now, isExpired: marksExpiredReadings && window.isExpired(at: now))
+                let isExpired = marksExpiredReadings && window.isExpired(at: now)
+                gauge(window, now: now, isExpired: isExpired,
+                      runsOut: isExpired ? nil : readAt.flatMap(window.runsOut(readAt:)))
             }
         }
     }
 
-    private func gauge(_ window: AIUsageWindow, now: Date, isExpired: Bool) -> some View {
+    private func gauge(_ window: AIUsageWindow, now: Date, isExpired: Bool, runsOut: Date?) -> some View {
+        let pace = runsOut.map { format.pace(runsOut: $0, now: now) }
         let tone: StatusTone = isExpired ? .unavailable : .codex(window.usedPercent)
         let remaining = format.remaining(window)
         let reset = isExpired ? language.text("讀值已過期") : format.reset(window, now: now)
@@ -277,12 +296,19 @@ struct NotchAIUsageView: View {
                         .foregroundStyle(.secondary)
                         .help(format.resetDate(window) ?? "")
                 }
+                // Only when the pace so far would empty the quota before it resets.
+                if let pace {
+                    Text(verbatim: pace)
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(StatusTone.warning.tint)
+                        .help(language.text("照這段期間到目前為止的平均使用速度估算"))
+                }
             }
             .lineLimit(1)
             .fixedSize()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(format.accessibilitySummary(window, detail: reset))
+        .accessibilityLabel(format.accessibilitySummary(window, detail: [reset, pace].compactMap { $0 }.nilIfEmpty?.joined(separator: ", ")))
     }
 
     /// The card takes the tone of its most used live window, so a near-empty quota tints the whole row.
@@ -487,6 +513,21 @@ struct CodexUsageFormat {
         return language.format("%@重設", relative)
     }
 
+    /// "照目前速度約 1 小時 10 分後用完", or that it may already be used up.
+    func pace(runsOut: Date, now: Date) -> String {
+        let minutes = Int(runsOut.timeIntervalSince(now) / 60)
+        guard minutes >= 1 else { return language.text("照目前速度可能已用完") }
+        let span: String
+        if minutes < 60 {
+            span = language.format("%d 分鐘", minutes)
+        } else if minutes < 24 * 60 {
+            span = language.format("%d 小時 %d 分", minutes / 60, minutes % 60)
+        } else {
+            span = language.format("%d 天 %d 小時", minutes / (24 * 60), minutes % (24 * 60) / 60)
+        }
+        return language.format("照目前速度約 %@後用完", span)
+    }
+
     func resetDate(_ window: AIUsageWindow) -> String? {
         guard let reset = window.resetsAt, reset > 0 else { return nil }
         return language.format("重設時間 %@", date(Date(timeIntervalSince1970: reset)))
@@ -519,4 +560,8 @@ struct CodexUsageFormat {
         Duration.seconds(Double(minutes) * 60)
             .formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated).locale(language.locale))
     }
+}
+
+private extension Array {
+    var nilIfEmpty: Self? { isEmpty ? nil : self }
 }

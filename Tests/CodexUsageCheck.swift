@@ -125,5 +125,36 @@ enum CodexUsageCheck {
         precondition(lead(.claude, [codexNearlyOut, claudeWeekly], [:]) == "codex")
         precondition(lead(.recent, [], claudeLast) == nil)
         print("PASS Home AI card leads with the chosen service and never hides a limit near running out")
+
+        // Pace: one reading says when the quota runs out if use keeps its average so far.
+        let readAt = Date(timeIntervalSince1970: 1_000_000)
+        func window(used: Double, hoursIn: Double, length: Int = 300) -> AIUsageWindow {
+            let start = readAt.timeIntervalSince1970 - hoursIn * 3600
+            return AIUsageWindow(usedPercent: used, windowDurationMins: length, resetsAt: start + Double(length) * 60)
+        }
+        // 2 hours into 5, 80% used: 40% an hour, so the last 20% lasts 30 minutes, before the reset.
+        let fast = window(used: 80, hoursIn: 2).runsOut(readAt: readAt)
+        precondition(fast.map { abs($0.timeIntervalSince(readAt) - 1800) < 1 } == true)
+        precondition(window(used: 30, hoursIn: 2).runsOut(readAt: readAt) == nil, "a pace that lasts past the reset says nothing")
+        precondition(window(used: 10, hoursIn: 0.5).runsOut(readAt: readAt) == nil, "10% into the window is too early to judge")
+        precondition(window(used: 0, hoursIn: 2).runsOut(readAt: readAt) == nil && window(used: 100, hoursIn: 2).runsOut(readAt: readAt) == nil)
+        precondition(AIUsageWindow(usedPercent: 80, windowDurationMins: nil, resetsAt: 2_000_000).runsOut(readAt: readAt) == nil)
+        precondition(AIUsageWindow(usedPercent: 80, windowDurationMins: 300, resetsAt: nil).runsOut(readAt: readAt) == nil)
+        let format = CodexUsageFormat(language: .traditionalChinese)
+        precondition(format.pace(runsOut: readAt.addingTimeInterval(1800), now: readAt) == "照目前速度約 30 分鐘後用完")
+        precondition(format.pace(runsOut: readAt.addingTimeInterval(4200), now: readAt) == "照目前速度約 1 小時 10 分後用完")
+        precondition(format.pace(runsOut: readAt.addingTimeInterval(3 * 86_400 + 7200), now: readAt) == "照目前速度約 3 天 2 小時後用完")
+        precondition(format.pace(runsOut: readAt.addingTimeInterval(-60), now: readAt) == "照目前速度可能已用完",
+                     "a run-out time already past by the time it is shown")
+        let fastWindow = window(used: 80, hoursIn: 2)
+        precondition(NotchAIUsageView.paceCards(codex: [fastWindow], codexReadAt: readAt, claude: nil, now: readAt) == 1)
+        precondition(NotchAIUsageView.paceCards(codex: [fastWindow], codexReadAt: nil, claude: nil, now: readAt) == 0)
+        precondition(NotchAIUsageView.paceCards(codex: [], codexReadAt: readAt,
+                                                claude: ClaudeUsage.Snapshot(updatedAt: readAt, windows: [fastWindow]),
+                                                now: readAt.addingTimeInterval(4 * 3600)) == 0,
+                     "an expired Claude reading shows no pace")
+        precondition(NotchAIUsageView.contentHeight(sessionCount: 0, paceCards: 2) ==
+                     NotchAIUsageView.contentHeight + 2 * NotchAIUsageView.paceLineHeight)
+        print("PASS pace warns when the quota runs out before it resets, from one reading")
     }
 }
