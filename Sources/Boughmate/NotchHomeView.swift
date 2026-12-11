@@ -21,6 +21,8 @@ struct NotchHomeView: View {
         _status = ObservedObject(wrappedValue: status)
     }
     private static let rowHeight: CGFloat = 54
+    /// Narrower than this, a card is one column wide and shows its glyph over a short reading.
+    static let narrowCardWidth: CGFloat = 70
     private static let gap: CGFloat = 10
     private static let headerHeight: CGFloat = 28
     private static let bottomInset: CGFloat = 16
@@ -502,7 +504,7 @@ struct NotchHomeView: View {
         if resizes {
             let maximumWidth = HomeLayout.columns - card.column
             let maximumHeight = min(HomeLayout.maximumHeight, HomeLayout.rows - card.row)
-            rect.size.width = min(max(rect.width + translation.width, CGFloat(HomeLayout.minimumWidth) * pitch - Self.gap),
+            rect.size.width = min(max(rect.width + translation.width, CGFloat(card.kind.minimumWidth) * pitch - Self.gap),
                                   CGFloat(maximumWidth) * pitch - Self.gap)
             rect.size.height = min(max(rect.height + translation.height, Self.rowHeight), CGFloat(maximumHeight) * rowPitch - Self.gap)
             target.width = Int(((rect.width + Self.gap) / pitch).rounded())
@@ -636,7 +638,37 @@ struct NotchHomeView: View {
             let accent = track == nil ? StatusTone.unavailable.tint : controller.playbackTheme.accent
             let artworkSize: CGFloat = showsTransport && geometry.size.height >= 150 ? 44 : 27
 
-            if track == nil && geometry.size.height >= 100 {
+            if geometry.size.width < Self.narrowCardWidth {
+                // One column: the artwork, centred, with play or pause under it on taller cards.
+                VStack(spacing: 8) {
+                    Group {
+                        if let artwork = playback.artwork {
+                            Image(nsImage: artwork).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(accent)
+                        }
+                    }
+                    .frame(width: 27, height: 27)
+                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .accessibilityLabel(track?.title ?? language.text("未播放"))
+                    if track != nil, geometry.size.height >= 96 {
+                        Button {
+                            playback.send(.toggle)
+                        } label: {
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isPlaying ? language.text("暫停") : language.text("播放"))
+                        .foregroundStyle(accent)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if track == nil && geometry.size.height >= 100 {
                 // Nothing playing on a tall card: a centred placeholder instead of one small line.
                 VStack(spacing: 6) {
                     Image(systemName: "music.note")
@@ -761,7 +793,29 @@ struct NotchHomeView: View {
                 let lead = tightest?.entry ?? entries.first
                 let title = names.count == 1 ? (lead?.name ?? "") : language.text("AI 額度")
                 Group {
-                    if readings.isEmpty {
+                    if width < Self.narrowCardWidth {
+                        // One column: the tightest limit's share left under the glyph, shrinking
+                        // beside the edit buttons, or the icon alone when even that is too narrow.
+                        if width >= HomeMetricCard.narrowReadingWidth {
+                            VStack(spacing: 4) {
+                                let base = (names.count == 1 ? lead?.tint : nil) ?? NotchAIUsageView.tint
+                                Image(systemName: (names.count == 1 ? lead?.icon : nil) ?? HomeLayout.Kind.codex.icon)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(tone.isAlert ? tone.tint : base)
+                                    .accessibilityHidden(true)
+                                Text(verbatim: tightest.map { format.percent(format.remaining($0.window)) } ?? "—")
+                                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(tone.valueColor)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(HomeMetricCard.narrowScale)
+                                    .accessibilityLabel(title)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            aiIcon(names.count == 1 ? lead : nil, tone: tone)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    } else if readings.isEmpty {
                         HStack(spacing: 7) {
                             aiIcon(lead, tone: .unavailable)
                             cardLabels(title: lead?.name ?? language.text("AI 額度"),
@@ -910,16 +964,35 @@ struct NotchHomeView: View {
         let tone = StatusTone.codex(window.usedPercent)
         let label = namesOnly ? reading.entry.shortName
             : (labelsService ? reading.entry.shortName + " " : "") + format.shortTitle(window)
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
+        let percent = format.percent(format.remaining(window))
+        func line(_ value: String) -> some View {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(verbatim: label)
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.72))
+                    .fixedSize()
                 Spacer(minLength: 4)
-                Text(verbatim: language.format("剩餘 %@", format.percent(format.remaining(window))))
+                Text(verbatim: value)
                     .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(tone.valueColor)
-                    .layoutPriority(1)
+                    .fixedSize()
+            }
+        }
+        return VStack(alignment: .leading, spacing: 3) {
+            // The label stays whole: a narrow column drops the word 剩餘 before cutting the label.
+            ViewThatFits(in: .horizontal) {
+                line(language.format("剩餘 %@", percent))
+                line(percent)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: label)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.72))
+                    Spacer(minLength: 4)
+                    Text(verbatim: percent)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(tone.valueColor)
+                        .layoutPriority(1)
+                }
             }
             codexMeter(window, format: format)
             if showsReset, let reset = format.reset(window, now: now) {

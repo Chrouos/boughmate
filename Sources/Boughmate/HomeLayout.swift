@@ -15,6 +15,15 @@ struct HomeLayout: Codable, Equatable {
             }
         }
 
+        /// The fewest columns the card can shrink to. One column holds a short reading under the
+        /// icon; free disk space with its unit and the two network rates need two.
+        var minimumWidth: Int {
+            switch self {
+            case .cpu, .memory, .battery, .thermal, .timer, .codex, .music, .calendar: 1
+            case .disk, .network: 2
+            }
+        }
+
         /// Read from SystemStatus, so showing the card starts sampling.
         var isSystem: Bool { group == .system }
 
@@ -53,14 +62,15 @@ struct HomeLayout: Codable, Equatable {
 
     static let columns = 6
     static let rows = 6
-    static let minimumWidth = 2
+    /// The width a new card starts at.
+    static let defaultWidth = 2
     static let maximumHeight = 3
 
     struct Card: Codable, Equatable, Identifiable {
         let kind: Kind
         var column = 0
         var row = 0
-        var width = HomeLayout.minimumWidth
+        var width = HomeLayout.defaultWidth
         var height = 1
         var id: Kind { kind }
 
@@ -70,7 +80,7 @@ struct HomeLayout: Codable, Equatable {
         }
 
         var fitsGrid: Bool {
-            (HomeLayout.minimumWidth...HomeLayout.columns).contains(width) &&
+            (kind.minimumWidth...HomeLayout.columns).contains(width) &&
                 (1...HomeLayout.maximumHeight).contains(height) &&
                 (0...(HomeLayout.columns - width)).contains(column) &&
                 (0...(HomeLayout.rows - height)).contains(row)

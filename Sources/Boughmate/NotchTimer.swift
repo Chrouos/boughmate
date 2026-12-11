@@ -302,7 +302,9 @@ struct HomeTimerCard: View {
             TimelineView(.steady(every: 1, paused: !timer.isRunning)) { context in
                 let now = timer.isRunning ? context.date : .now
                 Group {
-                    if card.height >= 2, size.height >= 96 {
+                    if card.width == 1 {
+                        narrow(now: now, width: size.width)
+                    } else if card.height >= 2, size.height >= 96 {
                         if card.width >= 3 { large(now: now, width: size.width) } else { tall(now: now, width: size.width) }
                     } else if card.width >= 3 {
                         HStack(spacing: 10) {
@@ -312,9 +314,12 @@ struct HomeTimerCard: View {
                             controls(size: 24, width: size.width - 130)
                         }
                     } else {
+                        // Two columns: start or pause beside the reading when it fits.
                         HStack(spacing: 7) {
                             icon
                             reading(now: now, valueSize: 15)
+                            Spacer(minLength: 2)
+                            controls(size: 24, width: size.width - 80, extraMinute: false)
                         }
                     }
                 }
@@ -343,6 +348,29 @@ struct HomeTimerCard: View {
             controls(size: 24, width: width, extraMinute: false)
         }
         .padding(.vertical, 9)
+    }
+
+    /// One column: the glyph over the time left, centred, and start or pause on taller cards. The
+    /// time shrinks beside the edit buttons; the icon alone only when even that is too narrow.
+    private func narrow(now: Date, width: CGFloat) -> some View {
+        Group {
+            if width >= HomeMetricCard.narrowReadingWidth {
+            VStack(spacing: 4) {
+                Image(systemName: timer.state == .finished ? "bell.fill" : "timer")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+                value(now: now, size: 15).minimumScaleFactor(HomeMetricCard.narrowScale)
+                if card.height >= 2 {
+                    controls(size: 24, width: width, extraMinute: false)
+                        .padding(.top, 4)
+                }
+            }
+            } else {
+                icon
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func large(now: Date, width: CGFloat) -> some View {

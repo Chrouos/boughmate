@@ -80,6 +80,19 @@ enum CalendarText {
         return language.format("%@ 天後", "\(days)")
     }
 
+    /// The reading for a one-column card: 進行中 for an event under way, whole minutes within the
+    /// hour, the start time later today, and the day further out.
+    static func shortHeadline(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
+        if event.isInProgress(at: now) { return language.text("進行中") }
+        let wait = event.start.timeIntervalSince(now)
+        if wait < 60 { return language.text("即將開始") }
+        if wait <= countdownWindow {
+            return language.format("%@ 分", "\(Int((wait / 60).rounded(.up)))")
+        }
+        if days(until: event.start, now: now) == 0 { return time(event.start, language: language) }
+        return headline(event, now: now, language: language)
+    }
+
     static func status(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
         language.text(event.isInProgress(at: now) ? "進行中" : "下一場")
     }
@@ -380,12 +393,16 @@ struct HomeCalendarCard: View {
                 let now = Date.now
                 let focus = calendar.access == .granted ? calendar.agenda.focus(at: now) : nil
                 Group {
-                    if card.height >= 2, size.height >= 96 {
+                    if card.width == 1 {
+                        narrow(focus, now: now, width: size.width)
+                    } else if card.height >= 2, size.height >= 96 {
                         if card.width >= 3 {
                             large(focus, now: now, size: size)
                         } else {
                             tall(focus, now: now)
                         }
+                    } else if card.width >= 4, let focus {
+                        wide(focus, now: now)
                     } else {
                         HStack(spacing: card.width >= 3 ? 10 : 7) {
                             icon(focus)
@@ -427,42 +444,106 @@ struct HomeCalendarCard: View {
         .padding(.vertical, 9)
     }
 
+    /// One column: the glyph over a short reading, centred, with the join button on taller cards.
+    /// The reading shrinks beside the edit buttons; the icon alone only when even that is too narrow.
+    private func narrow(_ focus: CalendarEvent?, now: Date, width: CGFloat) -> some View {
+        let text: String = switch calendar.access {
+        case .granted: focus.map { CalendarText.shortHeadline($0, now: now, language: language) } ?? "—"
+        default: "—"
+        }
+        return Group {
+            if width >= HomeMetricCard.narrowReadingWidth {
+            VStack(spacing: 4) {
+                Image(systemName: calendar.access == .granted ? "calendar" : "calendar.badge.plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .overlay(alignment: .topTrailing) {
+                        if let focus { Circle().fill(focus.color).frame(width: 5, height: 5).offset(x: 3, y: -2) }
+                    }
+                    .accessibilityHidden(true)
+                Text(verbatim: text)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(focus == nil ? .white.opacity(0.6) : .white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(HomeMetricCard.narrowScale)
+                    .accessibilityLabel(label(focus))
+                    .accessibilityValue(focus.map { CalendarText.headline($0, now: now, language: language) } ?? text)
+                if card.height >= 2, let meeting = focus?.meeting {
+                    join(meeting, size: 24).padding(.top, 4)
+                }
+            }
+            } else {
+                icon(focus)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// One row, four columns or more: the event's title and time beside the reading, and on the
+    /// widest cards what comes after it.
+    private func wide(_ focus: CalendarEvent, now: Date) -> some View {
+        HStack(spacing: 10) {
+            icon(focus)
+            summary(focus, now: now, titleSize: 12)
+                .layoutPriority(1)
+            if card.width >= 6, let next = calendar.agenda.later(at: now, limit: 1).first {
+                Capsule().fill(.white.opacity(0.12)).frame(width: 1, height: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(language.text("接著"))
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.5))
+                    CalendarRow(event: next, now: now, language: language, fontSize: 10)
+                }
+                .frame(maxWidth: 150, alignment: .leading)
+            }
+            Spacer(minLength: 4)
+            value(focus, now: now, size: 17)
+                .fixedSize()
+            if let meeting = focus.meeting { join(meeting, size: 24) }
+        }
+    }
+
+    /// The event's title over its time range, or its start alone when the range does not fit.
+    private func summary(_ focus: CalendarEvent, now: Date, titleSize: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(CalendarText.title(focus, language: language))
+                .font(.system(size: titleSize, weight: .semibold))
+            ViewThatFits(in: .horizontal) {
+                Text(CalendarText.range(focus, now: now, language: language))
+                Text(CalendarText.start(focus, now: now, language: language))
+            }
+            .font(.system(size: 10).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.6))
+        }
+        .lineLimit(1)
+    }
+
+    /// Three columns or more, two rows or more: the event and its reading on one line, then as
+    /// many of the events after it as the height holds.
     private func large(_ focus: CalendarEvent?, now: Date, size: CGSize) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 icon(focus)
-                VStack(alignment: .leading, spacing: 1) {
+                if let focus {
+                    summary(focus, now: now, titleSize: 13)
+                } else {
                     Text(language.text("行事曆"))
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.72))
-                    if let focus {
-                        Text(CalendarText.status(focus, now: now, language: language))
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                    }
                 }
-                .lineLimit(1)
                 Spacer(minLength: 6)
-                value(focus, now: now, size: card.height >= 3 ? 24 : 20)
-            }
-            if let focus {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(CalendarText.title(focus, language: language))
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                        Text(CalendarText.range(focus, now: now, language: language))
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.6))
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    if let meeting = focus.meeting {
-                        join(meeting, size: 26, iconOnly: size.width < 300)
+                VStack(alignment: .trailing, spacing: 3) {
+                    value(focus, now: now, size: card.height >= 3 ? 22 : 18)
+                        .fixedSize()
+                    if let meeting = focus?.meeting {
+                        join(meeting, size: 22, iconOnly: size.width < 300)
                     }
                 }
-                // The rows that fit under the reading, at about nineteen points each.
-                let rows = max(0, Int((size.height - 88) / 19))
+            }
+            if focus != nil {
+                Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+                // The rows that fit under the event, at about eighteen points each.
+                let rows = max(0, Int((size.height - 18 - 40 - 13) / 18))
                 ForEach(calendar.agenda.later(at: now, limit: rows)) { event in
                     CalendarRow(event: event, now: now, language: language, fontSize: 10)
                 }

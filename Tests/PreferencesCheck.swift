@@ -171,6 +171,14 @@ enum PreferencesCheck {
         precondition(allStatusCards.cards.count == HomeLayout.Kind.allCases.count)
         precondition(allStatusCards.cards.contains { $0.kind == .disk })
         precondition(allStatusCards.cards.contains { $0.kind == .network })
+        precondition(HomeLayout.Card(kind: .cpu, width: 1).fitsGrid && HomeLayout.Card(kind: .timer, width: 1).fitsGrid,
+                     "a card with a short reading fits in one column")
+        precondition(!HomeLayout.Card(kind: .disk, width: 1).fitsGrid && !HomeLayout.Card(kind: .network, width: 1).fitsGrid,
+                     "disk space and network rates keep two columns")
+        var oneColumn = HomeLayout(cards: [HomeLayout.Card(kind: .cpu, width: 1)])
+        oneColumn.add(.memory)
+        precondition(oneColumn.cards.map(\.width) == [1, HomeLayout.defaultWidth] && oneColumn.cards[1].column == 1,
+                     "a one-column card is kept, and a new card starts at the default width beside it")
         let savedDashboard = try! JSONEncoder().encode(allStatusCards)
         precondition(try! JSONDecoder().decode(HomeLayout.self, from: savedDashboard) == allStatusCards)
         let priorCodexLayout = Data(#"{"cards":[{"kind":"codex","column":0,"row":2,"width":6,"height":1},{"kind":"cpu","column":0,"row":1,"width":3,"height":1}]}"#.utf8)

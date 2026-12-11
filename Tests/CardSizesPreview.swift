@@ -28,7 +28,8 @@ enum CardSizesPreview {
         for editing in [false, true] {
             controller.isEditingHome = editing
             for height in 1...HomeLayout.maximumHeight {
-                for width in HomeLayout.minimumWidth...HomeLayout.columns {
+                for width in 1...HomeLayout.columns {
+                    let kinds = kinds.filter { $0.minimumWidth <= width }
                     let perRow = HomeLayout.columns / width
                     let perPage = perRow * (HomeLayout.rows / height)
                     for (page, start) in stride(from: 0, to: kinds.count, by: perPage).enumerated() {

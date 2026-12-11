@@ -19,7 +19,9 @@ struct HomeMetricCard: View {
             let size = geometry.size
             let readingWidth: CGFloat = kind == .disk || kind == .network ? 110 : 90
             Group {
-                if size.width >= readingWidth, size.height >= 96, card.height >= 2 {
+                if card.width == 1 {
+                    narrow(width: size.width)
+                } else if size.width >= readingWidth, size.height >= 96, card.height >= 2 {
                     if card.width >= 3, size.width >= readingWidth + 50 {
                         large
                     } else {
@@ -39,6 +41,43 @@ struct HomeMetricCard: View {
 
     // MARK: Layouts
 
+    /// One column: the glyph over the short reading, centred, with a meter under it on taller
+    /// cards. While editing, the buttons leave about half the width, so the reading shrinks to
+    /// fit beside them; the icon alone only when even that is too narrow.
+    private func narrow(width: CGFloat) -> some View {
+        Group {
+            if width >= Self.narrowReadingWidth {
+            VStack(spacing: 4) {
+                Image(systemName: iconName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tone.tint)
+                Text(shortValue ?? value)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(tone.valueColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(Self.narrowScale)
+                if card.height >= 2, let fraction {
+                    meter(fraction).frame(maxWidth: 34)
+                        .padding(.top, 4)
+                } else if card.height >= 2, kind == .thermal {
+                    thermalSteps.frame(maxWidth: 34).frame(height: 6)
+                        .padding(.top, 4)
+                }
+            }
+            } else {
+                icon
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The narrowest a one-column card shows its reading at, and how far the reading may shrink
+    /// to get there; shared by every card that has a one-column layout.
+    static let narrowReadingWidth: CGFloat = 26
+    static let narrowScale: CGFloat = 0.6
+
+    /// The full reading with its title, then without, then the short reading the same way, and the
+    /// icon alone only when none of them fits.
     private var compact: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 7) {
@@ -51,8 +90,30 @@ struct HomeMetricCard: View {
                 primaryReading(valueSize: 15)
             }
             .fixedSize(horizontal: true, vertical: false)
+            if let shortValue {
+                HStack(spacing: 7) {
+                    icon
+                    reading(valueSize: 15, value: shortValue)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: 7) {
+                    icon
+                    primaryReading(valueSize: 15, value: shortValue)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            }
             icon
         }
+    }
+
+    /// A shorter reading for when the full one does not fit beside the icon: memory in use as a
+    /// share, as the status page shows it, instead of used and total in GB.
+    private var shortValue: String? {
+        kind == .memory ? fraction.map(NotchStatusView.percent) : nil
+    }
+
+    private var iconName: String {
+        kind == .battery && snapshot?.battery?.isCharging == true ? "battery.100.bolt" : kind.icon
     }
 
     /// 3 columns: reading and a small trend; 4: the trend gains a caption; 5–6: a wider trend with the caption.
@@ -161,7 +222,7 @@ struct HomeMetricCard: View {
     // MARK: Pieces
 
     private var icon: some View {
-        Image(systemName: kind == .battery && snapshot?.battery?.isCharging == true ? "battery.100.bolt" : kind.icon)
+        Image(systemName: iconName)
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(tone.tint)
             .frame(width: 27, height: 27)
@@ -169,7 +230,7 @@ struct HomeMetricCard: View {
     }
 
     @ViewBuilder
-    private func reading(valueSize: CGFloat) -> some View {
+    private func reading(valueSize: CGFloat, value: String? = nil) -> some View {
         if kind == .network {
             primaryReading(valueSize: valueSize)
         } else {
@@ -177,18 +238,18 @@ struct HomeMetricCard: View {
                 Text(title)
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
-                primaryReading(valueSize: valueSize)
+                primaryReading(valueSize: valueSize, value: value)
             }
             .lineLimit(1)
         }
     }
 
     @ViewBuilder
-    private func primaryReading(valueSize: CGFloat) -> some View {
+    private func primaryReading(valueSize: CGFloat, value: String? = nil) -> some View {
         if kind == .network {
             networkReadings(fontSize: 11)
         } else {
-            Text(value)
+            Text(value ?? self.value)
                 .font(.system(size: valueSize, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(tone.valueColor)
                 .lineLimit(1)
