@@ -5,8 +5,21 @@ import AppKit
 enum HookSetup {
     /// The running executable, quoted for the shell the agents run hook commands in.
     static func command(_ flag: String, executable: String? = Bundle.main.executableURL?.path) -> String {
-        let path = executable ?? "/Applications/Boughmate.app/Contents/MacOS/Boughmate"
-        return "'" + path.replacingOccurrences(of: "'", with: #"'\''"#) + "' " + flag
+        quoted(executable ?? installedExecutable) + " " + flag
+    }
+
+    private static let installedExecutable = "/Applications/Boughmate.app/Contents/MacOS/Boughmate"
+
+    /// Claude Code's status line command. A status line the person already had is handed the same
+    /// input after Boughmate records the limits, so it keeps showing what it showed before.
+    static func statusLineCommand(chaining chained: String?, executable: String? = Bundle.main.executableURL?.path) -> String {
+        let command = command(ClaudeUsage.flag, executable: executable)
+        return chained.map { command + " " + ClaudeUsage.chainFlag + " " + quoted($0) } ?? command
+    }
+
+    /// One shell word that the shell reads back as `text`.
+    private static func quoted(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
     }
 
     static func events(for source: NotchNotice.Source) -> [String] {
@@ -65,7 +78,7 @@ enum HookSetup {
     enum InstallError: Error, Equatable {
         /// The file exists but is not a JSON object, so it is left alone.
         case unreadable
-        /// Claude Code already runs another status line command.
+        /// Claude Code's status line is set, but not as a command Boughmate can hand its input on to.
         case statusLineTaken
         case writeFailed
     }
@@ -114,45 +127,85 @@ enum HookSetup {
     static func statusLineState(file: URL, executable: String? = Bundle.main.executableURL?.path) -> InstallState {
         guard let root = try? readObject(file),
               let current = (root["statusLine"] as? [String: Any])?["command"] as? String,
-              isBoughmateCommand(current, flag: ClaudeUsage.flag) else { return .notInstalled }
-        return current == command(ClaudeUsage.flag, executable: executable) ? .installed : .outdated
+              let parts = boughmateCommand(current, flag: ClaudeUsage.flag) else { return .notInstalled }
+        return parts.executable == (executable ?? installedExecutable) ? .installed : .outdated
     }
 
-    /// Sets Boughmate as Claude Code's status line, unless another status line is already set.
+    /// The status line Boughmate hands its input on to, when it took the place of one.
+    static func chainedStatusLine(file: URL) -> String? {
+        guard let root = try? readObject(file),
+              let current = (root["statusLine"] as? [String: Any])?["command"] as? String else { return nil }
+        return boughmateCommand(current, flag: ClaudeUsage.flag)?.chained
+    }
+
+    /// Sets Boughmate as Claude Code's status line. A status line already there keeps running after
+    /// Boughmate, and installing again, from this copy or another, never wraps it twice.
     static func installStatusLine(file: URL, executable: String? = Bundle.main.executableURL?.path) throws {
         var root = try readObject(file) ?? [:]
-        if let current = root["statusLine"] as? [String: Any],
-           !((current["command"] as? String).map { isBoughmateCommand($0, flag: ClaudeUsage.flag) } ?? false) {
-            throw InstallError.statusLineTaken
+        var statusLine: [String: Any] = [:]
+        var chained: String?
+        if let existing = root["statusLine"] {
+            guard let object = existing as? [String: Any], let current = object["command"] as? String else {
+                throw InstallError.statusLineTaken
+            }
+            statusLine = object
+            if let parts = boughmateCommand(current, flag: ClaudeUsage.flag) {
+                chained = parts.chained
+            } else if !current.trimmingCharacters(in: .whitespaces).isEmpty {
+                chained = current
+            }
         }
-        root["statusLine"] = ["type": "command", "command": command(ClaudeUsage.flag, executable: executable)]
+        statusLine["type"] = "command"
+        statusLine["command"] = statusLineCommand(chaining: chained, executable: executable)
+        root["statusLine"] = statusLine
+        try write(root, to: file)
+    }
+
+    /// Puts back the status line Boughmate was handing its input on to, keeping the rest of the setting.
+    static func restoreStatusLine(file: URL) throws {
+        var root = try readObject(file) ?? [:]
+        guard var statusLine = root["statusLine"] as? [String: Any],
+              let current = statusLine["command"] as? String,
+              let chained = boughmateCommand(current, flag: ClaudeUsage.flag)?.chained else { return }
+        statusLine["command"] = chained
+        root["statusLine"] = statusLine
         try write(root, to: file)
     }
 
     private static func isBoughmateCommand(_ command: String, flag: String) -> Bool {
-        guard command.hasSuffix(" " + flag) else { return false }
-        let executable = String(command.dropLast(flag.count + 1))
-        return shellUnquote(executable).map { URL(fileURLWithPath: $0).lastPathComponent == "Boughmate" } ?? false
+        boughmateCommand(command, flag: flag) != nil
     }
 
-    /// Reads the single-quoted shell path emitted by command(_:executable:) for legacy installs.
-    private static func shellUnquote(_ value: String) -> String? {
-        guard value.first == "'", value.last == "'" else { return nil }
-        let body = value.dropFirst().dropLast()
-        var result = ""
-        var index = body.startIndex
-        while index < body.endIndex {
-            if body[index...].hasPrefix(#"'\''"#) {
-                result.append("'")
-                index = body.index(index, offsetBy: 4)
-            } else if body[index] == "'" {
-                return nil
+    /// The executable a Boughmate command runs and, for the status line, the command it hands its
+    /// input on to. Only the forms command(_:executable:) and statusLineCommand write are recognised.
+    private static func boughmateCommand(_ command: String, flag: String) -> (executable: String, chained: String?)? {
+        guard let (executable, rest) = shellWord(command[...]),
+              URL(fileURLWithPath: executable).lastPathComponent == "Boughmate" else { return nil }
+        if rest == " " + flag { return (executable, nil) }
+        let chain = " " + flag + " " + ClaudeUsage.chainFlag + " "
+        guard flag == ClaudeUsage.flag, rest.hasPrefix(chain),
+              let (chained, end) = shellWord(rest.dropFirst(chain.count)), end.isEmpty else { return nil }
+        return (executable, chained)
+    }
+
+    /// Reads one shell word written by quoted(_:): single-quoted runs joined by `\'`.
+    private static func shellWord(_ text: Substring) -> (word: String, rest: Substring)? {
+        var word = ""
+        var index = text.startIndex
+        while index < text.endIndex, text[index] != " " {
+            if text[index] == "'" {
+                let start = text.index(after: index)
+                guard let close = text[start...].firstIndex(of: "'") else { return nil }
+                word += text[start..<close]
+                index = text.index(after: close)
+            } else if text[index...].hasPrefix(#"\'"#) {
+                word.append("'")
+                index = text.index(index, offsetBy: 2)
             } else {
-                result.append(body[index])
-                index = body.index(after: index)
+                return nil
             }
         }
-        return result
+        return index == text.startIndex ? nil : (word, text[index...])
     }
 
     private static func handlers(in groups: Any?) -> [[String: Any]] {

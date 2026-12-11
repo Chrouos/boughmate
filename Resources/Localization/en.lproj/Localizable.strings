@@ -294,7 +294,10 @@
 "hook 指向其他位置的 Boughmate" = "The hooks point to another copy of Boughmate";
 "寫入設定檔，原檔另存為 .boughmate-backup" = "Writes the settings file and keeps the original as .boughmate-backup";
 "尚未設定 hook" = "Hooks not set up";
-"已有其他狀態列，請從選單複製設定手動串接" = "Another status line is set. Copy the setting from the menu and chain it by hand";
+"狀態列的設定無法辨識，請從選單複製設定手動加入" = "The status line setting is not one Boughmate can read. Copy the setting from the menu and add it by hand";
+"已設定，你原本的狀態列照常顯示" = "Set up. Your own status line still shows as before";
+"還原原本的狀態列" = "Restore My Status Line";
+"拿掉 Boughmate，只留下你原本的狀態列" = "Remove Boughmate and keep only your own status line";
 "已設定" = "Set up";
 "已設定，Claude Code 每次回覆後更新額度" = "Set up. Limits update after each Claude Code reply";
 "已設定，等待第一個事件" = "Set up. Waiting for the first event";

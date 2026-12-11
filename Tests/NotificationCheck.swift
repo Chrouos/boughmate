@@ -136,11 +136,34 @@ enum NotificationCheck {
         precondition(HookSetup.statusLineState(file: settings, executable: moved) == .notInstalled)
         try? HookSetup.installStatusLine(file: settings, executable: moved)
         precondition(HookSetup.statusLineState(file: settings, executable: moved) == .installed)
+        precondition(HookSetup.chainedStatusLine(file: settings) == nil)
+
+        // A status line the person already had keeps running after Boughmate, quoted intact.
         let custom = folder.appendingPathComponent("custom.json")
-        try? Data(#"{"statusLine":{"type":"command","command":"my-line"}}"#.utf8).write(to: custom)
+        let own = #"git branch --show-current | sed 's/^/on /'"#
+        let ownSetting: [String: Any] = ["statusLine": ["type": "command", "command": own, "padding": 2]]
+        try JSONSerialization.data(withJSONObject: ownSetting).write(to: custom)
+        for _ in 0..<2 { try HookSetup.installStatusLine(file: custom, executable: path) }
+        precondition(HookSetup.statusLineState(file: custom, executable: path) == .installed)
+        precondition(HookSetup.chainedStatusLine(file: custom) == own, "installing twice wraps the status line once")
+        let chainedLine = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: custom))) as? [String: Any])?["statusLine"]
+            as? [String: Any]
+        precondition(chainedLine?["command"] as? String == HookSetup.statusLineCommand(chaining: own, executable: path))
+        precondition(chainedLine?["padding"] as? Int == 2, "the status line's other settings stay")
+        precondition(HookSetup.statusLineState(file: custom, executable: moved) == .outdated)
+        try HookSetup.installStatusLine(file: custom, executable: moved)
+        precondition(HookSetup.statusLineState(file: custom, executable: moved) == .installed &&
+                     HookSetup.chainedStatusLine(file: custom) == own, "a moved app keeps the chained status line")
+        try HookSetup.restoreStatusLine(file: custom)
+        let restored = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: custom))) as? [String: Any])?["statusLine"]
+            as? [String: Any]
+        precondition(restored?["command"] as? String == own && restored?["padding"] as? Int == 2 &&
+                     HookSetup.statusLineState(file: custom, executable: moved) == .notInstalled)
+        let odd = folder.appendingPathComponent("odd.json")
+        try Data(#"{"statusLine":"my-line"}"#.utf8).write(to: odd)
         do {
-            try HookSetup.installStatusLine(file: custom, executable: moved)
-            preconditionFailure("another status line is left alone")
+            try HookSetup.installStatusLine(file: odd, executable: moved)
+            preconditionFailure("a status line that is not a command is left alone")
         } catch {
             precondition(error as? HookSetup.InstallError == .statusLineTaken)
         }

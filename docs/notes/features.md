@@ -90,7 +90,7 @@
 - AI 額度頁為 Codex 和 Claude Code 各顯示一排：方案、上次更新時間、每個額度的圓環。圓環和數字是剩餘額度，旁邊是已用比例和重設時間。
 - 剩餘 20% 以下轉黃，10% 以下轉紅。
 - Codex 的額度透過本機 `codex app-server` 讀取。只在 AI 額度頁、首頁卡片或收合摘要顯示 Codex 時更新，間隔預設 5 分鐘，可選 1、5、10、15、30 分鐘。
-- Claude Code 的額度由它的 `statusLine` 回報。設定 → AI 額度 → Claude Code 的 **設定狀態列** 會自動寫入設定。已有自訂狀態列時，Boughmate 不覆蓋，改用手動串接。
+- Claude Code 的額度由它的 `statusLine` 回報。設定 → AI 額度 → Claude Code 的 **設定狀態列** 會自動寫入設定。已有自訂狀態列時，Boughmate 把它串在後面（`--chain`），原本的狀態列照常顯示，也可以一鍵還原。
 
 ## Agent 通知
 

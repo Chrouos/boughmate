@@ -94,6 +94,15 @@ enum CodexUsageCheck {
         precondition(ClaudeUsage.statusLine(for: recovered, now: now) == "7d 58% remaining")
         print("PASS Claude status line quota, sanitized cache, and retention on missing readings")
 
+        // A chained status line gets the same input, and its exit status is passed on.
+        let received = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: received) }
+        let statusInput = Data(#"{"rate_limits":{},"model":{"display_name":"Opus"}}"#.utf8)
+        precondition(ClaudeUsage.runChained("cat > '\(received.path)'", input: statusInput) == 0)
+        precondition((try? Data(contentsOf: received)) == statusInput, "the chained command reads the same input")
+        precondition(ClaudeUsage.runChained("exit 3", input: statusInput) == 3)
+        print("PASS chained status line gets the same input and keeps its exit status")
+
         // The Home card's single reading: the chosen service, unless a limit is close to running out.
         typealias Reading = (source: NotchNotice.Source, used: Double)
         let codexWeekly: Reading = (.codex, 49)

@@ -13,6 +13,8 @@ struct AIUsageWindow: Codable {
 
 enum ClaudeUsage {
     static let flag = "--claude-usage"
+    /// Followed by the person's own status line command, which runs after the limits are recorded.
+    static let chainFlag = "--chain"
     static let updated = Notification.Name("local.boughmate.claude.usage")
 
     struct Snapshot: Codable {
@@ -96,9 +98,10 @@ enum ClaudeUsage {
         return snapshot
     }
 
-    /// Runs as Claude Code's status line command. It always prints a line, so the status line
+    /// Runs as Claude Code's status line command. With a chained status line, that command's output
+    /// and exit status are Claude Code's; otherwise Boughmate always prints a line, so the status line
     /// never goes blank when a reply carries no limits or the cache cannot be written.
-    static func runStatusLine(input: Data) {
+    static func runStatusLine(input: Data, chained: String? = nil) {
         let fresh = try? parse(input)
         if let fresh {
             do {
@@ -108,7 +111,25 @@ enum ClaudeUsage {
                 FileHandle.standardError.write(Data("Boughmate could not save Claude Code usage.\n".utf8))
             }
         }
+        if let chained, let status = runChained(chained, input: input) { exit(status) }
         print(statusLine(for: fresh ?? (try? load())))
+    }
+
+    /// Runs the person's own status line with the same input, in Claude Code's folder and
+    /// environment, its output going straight to Claude Code. Nil when the shell cannot start.
+    static func runChained(_ command: String, input: Data) -> Int32? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", command]
+        let stdin = Pipe()
+        process.standardInput = stdin
+        do { try process.run() } catch { return nil }
+        // A status line payload is a few kilobytes, well inside the pipe's buffer, so writing
+        // cannot block even when the command never reads it.
+        try? stdin.fileHandleForWriting.write(contentsOf: input)
+        try? stdin.fileHandleForWriting.close()
+        process.waitUntilExit()
+        return process.terminationStatus
     }
 
     /// Readings from a window that has already reset are left out, since they no longer apply.

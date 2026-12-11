@@ -45,7 +45,7 @@ AI 額度頁面或首頁卡片顯示時，Codex 用量預設每 5 分鐘更新�
 
 在 **設定 → AI 額度 → Claude Code** 按「設定狀態列」。Boughmate 會把 `statusLine` 寫進 `~/.claude/settings.json`，指向目前執行中的 Boughmate，原檔另存為 `settings.json.boughmate-backup`。還沒收到額度時，AI 額度頁面的 Claude Code 列有 **前往設定** 按鈕，直接開到這裡。
 
-如果你已經有自己的狀態列，Boughmate 不會覆蓋它。請改用下方的手動設定串接。
+如果你已經有自己的狀態列，Boughmate 會把它接在後面：Boughmate 先記下額度，再把同一份資料交給你原本的命令，Claude Code 裡顯示的仍是你原本的狀態列。寫進設定檔的命令會變成 `Boughmate --claude-usage --chain '<原本的命令>'`。想拿掉 Boughmate 時，在同一列按 **還原原本的狀態列**。
 
 ### 手動設定
 
@@ -60,7 +60,7 @@ AI 額度頁面或首頁卡片顯示時，Codex 用量預設每 5 分鐘更新�
 }
 ```
 
-已有自訂狀態列腳本時，在腳本中把 Claude Code 傳入的同一份 JSON 也交給上面的命令，並將這個命令的 stdout 導向 `/dev/null`，原本的狀態列顯示就不受影響。
+已有自訂狀態列時，自動設定會替你串接，不需要手動處理。想自己寫的話，在命令後面加上 `--chain '<原本的命令>'`。
 
 ### 確認有收到
 

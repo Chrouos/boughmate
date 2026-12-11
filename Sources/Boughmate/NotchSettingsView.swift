@@ -888,8 +888,11 @@ private struct ClaudeStatusLineRow: View {
     let language: SettingsLanguage
     private typealias StateValue = State<HookSetup.InstallState>
     private typealias ErrorValue = State<HookSetup.InstallError?>
+    private typealias ChainedValue = State<String?>
     @StateValue private var state = HookSetup.InstallState.notInstalled
     @ErrorValue private var failure: HookSetup.InstallError?
+    /// The person's own status line, which Boughmate runs after recording the limits.
+    @ChainedValue private var chained: String?
 
     // Spelled out: before Swift 6.4, a private property with a default value makes the
     // memberwise initializer private, and the Xcode 26 toolchain in CI rejects the call.
@@ -901,9 +904,15 @@ private struct ClaudeStatusLineRow: View {
     var body: some View {
         LabeledContent {
             if state == .installed {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                    .accessibilityLabel(language.text("已設定"))
+                HStack(spacing: 8) {
+                    if chained != nil {
+                        Button(language.text("還原原本的狀態列"), action: restore)
+                            .help(language.text("拿掉 Boughmate，只留下你原本的狀態列"))
+                    }
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .accessibilityLabel(language.text("已設定"))
+                }
             } else {
                 SetupMenu(language: language, title: state == .outdated ? "更新狀態列" : "設定狀態列",
                           snippet: HookSetup.claudeStatusLine(), install: install)
@@ -924,13 +933,27 @@ private struct ClaudeStatusLineRow: View {
     private var caption: String {
         if let failure { return language.text(failure.message) }
         return switch state {
-        case .installed: language.text("已設定，Claude Code 每次回覆後更新額度")
+        case .installed: chained == nil ? language.text("已設定，Claude Code 每次回覆後更新額度")
+            : language.text("已設定，你原本的狀態列照常顯示")
         case .outdated: language.text("狀態列指向其他位置的 Boughmate")
         case .notInstalled: language.text("Claude Code 透過狀態列回報額度")
         }
     }
 
-    private func refresh() { state = HookSetup.statusLineState(file: file) }
+    private func refresh() {
+        state = HookSetup.statusLineState(file: file)
+        chained = HookSetup.chainedStatusLine(file: file)
+    }
+
+    private func restore() {
+        do {
+            try HookSetup.restoreStatusLine(file: file)
+            failure = nil
+        } catch {
+            failure = error as? HookSetup.InstallError ?? .writeFailed
+        }
+        refresh()
+    }
 
     private func install() {
         do {
@@ -965,7 +988,7 @@ extension HookSetup.InstallError {
     var message: String {
         switch self {
         case .unreadable: "設定檔不是有效的 JSON，請從選單複製設定手動加入"
-        case .statusLineTaken: "已有其他狀態列，請從選單複製設定手動串接"
+        case .statusLineTaken: "狀態列的設定無法辨識，請從選單複製設定手動加入"
         case .writeFailed: "無法寫入設定檔"
         }
     }

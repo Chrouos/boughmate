@@ -4,8 +4,11 @@ import AppKit
 enum Boughmate {
     @MainActor
     static func main() {
-        if CommandLine.arguments.dropFirst().elementsEqual([ClaudeUsage.flag]) {
-            ClaudeUsage.runStatusLine(input: FileHandle.standardInput.readDataToEndOfFile())
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments == [ClaudeUsage.flag] ||
+            (arguments.count == 3 && arguments[0] == ClaudeUsage.flag && arguments[1] == ClaudeUsage.chainFlag) {
+            ClaudeUsage.runStatusLine(input: FileHandle.standardInput.readDataToEndOfFile(),
+                                      chained: arguments.count == 3 ? arguments[2] : nil)
             return
         }
         if CommandLine.arguments.count == 2,

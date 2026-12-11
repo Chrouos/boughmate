@@ -46,6 +46,7 @@
 | --- | --- | --- |
 | 無 | 啟動 App | 使用者、`run.sh` |
 | `--claude-usage` | 讀標準輸入的狀態列 JSON，存下額度 | Claude Code 的 `statusLine` |
+| `--claude-usage --chain <命令>` | 存下額度後，把同一份輸入交給使用者原本的狀態列命令，輸出和結束碼都用它的 | Claude Code 的 `statusLine`，使用者原本就有狀態列時 |
 | `--claude-notify` | 讀標準輸入的 hook 事件，送給 App | Claude Code 的 hook |
 | `--codex-notify` | 同上 | Codex 的 hook |
 
