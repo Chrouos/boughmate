@@ -297,6 +297,14 @@ struct NotchView: View {
         .padding(.bottom, controller.noticeBannerSpace)
         .overlay(alignment: .bottom) {
             if controller.noticeBannerSpace > 0, !controller.isResizingForToggle,
+               let meeting = controller.meetingBanner {
+                meetingBanner(meeting)
+                    .modifier(NoticeDrop(style: noticeStyle, isLeaving: false,
+                                         exitDuration: controller.noticeExitDuration,
+                                         height: controller.noticeBannerHeight))
+                    .id("meeting:" + meeting.id)
+                    .padding(.leading, controller.compactDiscSpace)
+            } else if controller.noticeBannerSpace > 0, !controller.isResizingForToggle,
                let notice = controller.closingNotice ?? controller.notices.visible {
                 noticeBanner(notice)
                     .modifier(NoticeDrop(style: noticeStyle,
@@ -509,6 +517,77 @@ struct NotchView: View {
         .accessibilityLabel(noticeTitle(notice))
         .accessibilityValue(waitingDescription ?? "")
         .accessibilityHint(language.text("收回通知"))
+        .environment(\.locale, language.locale)
+    }
+
+    /// A meeting about to start, drawn like an agent's notice: its calendar's colour, the title,
+    /// the time left and its start, and a join button when it has a link. A click elsewhere puts
+    /// it away; the badge beside the bar stays.
+    private func meetingBanner(_ event: CalendarEvent) -> some View {
+        let tint = NotchCalendarView.tint
+        let scale = controller.noticeBannerScale
+        let title = CalendarText.title(event, language: language)
+        return TimelineView(.everyMinute) { context in
+            let now = max(context.date, .now)
+            let headline = CalendarText.headline(event, now: now, language: language)
+            HStack(spacing: 8 * scale) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 11 * scale, weight: .bold))
+                    .foregroundStyle(tint)
+                    .frame(width: 24 * scale, height: 24 * scale)
+                    .background(tint.opacity(0.18), in: Circle())
+                    .overlay(alignment: .topTrailing) {
+                        Circle().fill(event.color).frame(width: 6 * scale, height: 6 * scale)
+                    }
+                Text(verbatim: title)
+                    .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .help(title)
+                Spacer(minLength: 6 * scale)
+                // The time left gives way last; the start time goes first when the banner is narrow.
+                Text(verbatim: headline)
+                    .font(.system(size: 11 * scale, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(tint)
+                    .layoutPriority(2)
+                Text(verbatim: CalendarText.time(event.start, language: language))
+                    .font(.system(size: 10 * scale, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.5))
+                    .layoutPriority(1)
+                if let meeting = event.meeting {
+                    Button { controller.joinMeetingFromBanner(meeting) } label: {
+                        Image(systemName: "video.fill")
+                            .font(.system(size: 9 * scale, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(width: 22 * scale, height: 22 * scale)
+                            .background(tint.gradient, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(language.format("用 %@ 加入會議", meeting.provider))
+                    .accessibilityLabel(language.format("用 %@ 加入會議", meeting.provider))
+                    .layoutPriority(3)
+                }
+            }
+            .lineLimit(1)
+            .padding(.leading, 5 * scale)
+            .padding(.trailing, (event.meeting == nil ? 10 : 4) * scale)
+            .frame(width: min(controller.noticeBannerWidth,
+                              max(0, controller.shapeSize.width - controller.compactDiscSpace)),
+                   height: controller.noticeBannerHeight)
+            .background(.black, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(
+                    LinearGradient(colors: [event.color.opacity(0.9), tint.opacity(0.7)], startPoint: .leading, endPoint: .trailing),
+                    lineWidth: 1.2 * max(1, scale))
+            }
+            .shadow(color: tint.opacity(0.35), radius: 6 * scale, y: 1)
+            .contentShape(Capsule())
+            .onTapGesture(perform: controller.dismissMeetingBanner)
+            .help(language.text("收回通知"))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(title)
+            .accessibilityValue(headline)
+            .accessibilityAction(named: language.text("收回通知"), controller.dismissMeetingBanner)
+        }
         .environment(\.locale, language.locale)
     }
 

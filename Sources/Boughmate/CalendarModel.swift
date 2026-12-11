@@ -91,21 +91,26 @@ struct CalendarAgenda: Equatable {
     }
 }
 
-/// The reminder beside the collapsed bar: from five minutes before an event starts until five
+/// The reminder beside the collapsed bar: from the chosen lead before an event starts until five
 /// minutes after, or until it ends if that comes first. Kept apart from EventKit so the timing can
 /// be checked on its own.
 enum MeetingReminder {
-    static let lead: TimeInterval = CalendarAgenda.soon
+    /// The leads offered in Settings, in minutes; 0 reminds as the event starts.
+    static let leadChoices = [0, 1, 5, 10, 15, 30]
+    static let defaultLeadMinutes = 5
     static let linger: TimeInterval = 5 * 60
+    /// The banner and chime still come this long after the start, so a reminder at the start is
+    /// not lost to a wake-up a moment late; an event further under way stays quiet.
+    static let lateAlert: TimeInterval = 60
 
-    static func window(_ event: CalendarEvent) -> DateInterval {
+    static func window(_ event: CalendarEvent, lead: TimeInterval) -> DateInterval {
         let start = event.start - lead
         return DateInterval(start: start, end: max(start, min(event.start + linger, event.end)))
     }
 
     /// The event to remind of: the next to start, else the one that began last.
-    static func event(in agenda: CalendarAgenda, at now: Date) -> CalendarEvent? {
-        let shown = agenda.timed.filter { window($0).start <= now && now < window($0).end }
+    static func event(in agenda: CalendarAgenda, at now: Date, lead: TimeInterval) -> CalendarEvent? {
+        let shown = agenda.timed.filter { window($0, lead: lead).start <= now && now < window($0, lead: lead).end }
         return shown.filter { $0.start > now }.min { $0.start < $1.start }
             ?? shown.max { $0.start < $1.start }
     }
@@ -116,10 +121,15 @@ enum MeetingReminder {
         return Int((start.timeIntervalSince(now) / 60).rounded(.up))
     }
 
-    /// The next moment the reminder can change: an event coming within five minutes of its start,
-    /// or the one shown leaving. Nothing is checked in between.
-    static func nextChange(in agenda: CalendarAgenda, after now: Date) -> Date? {
-        agenda.timed.flatMap { [window($0).start, window($0).end] }.filter { $0 > now }.min()
+    /// The next moment the reminder can change: an event coming within the lead of its start, or
+    /// the one shown leaving. Nothing is checked in between.
+    static func nextChange(in agenda: CalendarAgenda, after now: Date, lead: TimeInterval) -> Date? {
+        agenda.timed.flatMap { [window($0, lead: lead).start, window($0, lead: lead).end] }.filter { $0 > now }.min()
+    }
+
+    /// Whether a reminder appearing now is new enough to chime and show the banner.
+    static func alerts(_ event: CalendarEvent, at now: Date) -> Bool {
+        now < event.start + lateAlert
     }
 }
 

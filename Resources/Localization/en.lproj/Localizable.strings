@@ -370,9 +370,12 @@
 "存取權限" = "Access";
 "已連接" = "Connected";
 "尚未連接" = "Not connected";
-"面板顯示下一場有開始時間的活動、剩餘時間和會議連結。全天、已婉拒和已取消的活動不顯示。行程只在這台 Mac 上讀取。" = "The panel shows your next timed event, the time left and its meeting link. All-day, declined and cancelled events are skipped. Events are read on this Mac only.";
 "提醒" = "Reminder";
 "會議開始前提醒" = "Remind Before Meetings";
-"活動開始前 5 分鐘，收合橫條左側出現倒數並播放提示音，開始 5 分鐘後消失。" = "Five minutes before an event, a countdown appears left of the collapsed bar with a sound; it leaves five minutes after the start.";
 "連接行事曆後才能提醒。" = "Connect your calendar to get reminders.";
 "會議即將開始" = "Meeting Starting Soon";
+"面板顯示下一場有開始時間的活動、剩餘時間和會議連結，旁邊依日期列出之後的行程，整天活動也在其中。已婉拒和已取消的活動不顯示。行程只在這台 Mac 上讀取。" = "The panel shows the next timed event, the time left and its meeting link, with what follows listed by day beside it, all-day events included. Declined and canceled events are left out. Events are read on this Mac only.";
+"到了提醒時間，瀏海下方跳出橫幅並播放提示音；收合橫條左側顯示倒數，活動開始 5 分鐘後消失。整天活動不提醒。" = "At the chosen time, a banner drops below the notch with a sound, and a countdown shows beside the collapsed bar until 5 minutes after the start. All-day events are not reminded of.";
+"提醒時間" = "Remind";
+"活動開始時" = "At Start";
+"%@ 分鐘前" = "%@ Minutes Before";

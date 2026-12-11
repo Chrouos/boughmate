@@ -753,7 +753,7 @@ private struct CalendarSettings: View {
                     }
                 }
             }
-            Text(language.text("面板顯示下一場有開始時間的活動、剩餘時間和會議連結。全天、已婉拒和已取消的活動不顯示。行程只在這台 Mac 上讀取。"))
+            Text(language.text("面板顯示下一場有開始時間的活動、剩餘時間和會議連結，旁邊依日期列出之後的行程，整天活動也在其中。已婉拒和已取消的活動不顯示。行程只在這台 Mac 上讀取。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -763,7 +763,7 @@ private struct CalendarSettings: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(language.text("會議開始前提醒"))
                     Text(language.text(granted
-                        ? "活動開始前 5 分鐘，收合橫條左側出現倒數並播放提示音，開始 5 分鐘後消失。"
+                        ? "到了提醒時間，瀏海下方跳出橫幅並播放提示音；收合橫條左側顯示倒數，活動開始 5 分鐘後消失。整天活動不提醒。"
                         : "連接行事曆後才能提醒。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -771,6 +771,13 @@ private struct CalendarSettings: View {
                 }
             }
             .disabled(!granted)
+            Picker(language.text("提醒時間"), selection: $controller.meetingReminderLead) {
+                ForEach(MeetingReminder.leadChoices, id: \.self) { minutes in
+                    Text(minutes == 0 ? language.text("活動開始時") : language.format("%@ 分鐘前", "\(minutes)"))
+                        .tag(minutes)
+                }
+            }
+            .disabled(!granted || !controller.meetingReminderEnabled)
         }
         .onAppear(perform: calendar.activate)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

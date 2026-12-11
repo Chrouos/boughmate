@@ -638,6 +638,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private static let meetingReminderKey = "calendar.meetingReminder"
     private static let remindedEventKey = "calendar.remindedEvent"
+    private static let meetingReminderLeadKey = "calendar.meetingReminderLead"
+    /// How long the banner under the bar stays before the badge beside it carries on alone.
+    static let meetingBannerDuration: TimeInterval = 30
 
     @Published var meetingReminderEnabled: Bool {
         didSet {
@@ -648,9 +651,20 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             updateMeetingReminder()
         }
     }
-    /// The event shown beside the bar, from five minutes before its start until five after.
+    /// Minutes before an event's start that the reminder comes, one of `MeetingReminder.leadChoices`.
+    @Published var meetingReminderLead: Int {
+        didSet {
+            guard meetingReminderLead != oldValue else { return }
+            defaults.set(meetingReminderLead, forKey: Self.meetingReminderLeadKey)
+            updateMeetingReminder()
+        }
+    }
+    /// The event shown beside the bar, from the lead before its start until five minutes after.
     @Published private(set) var meetingReminder: CalendarEvent?
+    /// The event announced in the banner under the bar, for its first half minute.
+    @Published private(set) var meetingBanner: CalendarEvent?
     private var meetingReminderTask: Task<Void, Never>?
+    private var meetingBannerTask: Task<Void, Never>?
 
     /// Shows or drops the badge for the current moment, then sleeps until the next time it can
     /// change. The agenda reloading or the Mac waking calls this again.
@@ -658,19 +672,27 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         meetingReminderTask?.cancel()
         meetingReminderTask = nil
         let agenda = meetingReminderEnabled && calendarModel.access == .granted ? calendarModel.agenda : CalendarAgenda()
-        let event = MeetingReminder.event(in: agenda, at: now)
+        let lead = TimeInterval(meetingReminderLead * 60)
+        let event = MeetingReminder.event(in: agenda, at: now, lead: lead)
         if event != meetingReminder {
             let hadBadge = meetingReminder != nil
             let isNew = event != nil && event?.id != meetingReminder?.id
             meetingReminder = event
-            // One chime per event, kept across relaunches; one already under way stays quiet.
-            if isNew, let event, event.start > now, defaults.string(forKey: Self.remindedEventKey) != event.id {
+            // One chime and banner per event, kept across relaunches; one already under way stays quiet.
+            if isNew, let event, MeetingReminder.alerts(event, at: now),
+               defaults.string(forKey: Self.remindedEventKey) != event.id {
                 defaults.set(event.id, forKey: Self.remindedEventKey)
                 sounds.play(.meeting)
+                showMeetingBanner(event)
+            } else if hadBadge != (event != nil) && !isExpanded {
+                updatePanelSize()
             }
-            if hadBadge != (event != nil) && !isExpanded { updatePanelSize() }
         }
-        guard let next = MeetingReminder.nextChange(in: agenda, after: now) else { return }
+        // A banner whose event was moved, deleted or switched off goes with it; one whose details
+        // changed shows them.
+        if let banner = meetingBanner, banner.id != event?.id { dismissMeetingBanner() }
+        else if meetingBanner != nil, meetingBanner != event { meetingBanner = event }
+        guard let next = MeetingReminder.nextChange(in: agenda, after: now, lead: lead) else { return }
         meetingReminderTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(next.timeIntervalSinceNow), clock: .continuous) } catch { return }
             guard !Task.isCancelled else { return }
@@ -680,7 +702,40 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Clicking the meeting beside the bar opens the Calendar page.
     func showCalendar() {
+        dismissMeetingBanner()
         open(.calendar)
+    }
+
+    /// Shows the banner under the collapsed bar, revealing a tucked bar, for half a minute.
+    private func showMeetingBanner(_ event: CalendarEvent) {
+        meetingBannerTask?.cancel()
+        meetingBanner = event
+        refreshMeetingBanner()
+        meetingBannerTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(Self.meetingBannerDuration)) } catch { return }
+            self?.dismissMeetingBanner()
+        }
+    }
+
+    /// Puts the banner away; the badge beside the bar stays until five minutes after the start.
+    func dismissMeetingBanner() {
+        meetingBannerTask?.cancel()
+        meetingBannerTask = nil
+        guard meetingBanner != nil else { return }
+        meetingBanner = nil
+        refreshMeetingBanner()
+    }
+
+    /// Joins from the banner, which then goes away.
+    func joinMeetingFromBanner(_ meeting: MeetingLink) {
+        calendarModel.join(meeting)
+        dismissMeetingBanner()
+    }
+
+    private func refreshMeetingBanner() {
+        let wasTucked = isTucked
+        updateAutoHide(pointer: NSEvent.mouseLocation)
+        if wasTucked == isTucked { positionPanel() }
     }
 
     /// Clicking the countdown beside the bar opens its page; a finished one is dismissed on the way.
@@ -1209,6 +1264,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         countdown = TimerModel(defaults: defaults)
         homeShowsClaude = defaults.object(forKey: "home.ai.claude") as? Bool ?? true
         meetingReminderEnabled = defaults.object(forKey: Self.meetingReminderKey) as? Bool ?? true
+        let savedLead = defaults.object(forKey: Self.meetingReminderLeadKey) as? Int
+        meetingReminderLead = savedLead.flatMap { MeetingReminder.leadChoices.contains($0) ? $0 : nil }
+            ?? MeetingReminder.defaultLeadMinutes
         let savedRefreshInterval = defaults.integer(forKey: "codex.usage.refreshMinutes")
         codexRefreshMinutes = CodexUsage.refreshIntervals.contains(savedRefreshInterval)
             ? savedRefreshInterval : CodexUsage.defaultRefreshInterval
@@ -1440,6 +1498,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         agentSessionExpiry?.cancel()
         meetingReminderTask?.cancel()
+        meetingBannerTask?.cancel()
         noticeTimeout?.cancel()
         noticeLifetimeTask?.cancel()
         cancelNoticeExit()
@@ -1742,7 +1801,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private var keepsRevealed: Bool {
-        isExpanded || notices.visible != nil || (!autoHide && !tucksForFullScreen)
+        isExpanded || notices.visible != nil || meetingBanner != nil || (!autoHide && !tucksForFullScreen)
     }
 
     /// Briefly shows a tucked notch so size adjustments are visible on the real panel.
@@ -1968,7 +2027,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             compactHeight = topInset + max(thickness, contentHeight)
         }
         let mainWidth = isExpanded ? expandedWidth : collapsedWidth
-        let showsBanner = !isExpanded && (notices.isReviewing || closingNotice != nil ||
+        // A meeting about to start takes the banner over an agent's notice, which waits beside the
+        // bar or on the pet until the meeting's banner goes.
+        let showsBanner = !isExpanded && (meetingBanner != nil || notices.isReviewing || closingNotice != nil ||
                                          (automaticNoticeBanner && notices.visible != nil))
         let baseWidth = mainWidth + compactDiscSpace
         let bannerSpace = showsBanner ? noticeBannerHeight + Self.noticeBannerGap : 0

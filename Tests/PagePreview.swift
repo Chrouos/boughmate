@@ -150,7 +150,11 @@ enum PagePreview {
             try png.write(to: output.appendingPathComponent(name))
             print("wrote \(name) (\(Int(size.width))×\(Int(size.height)))")
         }
-        guard controller.showsCompactMeeting else { print("FAIL meeting badge missing"); exit(1) }
+        guard controller.showsCompactMeeting, controller.meetingBanner?.id == "sync" else {
+            print("FAIL meeting badge or banner missing"); exit(1)
+        }
+        try await shoot("collapsed-meeting-banner-\(display).png")
+        controller.dismissMeetingBanner()
         try await shoot("collapsed-meeting-\(display).png")
         controller.countdown.setDuration(10 * 60)
         controller.countdown.start()

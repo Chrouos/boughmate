@@ -73,7 +73,7 @@ enum CalendarCheck {
         let mixed = CalendarAgenda(events: [birthday, trip, lunch, tomorrow])
         precondition(mixed.timed.map(\.id) == ["lunch", "tomorrow"], "only timed events can lead")
         precondition(mixed.focus(at: today)?.id == "lunch", "an all-day event never leads")
-        precondition(MeetingReminder.event(in: CalendarAgenda(events: [allDay("holiday", 0)]), at: midnightToday + 60) == nil,
+        precondition(MeetingReminder.event(in: CalendarAgenda(events: [allDay("holiday", 0)]), at: midnightToday + 60, lead: 0) == nil,
                      "an all-day event is not reminded of")
         let tomorrowMidnight = calendar.date(byAdding: .day, value: 1, to: midnightToday)!
         precondition(mixed.lines(at: today, limit: 10) == [
@@ -126,25 +126,38 @@ enum CalendarCheck {
                      "a host only matches the service's own domain")
 
         // The reminder beside the collapsed bar, with the standup at 9:00, review at 9:30, lunch at 12:00.
-        precondition(MeetingReminder.event(in: day, at: today - 6 * 60) == nil, "nothing shows six minutes before")
-        precondition(MeetingReminder.event(in: day, at: today - 5 * 60)?.id == "standup", "the badge appears five minutes before")
+        let five: TimeInterval = 5 * 60
+        precondition(MeetingReminder.event(in: day, at: today - 6 * 60, lead: five) == nil, "nothing shows six minutes before")
+        precondition(MeetingReminder.event(in: day, at: today - 5 * 60, lead: five)?.id == "standup", "the badge appears five minutes before")
         precondition(MeetingReminder.minutesLeft(until: standup.start, at: today - 5 * 60) == 5 &&
                      MeetingReminder.minutesLeft(until: standup.start, at: today - 30) == 1 &&
                      MeetingReminder.minutesLeft(until: standup.start, at: today) == nil,
                      "the badge counts whole minutes, rounded up, then shows the glyph once under way")
-        precondition(MeetingReminder.event(in: day, at: today + 4 * 60)?.id == "standup", "it stays while the event is new")
-        precondition(MeetingReminder.event(in: day, at: today + 5 * 60) == nil, "it leaves five minutes after the start")
-        precondition(MeetingReminder.event(in: day, at: today + 26 * 60)?.id == "review",
+        precondition(MeetingReminder.event(in: day, at: today + 4 * 60, lead: five)?.id == "standup", "it stays while the event is new")
+        precondition(MeetingReminder.event(in: day, at: today + 5 * 60, lead: five) == nil, "it leaves five minutes after the start")
+        precondition(MeetingReminder.event(in: day, at: today + 26 * 60, lead: five)?.id == "review",
                      "the next meeting takes the badge over the one under way")
         let short = event("short", 0, 2)
-        precondition(MeetingReminder.event(in: CalendarAgenda(events: [short]), at: today + 3 * 60) == nil,
+        precondition(MeetingReminder.event(in: CalendarAgenda(events: [short]), at: today + 3 * 60, lead: five) == nil,
                      "an event that has ended leaves early")
-        precondition(MeetingReminder.nextChange(in: day, after: today - 60 * 60) == today - 5 * 60,
+        precondition(MeetingReminder.nextChange(in: day, after: today - 60 * 60, lead: five) == today - 5 * 60,
                      "the first wake is five minutes before the next start")
-        precondition(MeetingReminder.nextChange(in: day, after: today - 5 * 60) == today + 5 * 60,
+        precondition(MeetingReminder.nextChange(in: day, after: today - 5 * 60, lead: five) == today + 5 * 60,
                      "while shown, the next wake is when the badge leaves")
-        precondition(MeetingReminder.nextChange(in: day, after: today + 5 * 60) == today + 25 * 60)
-        precondition(MeetingReminder.nextChange(in: day, after: today + 185 * 60) == nil, "after the last event nothing is scheduled")
+        precondition(MeetingReminder.nextChange(in: day, after: today + 5 * 60, lead: five) == today + 25 * 60)
+        precondition(MeetingReminder.nextChange(in: day, after: today + 185 * 60, lead: five) == nil, "after the last event nothing is scheduled")
+
+        // Other leads from Settings.
+        precondition(MeetingReminder.event(in: day, at: today - 15 * 60, lead: 15 * 60)?.id == "standup",
+                     "a longer lead shows the badge earlier")
+        precondition(MeetingReminder.nextChange(in: day, after: today - 60 * 60, lead: 15 * 60) == today - 15 * 60)
+        precondition(MeetingReminder.event(in: day, at: today - 1, lead: 0) == nil &&
+                     MeetingReminder.event(in: day, at: today, lead: 0)?.id == "standup",
+                     "a reminder at the start shows as the event begins")
+        precondition(MeetingReminder.alerts(standup, at: today) && MeetingReminder.alerts(standup, at: today + 59) &&
+                     !MeetingReminder.alerts(standup, at: today + 60),
+                     "the banner still comes just after the start, not once the event is under way")
+        precondition(MeetingReminder.leadChoices.contains(MeetingReminder.defaultLeadMinutes))
         precondition(CalendarModel.showURL(for: CalendarEvent(id: "x", title: "", start: today, end: today + 60,
                                                               eventIdentifier: "ABC:123"))?.absoluteString
                      == "ical://ekevent/ABC:123?method=show&options=more", "an event opens in Calendar by its identifier")
