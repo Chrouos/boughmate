@@ -3,7 +3,17 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 build_dir=$(mktemp -d)
-trap 'rm -rf "$build_dir"' EXIT
+touch "$build_dir/started"
+# Each check keeps its preferences in a throwaway suite. Emptying a suite still leaves its file
+# behind, and a failed check exits before emptying it, so remove the files this run wrote.
+remove_check_preferences() {
+    find "$HOME/Library/Preferences" -maxdepth 1 -type f \
+        \( -name 'Boughmate.check.*.plist' -o -name 'Boughmate.pages.*.plist' \
+           -o -name 'Boughmate.preview.*.plist' -o -name 'Boughmate.screenshots.*.plist' \) \
+        -newer "$build_dir/started" -delete 2>/dev/null || true
+    rm -rf "$build_dir"
+}
+trap remove_check_preferences EXIT
 mkdir -p .build
 cp -R Resources/Pets Resources/Localization "$build_dir/"
 
