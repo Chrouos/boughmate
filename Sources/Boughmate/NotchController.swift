@@ -491,6 +491,18 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var homeShowsClaude: Bool {
         didSet { defaults.set(homeShowsClaude, forKey: "home.ai.claude") }
     }
+    /// Which service the Home AI card leads with when it fits only one reading.
+    @Published var homeAIFocus: AIUsageFocus {
+        didSet { defaults.set(homeAIFocus.rawValue, forKey: "home.ai.focus") }
+    }
+
+    /// When each service was last used: its last hook event, or for Claude Code also the last
+    /// limits its status line saved. Codex's quota is polled, so its arrival says nothing about use.
+    var aiLastUsed: [NotchNotice.Source: Date] {
+        var dates = lastAgentEventDates
+        if let saved = claudeUsage?.updatedAt { dates[.claude] = max(dates[.claude] ?? saved, saved) }
+        return dates
+    }
 
     @objc private func receiveCodexEvent(_ event: Notification) {
         guard let rawKind = event.userInfo?["kind"] as? String else { return }
@@ -1263,6 +1275,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         homeShowsCodex = defaults.object(forKey: "home.ai.codex") as? Bool ?? true
         countdown = TimerModel(defaults: defaults)
         homeShowsClaude = defaults.object(forKey: "home.ai.claude") as? Bool ?? true
+        homeAIFocus = AIUsageFocus(rawValue: defaults.string(forKey: "home.ai.focus") ?? "") ?? .recent
         meetingReminderEnabled = defaults.object(forKey: Self.meetingReminderKey) as? Bool ?? true
         let savedLead = defaults.object(forKey: Self.meetingReminderLeadKey) as? Int
         meetingReminderLead = savedLead.flatMap { MeetingReminder.leadChoices.contains($0) ? $0 : nil }

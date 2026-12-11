@@ -93,5 +93,28 @@ enum CodexUsageCheck {
         precondition(recovered?.windows.map(\.usedPercent) == [42])
         precondition(ClaudeUsage.statusLine(for: recovered, now: now) == "7d 58% remaining")
         print("PASS Claude status line quota, sanitized cache, and retention on missing readings")
+
+        // The Home card's single reading: the chosen service, unless a limit is close to running out.
+        typealias Reading = (source: NotchNotice.Source, used: Double)
+        let codexWeekly: Reading = (.codex, 49)
+        let claudeWeekly: Reading = (.claude, 7)
+        let lead = { (focus: AIUsageFocus, readings: [Reading], lastUsed: [NotchNotice.Source: Date]) in
+            focus.lead(readings, lastUsed: lastUsed, source: \.source, usedPercent: \.used).map { "\($0.source)" }
+        }
+        let quiet = [codexWeekly, claudeWeekly]
+        let claudeLast: [NotchNotice.Source: Date] = [.codex: now, .claude: now.addingTimeInterval(60)]
+        precondition(lead(.recent, quiet, claudeLast) == "claude", "the service used last leads")
+        precondition(lead(.recent, quiet, [.codex: now.addingTimeInterval(60), .claude: now]) == "codex")
+        precondition(lead(.recent, quiet, [:]) == "codex", "before either is used, the tightest limit leads")
+        precondition(lead(.tightest, quiet, claudeLast) == "codex")
+        precondition(lead(.claude, quiet, [:]) == "claude")
+        precondition(lead(.codex, quiet, claudeLast) == "codex")
+        precondition(lead(.claude, [codexWeekly], claudeLast) == "codex", "a service without readings falls back")
+        let codexNearlyOut: Reading = (.codex, 85)
+        precondition(lead(.recent, [codexNearlyOut, claudeWeekly], claudeLast) == "codex",
+                     "a limit close to running out leads over the chosen service")
+        precondition(lead(.claude, [codexNearlyOut, claudeWeekly], [:]) == "codex")
+        precondition(lead(.recent, [], claudeLast) == nil)
+        print("PASS Home AI card leads with the chosen service and never hides a limit near running out")
     }
 }

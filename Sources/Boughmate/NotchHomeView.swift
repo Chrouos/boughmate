@@ -745,6 +745,7 @@ struct NotchHomeView: View {
 
     /// One service's readings on the Home AI card.
     private struct AIEntry {
+        let source: NotchNotice.Source
         let name: String
         let shortName: String
         let icon: String
@@ -763,12 +764,12 @@ struct NotchHomeView: View {
     private func aiEntries(now: Date) -> [AIEntry] {
         var entries: [AIEntry] = []
         if controller.homeShowsCodex {
-            entries.append(AIEntry(name: "Codex", shortName: "Codex", icon: "terminal", tint: NotchAIUsageView.tint,
+            entries.append(AIEntry(source: .codex, name: "Codex", shortName: "Codex", icon: "terminal", tint: NotchAIUsageView.tint,
                                    windows: controller.codexSnapshot?.windows ?? [],
                                    updatedAt: controller.codexUsageUpdatedAt))
         }
         if controller.homeShowsClaude, let claude = controller.claudeUsage {
-            entries.append(AIEntry(name: "Claude Code", shortName: "Claude", icon: "asterisk",
+            entries.append(AIEntry(source: .claude, name: "Claude Code", shortName: "Claude", icon: "asterisk",
                                    tint: NotchAIUsageView.claudeTint,
                                    windows: claude.windows.filter { !$0.isExpired(at: now) },
                                    updatedAt: claude.updatedAt))
@@ -776,7 +777,7 @@ struct NotchHomeView: View {
         return entries
     }
 
-    // One card covers every service. Small cards show the tightest limit, wide cards show every
+    // One card covers every service. Small cards show the focused limit, wide cards show every
     // reading, and taller cards add bars and reset times.
     private var codexCard: some View {
         GeometryReader { geometry in
@@ -788,13 +789,15 @@ struct NotchHomeView: View {
                 let readings = entries.flatMap { entry in entry.windows.map { AIReading(entry: entry, window: $0) } }
                 let names = Set(readings.map(\.entry.name))
                 let labelsService = names.count > 1
-                let tightest = readings.max { $0.window.usedPercent < $1.window.usedPercent }
-                let tone = StatusTone.codex(tightest?.window.usedPercent)
-                let lead = tightest?.entry ?? entries.first
+                // The reading a small card shows: the chosen service, unless a limit is about to run out.
+                let focused = controller.homeAIFocus.lead(readings, lastUsed: controller.aiLastUsed,
+                                                          source: \.entry.source, usedPercent: \.window.usedPercent)
+                let tone = StatusTone.codex(focused?.window.usedPercent)
+                let lead = focused?.entry ?? entries.first
                 let title = names.count == 1 ? (lead?.name ?? "") : language.text("AI 額度")
                 Group {
                     if width < Self.narrowCardWidth {
-                        // One column: the tightest limit's share left under the glyph, shrinking
+                        // One column: the focused limit's share left under the glyph, shrinking
                         // beside the edit buttons, or the icon alone when even that is too narrow.
                         if width >= HomeMetricCard.narrowReadingWidth {
                             VStack(spacing: 4) {
@@ -803,7 +806,7 @@ struct NotchHomeView: View {
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(tone.isAlert ? tone.tint : base)
                                     .accessibilityHidden(true)
-                                Text(verbatim: tightest.map { format.percent(format.remaining($0.window)) } ?? "—")
+                                Text(verbatim: focused.map { format.percent(format.remaining($0.window)) } ?? "—")
                                     .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
                                     .foregroundStyle(tone.valueColor)
                                     .lineLimit(1)
@@ -868,13 +871,17 @@ struct NotchHomeView: View {
                                         .lineLimit(1)
                                 }
                             } else {
-                                // List as many readings as the height holds, tightest first.
+                                // List as many readings as the height holds: the focused service first,
+                                // then the tightest.
                                 let showsReset = height >= 160
                                 let spacing: CGFloat = height >= 160 ? 10 : 7
                                 let rowHeight: CGFloat = showsReset ? 36 : 22
                                 let fitting = max(1, Int((height - 18 - 15 + 1) / (rowHeight + spacing)))
-                                let listed = Array(readings.sorted { $0.window.usedPercent > $1.window.usedPercent }
-                                    .prefix(fitting))
+                                let listed = Array(readings.sorted {
+                                    let first = $0.entry.source == focused?.entry.source
+                                    let second = $1.entry.source == focused?.entry.source
+                                    return first != second ? first : $0.window.usedPercent > $1.window.usedPercent
+                                }.prefix(fitting))
                                 ForEach(listed.indices, id: \.self) { index in
                                     codexWindowRow(listed[index], labelsService: labelsService, format: format,
                                                    showsReset: showsReset, now: context.date)
@@ -901,10 +908,10 @@ struct NotchHomeView: View {
                             }
                         }
                     } else {
-                        let label = tightest.map { ($0.entry.shortName) + " · " + format.shortTitle($0.window) }
-                        let value = tightest.map { format.percent(format.remaining($0.window)) } ?? "—"
+                        let label = focused.map { ($0.entry.shortName) + " · " + format.shortTitle($0.window) }
+                        let value = focused.map { format.percent(format.remaining($0.window)) } ?? "—"
                         // The roomiest form says the figure is what is left; narrower ones keep the figure alone.
-                        let remainingValue = tightest.map { language.format("剩餘 %@", format.percent(format.remaining($0.window))) }
+                        let remainingValue = focused.map { language.format("剩餘 %@", format.percent(format.remaining($0.window))) }
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 7) {
                                 aiIcon(lead, tone: tone)

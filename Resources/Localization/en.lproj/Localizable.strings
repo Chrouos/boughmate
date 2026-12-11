@@ -253,7 +253,10 @@
 "主題" = "Theme";
 "來源" = "Sources";
 "動畫" = "Animation";
-"勾選的服務會列在同一張卡片，卡片越大顯示越多細節。" = "Checked services share one card; a larger card shows more detail.";
+"勾選的服務會列在同一張卡片，卡片越大顯示越多細節。卡片只放得下一項時依上面的選擇，快用完的額度一律優先。" = "Checked services share one card; a larger card shows more detail. When the card fits only one, it follows the choice above, and a limit close to running out always comes first.";
+"只放得下一項時" = "When only one fits";
+"最近使用的服務" = "Most recently used";
+"剩最少的額度" = "Least remaining";
 "只在 AI 額度頁面、首頁卡片或收合摘要顯示時更新。" = "Updates only while AI Usage, the Home card, or the collapsed summary shows it.";
 "在左側顯示唱片" = "Show Disc on the Left";
 "大小" = "Size";

@@ -140,6 +140,7 @@ struct NotchSettingsView: View {
                     }
                 }
             }
+            .accessibilityLabel(tr("登入時開啟"))
             .disabled(state == .unavailable)
             if state == .needsApproval {
                 Button(tr("開啟登入項目設定"), action: LoginItem.openSystemSettings)
@@ -163,6 +164,7 @@ struct NotchSettingsView: View {
     @ViewBuilder private var notificationSettings: some View {
         Section(tr("橫幅")) {
             Toggle(tr("收到時自動展開"), isOn: $controller.automaticNoticeBanner)
+                .accessibilityLabel(tr("收到時自動展開"))
             LabeledContent(tr("大小")) {
                 HStack {
                     Slider(value: $controller.noticeSize, in: NotchController.noticeSizeRange, step: 1)
@@ -203,6 +205,7 @@ struct NotchSettingsView: View {
     @ViewBuilder private var petSettings: some View {
         Section {
             Toggle(tr("顯示寵物"), isOn: $controller.petEnabled)
+                .accessibilityLabel(tr("顯示寵物"))
             if let selected = controller.selectedPet {
                 Picker(tr("角色"), selection: Binding(
                     get: { controller.selectedPet?.id ?? selected.id },
@@ -286,10 +289,18 @@ struct NotchSettingsView: View {
             // One Home card lists every chosen service, so adding services never adds cards.
             // The last service stays on so the card always has something to show.
             Toggle("Codex", isOn: $controller.homeShowsCodex)
+                .accessibilityLabel("Codex")
                 .disabled(controller.homeShowsCodex && !controller.homeShowsClaude)
             Toggle("Claude Code", isOn: $controller.homeShowsClaude)
+                .accessibilityLabel("Claude Code")
                 .disabled(controller.homeShowsClaude && !controller.homeShowsCodex)
-            Text(tr("勾選的服務會列在同一張卡片，卡片越大顯示越多細節。"))
+            Picker(tr("只放得下一項時"), selection: $controller.homeAIFocus) {
+                ForEach(AIUsageFocus.allCases) { focus in
+                    Text(tr(focus.title)).tag(focus)
+                }
+            }
+            .disabled(!controller.homeShowsCodex || !controller.homeShowsClaude)
+            Text(tr("勾選的服務會列在同一張卡片，卡片越大顯示越多細節。卡片只放得下一項時依上面的選擇，快用完的額度一律優先。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -436,6 +447,7 @@ struct NotchSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .accessibilityLabel(tr("自動隱藏"))
             Toggle(isOn: $controller.hidesInFullScreen) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("全螢幕時隱藏"))
@@ -444,6 +456,7 @@ struct NotchSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .accessibilityLabel(tr("全螢幕時隱藏"))
             Picker(selection: $controller.panelShortcut) {
                 ForEach(PanelShortcut.allCases, id: \.self) { shortcut in
                     Text(shortcut == .off ? tr(shortcut.title) : shortcut.title).tag(shortcut)
@@ -497,6 +510,7 @@ struct NotchSettingsView: View {
                 })) {
                     Label(tr(metric.title), systemImage: metric.icon)
                 }
+                .accessibilityLabel(tr(metric.title))
                 .disabled(selected == [metric])
             }
             if selected.count == 1 {
@@ -603,6 +617,7 @@ struct NotchSettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Toggle(tr("在左側顯示唱片"), isOn: $controller.compactDiscEnabled)
+                .accessibilityLabel(tr("在左側顯示唱片"))
         }
 
         Section(tr("歌詞")) {
@@ -614,6 +629,7 @@ struct NotchSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .accessibilityLabel(tr("同步歌詞"))
             if let message = controller.lyrics.lyricsMessage {
                 LabeledContent {
                     if controller.lyrics.connection.canReconnect {
@@ -771,6 +787,7 @@ private struct CalendarSettings: View {
                 }
             }
             .disabled(!granted)
+            .accessibilityLabel(language.text("會議開始前提醒"))
             Picker(language.text("提醒時間"), selection: $controller.meetingReminderLead) {
                 ForEach(MeetingReminder.leadChoices, id: \.self) { minutes in
                     Text(minutes == 0 ? language.text("活動開始時") : language.format("%@ 分鐘前", "\(minutes)"))
@@ -820,6 +837,7 @@ private struct AgentSourceRow: View {
                 })) { EmptyView() }
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .accessibilityLabel(Text(verbatim: source == .codex ? "Codex" : "Claude Code"))
             }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
@@ -961,6 +979,7 @@ private struct AlertSoundSection: View {
     var body: some View {
         Section(language.text("提示音")) {
             Toggle(language.text("播放提示音"), isOn: $sounds.isEnabled)
+                .accessibilityLabel(language.text("播放提示音"))
             ForEach(AlertEvent.allCases, id: \.self) { event in
                 Picker(language.text(event.title), selection: Binding(
                     get: { sounds.sound(for: event) },

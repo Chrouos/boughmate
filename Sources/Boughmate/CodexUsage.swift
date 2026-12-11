@@ -175,3 +175,39 @@ extension StatusTone {
         return usedPercent >= 80 ? .warning : .normal
     }
 }
+
+/// Which service the Home AI card leads with when it has room for only one reading.
+enum AIUsageFocus: String, CaseIterable, Identifiable {
+    case recent, tightest, claude, codex
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .recent: "最近使用的服務"
+        case .tightest: "剩最少的額度"
+        case .claude: "Claude Code"
+        case .codex: "Codex"
+        }
+    }
+
+    /// The reading to lead with. A limit close to running out always leads, so a warning is never
+    /// hidden behind the chosen service; without a reading from the chosen service, or before either
+    /// has been used, the tightest limit leads.
+    func lead<Reading>(_ readings: [Reading], lastUsed: [NotchNotice.Source: Date],
+                       source: (Reading) -> NotchNotice.Source, usedPercent: (Reading) -> Double) -> Reading? {
+        func tightest(_ candidates: [Reading]) -> Reading? { candidates.max { usedPercent($0) < usedPercent($1) } }
+        let alerts = readings.filter { StatusTone.codex(usedPercent($0)).isAlert }
+        if !alerts.isEmpty { return tightest(alerts) }
+        let chosen: NotchNotice.Source? = switch self {
+        case .tightest: nil
+        case .claude: .claude
+        case .codex: .codex
+        case .recent:
+            Set(readings.map(source)).compactMap { service in lastUsed[service].map { (service, $0) } }
+                .max { $0.1 < $1.1 }?.0
+        }
+        let preferred = readings.filter { source($0) == chosen }
+        return tightest(preferred.isEmpty ? readings : preferred)
+    }
+}
