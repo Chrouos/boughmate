@@ -246,8 +246,11 @@ enum InteractionCheck {
         controller.selectedTab = .appManager
         let expanded = panel.frame
         controller.widthAdjustment = NotchController.widthRange.upperBound
+        // On a notched display the widest bar outgrows App Manager's page, so the panel widens; on
+        // a display without a notch the bar stays narrower than the page and the panel keeps the
+        // page's width. Either way it stays expanded at the width the bar now asks for.
         let expectedWidth = max(NotchView.appManagerWidth, controller.collapsedWidth + 72)
-        check(controller.isExpanded && panel.frame.width == expectedWidth && panel.frame.width > expanded.width,
+        check(controller.isExpanded && panel.frame.width == expectedWidth && panel.frame.width >= expanded.width,
               "width preserves expansion")
         controller.widthAdjustment = 140
         if !controller.isExpanded { controller.toggle() }
