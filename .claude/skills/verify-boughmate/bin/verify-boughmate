@@ -173,7 +173,9 @@ cmd_stop() {
     fi
     # The media bridge is a perl child of ours; it exits with its parent's pipe, but check.
     pgrep -f "$build/libBoughmateMedia.dylib" | xargs -r kill 2>/dev/null || true
+    # Deleting a domain leaves an empty file behind; remove it too.
     defaults delete "$domain" >/dev/null 2>&1 || true
+    rm -f "$HOME/Library/Preferences/$domain.plist"
     local run_id=""; [[ -f "$run_dir/run-id" ]] && run_id="$(cat "$run_dir/run-id")"
     rm -rf "$run_dir"
     [[ -n "$run_id" && -d "$evidence_root/$run_id" ]] && echo "evidence kept at $evidence_root/$run_id"
