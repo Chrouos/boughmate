@@ -306,7 +306,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let defaultNoticeSize: CGFloat = 24
     var noticeBannerHeight: CGFloat { noticeSize + 10 }
     static let noticeBannerGap: CGFloat = 6
-    static let baseNoticeBannerWidth: CGFloat = 260
+    static let baseNoticeBannerWidth: CGFloat = 290
     /// The banner's contents grow with the size setting, so a larger banner is larger text and
     /// icons rather than the same contents in a taller capsule. 1 at the default size.
     var noticeBannerScale: CGFloat { noticeBannerHeight / (Self.defaultNoticeSize + 10) }

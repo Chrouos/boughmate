@@ -450,53 +450,65 @@ struct NotchView: View {
         }
     }
 
+    private func noticeRow(_ notice: NotchNotice, tint: Color, status: Color, scale: CGFloat,
+                           showsTime: Bool) -> some View {
+        HStack(spacing: 8 * scale) {
+            Image(systemName: notice.source.icon)
+                .font(.system(size: 11 * scale, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 24 * scale, height: 24 * scale)
+                .background(tint.opacity(0.18), in: Circle())
+            (Text(verbatim: notice.source.name)
+                .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
+                .foregroundStyle(tint)
+            + Text(verbatim: " " + language.text(notice.kind == .reply ? "已回覆" : "等待批准"))
+                .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white))
+                .layoutPriority(2)
+            if let project = notice.project {
+                // Once the time has gone, the project gives way before the title.
+                Text(verbatim: project)
+                    .font(.system(size: 11 * scale, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.62))
+                    .truncationMode(.middle)
+                    .help(project)
+            }
+            Spacer(minLength: 6 * scale)
+            if controller.notices.waiting.count > 0 {
+                Text(verbatim: "+\(controller.notices.waiting.count)")
+                    .font(.system(size: 9 * scale, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 5 * scale)
+                    .frame(height: 15 * scale)
+                    .background(.white.opacity(0.14), in: Capsule())
+                    .layoutPriority(1)
+            }
+            if showsTime {
+                TimelineView(.periodic(from: notice.date, by: 15)) { context in
+                    Text(verbatim: relativeTime(notice.date, now: context.date))
+                        .font(.system(size: 10 * scale, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            Image(systemName: notice.kind == .approval ? "exclamationmark" : "checkmark")
+                .font(.system(size: 9 * scale, weight: .black))
+                .foregroundStyle(.black)
+                .frame(width: 18 * scale, height: 18 * scale)
+                .background(status.gradient, in: Circle())
+        }
+        .lineLimit(1)
+    }
+
     private func noticeBanner(_ notice: NotchNotice) -> some View {
         let tint = sourceTint(notice.source)
         let status = noticeTint(notice.kind)
         let height = controller.noticeBannerHeight
         let scale = controller.noticeBannerScale
         return Button(action: controller.dismissNotice) {
-            HStack(spacing: 8 * scale) {
-                Image(systemName: notice.source.icon)
-                    .font(.system(size: 11 * scale, weight: .bold))
-                    .foregroundStyle(tint)
-                    .frame(width: 24 * scale, height: 24 * scale)
-                    .background(tint.opacity(0.18), in: Circle())
-                (Text(verbatim: notice.source.name)
-                    .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
-                    .foregroundStyle(tint)
-                + Text(verbatim: " " + language.text(notice.kind == .reply ? "已回覆" : "等待批准"))
-                    .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white))
-                    .layoutPriority(2)
-                if let project = notice.project {
-                    // The project gives way first when the banner is narrow.
-                    Text(verbatim: project)
-                        .font(.system(size: 11 * scale, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.62))
-                        .truncationMode(.middle)
-                        .help(project)
-                }
-                Spacer(minLength: 6 * scale)
-                if controller.notices.waiting.count > 0 {
-                    Text(verbatim: "+\(controller.notices.waiting.count)")
-                        .font(.system(size: 9 * scale, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 5 * scale)
-                        .frame(height: 15 * scale)
-                        .background(.white.opacity(0.14), in: Capsule())
-                        .layoutPriority(1)
-                }
-                TimelineView(.periodic(from: notice.date, by: 15)) { context in
-                    Text(verbatim: relativeTime(notice.date, now: context.date))
-                        .font(.system(size: 10 * scale, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-                Image(systemName: notice.kind == .approval ? "exclamationmark" : "checkmark")
-                    .font(.system(size: 9 * scale, weight: .black))
-                    .foregroundStyle(.black)
-                    .frame(width: 18 * scale, height: 18 * scale)
-                    .background(status.gradient, in: Circle())
+            // The time gives way before the project, which tells agents in several folders apart.
+            ViewThatFits(in: .horizontal) {
+                noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: true)
+                noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: false)
             }
             .lineLimit(1)
             .padding(.leading, 5 * scale)
@@ -670,11 +682,18 @@ struct NotchView: View {
             .lineLimit(1)
     }
 
+    /// Traditional Chinese leaves a space before a name that starts in Latin letters, as in 釘選 AI 額度.
+    private func pinName(_ app: NotchTab) -> String {
+        let name = language.text(app.title)
+        guard language == .traditionalChinese, name.first?.isASCII == true, name.first?.isLetter == true else { return name }
+        return " " + name
+    }
+
     private var appManager: some View {
         HStack(spacing: 12) {
             ForEach(NotchTab.apps, id: \.self) { app in
                 let pinned = controller.pinnedApps.contains(app)
-                let pinLabel = language.format(pinned ? "取消釘選%@" : "釘選%@", language.text(app.title))
+                let pinLabel = language.format(pinned ? "取消釘選%@" : "釘選%@", pinName(app))
                 let tint = pageTint(app)
                 let tile = RoundedRectangle(cornerRadius: 18)
                 ZStack(alignment: .topTrailing) {
