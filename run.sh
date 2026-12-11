@@ -22,13 +22,15 @@ if [[ "$build_revision" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 printf 'enum BuildRevision { static let current: String? = %s }\n' "$revision_literal" > "$build_dir/BuildRevision.swift"
 # A source build has no app bundle, so the privacy prompt reads this embedded Info.plist instead.
-cat > "$build_dir/Info.plist" <<'EOF'
+# Its identifier also names the preferences domain; verification builds pass their own to keep yours untouched.
+bundle_id="${BOUGHMATE_BUNDLE_ID:-io.github.chrouos.boughmate.source}"
+cat > "$build_dir/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>io.github.chrouos.boughmate.source</string>
+    <string>$bundle_id</string>
     <key>CFBundleName</key>
     <string>Boughmate</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
