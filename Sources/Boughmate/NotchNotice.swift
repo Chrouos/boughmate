@@ -79,6 +79,7 @@ struct NotchNotice: Equatable {
         guard kind != nil || ["UserPromptSubmit", "Interrupt", "SessionEnd"].contains(event.hook_event_name)
         else { return }
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
+        if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
         if kind == nil {
             DistributedNotificationCenter.default().postNotificationName(
                 agentEvent, object: nil, userInfo: info, deliverImmediately: true
@@ -94,7 +95,6 @@ struct NotchNotice: Equatable {
             turn = event.turn_id.flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString
         }
         info["id"] = "\(event.session_id):\(turn)"
-        if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
         DistributedNotificationCenter.default().postNotificationName(
             agentEvent, object: nil, userInfo: info, deliverImmediately: true
         )
@@ -155,18 +155,39 @@ struct NotchNotices {
         }
     }
 
-    /// Drops notices that arrived at or before the cutoff.
-    /// A notice the person has opened stays until they close it.
+    /// Drops replies that arrived at or before the cutoff.
+    /// A notice the person has opened stays until they close it. An approval stays until its
+    /// session moves on, since the agent is blocked until someone answers.
     mutating func forget(arrivedThrough cutoff: Date) {
-        if let visible, !isReviewing, visible.date <= cutoff { self.visible = nil }
-        if let unread, unread.date <= cutoff { self.unread = nil }
-        waiting.removeAll { $0.date <= cutoff }
+        func expires(_ notice: NotchNotice) -> Bool { notice.kind == .reply && notice.date <= cutoff }
+        if let visible, !isReviewing, expires(visible) { self.visible = nil }
+        if let unread, expires(unread) { self.unread = nil }
+        waiting.removeAll(where: expires)
         if visible == nil && unread == nil { showNext() }
     }
 
-    /// The arrival of the oldest notice that can still expire.
+    /// The arrival of the oldest reply that can still expire.
     var oldestForgettableDate: Date? {
-        ([isReviewing ? nil : visible?.date, unread?.date] + waiting.map(\.date)).compactMap { $0 }.min()
+        ([isReviewing ? nil : visible, unread] + waiting).compactMap { $0 }
+            .filter { $0.kind == .reply }.map(\.date).min()
+    }
+
+    /// Drops the approval a session asked for once the session moves on: a new prompt, an
+    /// interrupt or its end means someone answered it, or no answer is needed any more.
+    /// Returns whether anything changed.
+    @discardableResult
+    mutating func settleApproval(session: String) -> Bool {
+        func settled(_ notice: NotchNotice?) -> Bool { notice?.kind == .approval && notice?.sessionID == session }
+        let before = (visible, unread, waiting.count)
+        if settled(visible) {
+            visible = nil
+            isReviewing = false
+        }
+        if settled(unread) { unread = nil }
+        waiting.removeAll { settled($0) }
+        guard before.0 != visible || before.1 != unread || before.2 != waiting.count else { return false }
+        if visible == nil && unread == nil { showNext() }
+        return true
     }
 
     /// Puts the notice on show away and brings up the next one.

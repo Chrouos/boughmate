@@ -394,3 +394,9 @@
 "下載新版" = "Download";
 "查看發行說明" = "View Release Notes";
 "請先把 Boughmate 移到「應用程式」資料夾，再從那裡打開" = "Move Boughmate to the Applications folder first, then open it from there";
+"要求批准" = "Asked for approval";
+"工作中" = "Working";
+"剛剛" = "Just now";
+"%d 分鐘" = "%d min";
+"%d 小時 %d 分" = "%d h %d min";
+"還有 %d 個工作階段" = "%d more sessions";

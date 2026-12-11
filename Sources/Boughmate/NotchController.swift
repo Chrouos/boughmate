@@ -302,10 +302,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             refreshNotice()
         }
     }
-    @Published private(set) var activeAgentSessions: Set<String> = []
-    /// When each active session started. A session whose end event never arrives (the agent was
-    /// killed, or no Interrupt hook is registered) is dropped after this long so the pet can rest.
-    private var agentSessionStarts: [String: Date] = [:]
+    /// Sessions with a turn under way, by "source:session". A session whose end event never
+    /// arrives (the agent was killed, or no Interrupt hook is registered) is dropped
+    /// `agentSessionTimeout` after its turn started so the pet can rest.
+    @Published private(set) var agentSessions: [String: AgentSession] = [:] {
+        didSet {
+            // The AI usage page lists the sessions, so its height follows their number.
+            if oldValue.count != agentSessions.count, isExpanded, selectedTab == .aiUsage { positionPanel() }
+        }
+    }
+    var activeAgentSessions: Set<String> { Set(agentSessions.keys) }
     private var agentSessionExpiry: Task<Void, Never>?
     static let agentSessionTimeout: TimeInterval = 3 * 60 * 60
     /// The collapsed notch opens the detail banner only when the notification is selected.
@@ -456,16 +462,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Drops sessions that outlived the timeout, then waits for the next one to expire.
     func expireAgentSessions(now: Date = .now) {
-        let expired = agentSessionStarts.filter { now.timeIntervalSince($0.value) >= Self.agentSessionTimeout }.map(\.key)
+        let expired = agentSessions.values.filter { now.timeIntervalSince($0.started) >= Self.agentSessionTimeout }.map(\.id)
         guard !expired.isEmpty else { return }
-        for key in expired { agentSessionStarts[key] = nil }
-        activeAgentSessions.subtract(expired)
+        for key in expired { agentSessions[key] = nil }
+        if expired.reduce(false, { notices.settleApproval(session: $1) || $0 }) { refreshNotice() }
     }
 
     private func scheduleAgentSessionExpiry() {
         agentSessionExpiry?.cancel()
         agentSessionExpiry = nil
-        guard let oldest = agentSessionStarts.values.min() else { return }
+        guard let oldest = agentSessions.values.map(\.started).min() else { return }
         let delay = max(1, oldest.addingTimeInterval(Self.agentSessionTimeout).timeIntervalSinceNow)
         agentSessionExpiry = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
@@ -516,19 +522,32 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let source = (event.userInfo?["source"] as? String).flatMap(NotchNotice.Source.init(rawValue:)) ?? .codex
         lastAgentEventDates[source] = .now
         defaults.set(Date.now.timeIntervalSince1970, forKey: "notifications.lastEvent." + source.rawValue)
+        let project = (event.userInfo?["project"] as? String).flatMap { name in
+            name.isEmpty || name.count > NotchNotice.projectNameLimit ? nil : name
+        }
         if let session = event.userInfo?["session"] as? String, !session.isEmpty, session.utf8.count <= 256 {
             let key = source.rawValue + ":" + session
             switch rawKind {
             case "UserPromptSubmit":
-                if !activeAgentSessions.contains(key) { activeAgentSessions.insert(key) }
-                agentSessionStarts[key] = .now
+                agentSessions[key] = AgentSession(id: key, source: source, project: project, state: .working,
+                                                  started: .now, lastEvent: .now)
+                scheduleAgentSessionExpiry()
+            case "PermissionRequest":
+                // A turn that began before Boughmate opened is still under way.
+                var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project,
+                                                                 state: .working, started: .now, lastEvent: .now)
+                asking.state = .askedForApproval
+                asking.lastEvent = .now
+                asking.project = project ?? asking.project
+                agentSessions[key] = asking
                 scheduleAgentSessionExpiry()
             case "Stop", "Interrupt", "SessionEnd":
-                if activeAgentSessions.contains(key) { activeAgentSessions.remove(key) }
-                agentSessionStarts[key] = nil
+                agentSessions[key] = nil
                 scheduleAgentSessionExpiry()
             default: break
             }
+            // Any later event from the session means the approval was answered or is no longer needed.
+            if rawKind != "PermissionRequest", notices.settleApproval(session: key) { refreshNotice() }
         }
         guard let id = event.userInfo?["id"] as? String, !id.isEmpty, id.utf8.count <= 256,
               let kind = NotchNotice.Kind(rawValue: rawKind) else { return }
@@ -538,9 +557,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard codexNoticesEnabled else { return }
         case .claude:
             guard claudeNoticesEnabled else { return }
-        }
-        let project = (event.userInfo?["project"] as? String).flatMap { name in
-            name.isEmpty || name.count > NotchNotice.projectNameLimit ? nil : name
         }
         receiveNotice(id: id, kind: kind, source: source, project: project)
     }
@@ -2024,7 +2040,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             pageHeight = NotchCalendarView.contentHeight
         case .aiUsage:
             pageWidth = 488
-            pageHeight = NotchAIUsageView.contentHeight
+            pageHeight = NotchAIUsageView.contentHeight(sessionCount: agentSessions.count)
         case .status:
             pageWidth = 520
             pageHeight = NotchStatusView.contentHeight

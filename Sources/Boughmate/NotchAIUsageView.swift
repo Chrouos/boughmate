@@ -6,6 +6,18 @@ struct NotchAIUsageView: View {
     /// Two services side by side do not fit the panel width, so each card stacks its readings
     /// below the name; this height shows both cards without scrolling.
     static let contentHeight: CGFloat = 230
+    /// Sessions past this many are counted in one more row instead of listed.
+    static let sessionRowLimit = 4
+    private static let sessionRowHeight: CGFloat = 22
+    private static let sessionRowSpacing: CGFloat = 4
+
+    /// The page grows by the sessions card, so the services below it never scroll out of view.
+    static func contentHeight(sessionCount: Int) -> CGFloat {
+        guard sessionCount > 0 else { return contentHeight }
+        let rows = CGFloat(min(sessionCount, sessionRowLimit) + (sessionCount > sessionRowLimit ? 1 : 0))
+        // Card padding, the rows, and the gap before the services.
+        return contentHeight + 16 + rows * sessionRowHeight + (rows - 1) * sessionRowSpacing + 10
+    }
     static let tint = Color(red: 0.57, green: 0.88, blue: 0.75)
     static let claudeTint = Color(red: 1, green: 0.66, blue: 0.48)
 
@@ -29,6 +41,7 @@ struct NotchAIUsageView: View {
     var rows: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 10) {
+                if !controller.agentSessions.isEmpty { sessionsCard(now: context.date) }
                 codexRow(now: context.date)
                 claudeRow(now: context.date)
             }
@@ -112,6 +125,61 @@ struct NotchAIUsageView: View {
                 }
             }
         }
+    }
+
+    /// The turns under way, so someone back at the desk sees which agent waits for them.
+    private func sessionsCard(now: Date) -> some View {
+        let sessions = AgentSession.ordered(controller.agentSessions.values)
+        let shown = sessions.prefix(Self.sessionRowLimit)
+        let asking = sessions.contains { $0.state == .askedForApproval }
+        let shape = RoundedRectangle(cornerRadius: 14)
+        return VStack(alignment: .leading, spacing: Self.sessionRowSpacing) {
+            ForEach(shown) { session in sessionRow(session, now: now) }
+            if sessions.count > shown.count {
+                Text(verbatim: language.format("還有 %d 個工作階段", sessions.count - shown.count))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(height: Self.sessionRowHeight)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(asking ? StatusTone.warning.cardFill : .white.opacity(0.05), in: shape)
+        .overlay { shape.strokeBorder(asking ? StatusTone.warning.cardBorder : .white.opacity(0.1)).allowsHitTesting(false) }
+    }
+
+    private func sessionRow(_ session: AgentSession, now: Date) -> some View {
+        let asking = session.state == .askedForApproval
+        let tint = session.source == .codex ? Self.tint : Self.claudeTint
+        let name = session.project ?? session.source.name
+        // No event says when an approval was answered, so the row reports the last event, not a live state.
+        let state = language.text(asking ? "要求批准" : "工作中")
+        let elapsed = AgentSession.elapsed(since: session.lastEvent, now: now, language: language)
+        return HStack(spacing: 8) {
+            Image(systemName: session.source.icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 18, height: 18)
+                .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 5))
+                .accessibilityHidden(true)
+            Text(verbatim: name)
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .truncationMode(.middle)
+            Spacer(minLength: 6)
+            Text(verbatim: state)
+                .font(.system(size: 11, weight: asking ? .semibold : .regular))
+                .foregroundStyle(asking ? StatusTone.warning.tint : .white.opacity(0.72))
+                .fixedSize()
+            Text(verbatim: elapsed)
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.55))
+                .fixedSize()
+        }
+        .lineLimit(1)
+        .frame(height: Self.sessionRowHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([session.source.name, name, state, elapsed].joined(separator: ", "))
     }
 
     // MARK: Pieces

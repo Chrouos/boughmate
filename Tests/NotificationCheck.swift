@@ -72,6 +72,42 @@ enum NotificationCheck {
         precondition(queue.visible == resolved && queue.waiting == [finished], "dismissing shows the next notice")
         queue.forget(arrivedThrough: .now.addingTimeInterval(60))
         precondition(queue.current == nil && queue.waiting.isEmpty && queue.oldestForgettableDate == nil)
+
+        // An approval outlives the reply lifetime: the agent is blocked until someone answers.
+        var away = NotchNotices()
+        let asking = NotchNotice(id: "w:1", source: .claude, date: .now.addingTimeInterval(-600), kind: .approval)
+        let done = NotchNotice(id: "x:1", source: .codex, date: .now.addingTimeInterval(-600))
+        precondition(away.receive(asking) && away.receive(done))
+        away.expire()
+        precondition(away.oldestForgettableDate == done.date, "only the reply counts toward the lifetime")
+        away.forget(arrivedThrough: .now.addingTimeInterval(-60))
+        precondition(away.unread == asking && away.waiting.isEmpty, "the approval is still there after the lifetime")
+        precondition(!away.settleApproval(session: "codex:w"), "another source's session settles nothing")
+        precondition(away.settleApproval(session: "claude:w") && away.current == nil,
+                     "the session's next event settles its approval")
+        let firstAsk = NotchNotice(id: "y:1", source: .codex, date: .now, kind: .approval)
+        let secondAsk = NotchNotice(id: "z:1", source: .claude, date: .now, kind: .approval)
+        precondition(away.receive(firstAsk) && away.receive(secondAsk) && away.waiting == [firstAsk])
+        precondition(away.settleApproval(session: "claude:z") && away.visible == firstAsk && away.waiting.isEmpty,
+                     "settling the approval on show brings up the next one")
+
+        // The sessions list puts approvals first, then the latest event.
+        let older = AgentSession(id: "codex:a", source: .codex, project: "api", state: .working,
+                                 started: .now.addingTimeInterval(-900), lastEvent: .now.addingTimeInterval(-300))
+        let newer = AgentSession(id: "claude:b", source: .claude, project: nil, state: .working,
+                                 started: .now, lastEvent: .now)
+        let blockedSession = AgentSession(id: "claude:c", source: .claude, project: "web", state: .askedForApproval,
+                                          started: .now.addingTimeInterval(-1200), lastEvent: .now.addingTimeInterval(-600))
+        precondition(AgentSession.ordered([older, newer, blockedSession]).map(\.id) == ["claude:c", "claude:b", "codex:a"])
+        let now = Date.now
+        precondition(AgentSession.elapsed(since: now.addingTimeInterval(-20), now: now, language: .traditionalChinese) == "剛剛")
+        precondition(AgentSession.elapsed(since: now.addingTimeInterval(-720), now: now, language: .traditionalChinese) == "12 分鐘")
+        precondition(AgentSession.elapsed(since: now.addingTimeInterval(-3900), now: now, language: .traditionalChinese) == "1 小時 5 分")
+        precondition(NotchAIUsageView.contentHeight(sessionCount: 0) == NotchAIUsageView.contentHeight)
+        precondition(NotchAIUsageView.contentHeight(sessionCount: 2) > NotchAIUsageView.contentHeight(sessionCount: 1))
+        precondition(NotchAIUsageView.contentHeight(sessionCount: 9) ==
+                     NotchAIUsageView.contentHeight(sessionCount: NotchAIUsageView.sessionRowLimit + 1),
+                     "past the limit the extra sessions share one row")
         var crowd = NotchNotices()
         for index in 0...NotchNotices.waitingLimit + 1 {
             crowd.receive(NotchNotice(id: "s\(index):1", source: .codex, date: .now.addingTimeInterval(Double(index))))

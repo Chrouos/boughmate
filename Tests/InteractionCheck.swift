@@ -597,6 +597,34 @@ enum InteractionCheck {
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.activeAgentSessions.isEmpty, "interrupting a turn stops pet activity")
+
+        // An approval stays past the reply lifetime and the sessions list shows who asked.
+        controller.dismissNotice()
+        NotchNotice.postCodexEvent(input: Data(
+            #"{"hook_event_name":"UserPromptSubmit","session_id":"away","cwd":"/tmp/away-project"}"#.utf8))
+        NotchNotice.postCodexEvent(input: Data(
+            #"{"hook_event_name":"PermissionRequest","session_id":"away","turn_id":"t1","cwd":"/tmp/away-project"}"#.utf8))
+        for _ in 0..<200 where controller.notices.current?.id != "away:t1" {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        let asking = controller.agentSessions["codex:away"]
+        check(asking?.state == .askedForApproval && asking?.project == "away-project" &&
+              controller.notices.current?.kind == .approval,
+              "an approval marks its session and names the project the prompt came from")
+        var later = controller.notices
+        later.forget(arrivedThrough: .now.addingTimeInterval(NotchController.noticeLifetime))
+        check(later.current?.id == "away:t1", "the approval outlives the reply lifetime")
+        controller.selectedTab = .aiUsage
+        if !controller.isExpanded { controller.toggle() }
+        let listedHeight = controller.shapeSize.height
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"away"}"#.utf8))
+        for _ in 0..<200 where controller.agentSessions["codex:away"] != nil {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.agentSessions.isEmpty && controller.notices.current == nil,
+              "the session's next event settles its approval and leaves the list")
+        check(controller.shapeSize.height < listedHeight, "the AI usage page shrinks when the last session leaves")
+        controller.toggle()
         controller.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
         outsideWindow.orderOut(nil)
         panel.orderOut(nil)
