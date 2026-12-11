@@ -6,12 +6,21 @@ build_dir=$(mktemp -d)
 touch "$build_dir/started"
 # Each check keeps its preferences in a throwaway suite. Emptying a suite still leaves its file
 # behind, and a failed check exits before emptying it, so remove the files this run wrote.
+# cfprefsd writes an emptied suite's file a few seconds after its check exits, so the files are
+# removed again once that has happened, in the background so the run does not wait for it.
 remove_check_preferences() {
-    find "$HOME/Library/Preferences" -maxdepth 1 -type f \
-        \( -name 'Boughmate.check.*.plist' -o -name 'Boughmate.pages.*.plist' \
-           -o -name 'Boughmate.preview.*.plist' -o -name 'Boughmate.screenshots.*.plist' \) \
-        -newer "$build_dir/started" -delete 2>/dev/null || true
+    local marker
+    marker=$(mktemp)
+    touch -r "$build_dir/started" "$marker"
     rm -rf "$build_dir"
+    sweep() {
+        find "$HOME/Library/Preferences" -maxdepth 1 -type f \
+            \( -name 'Boughmate.check.*.plist' -o -name 'Boughmate.pages.*.plist' \
+               -o -name 'Boughmate.preview.*.plist' -o -name 'Boughmate.screenshots.*.plist' \) \
+            -newer "$marker" -delete 2>/dev/null || true
+    }
+    sweep
+    (sleep 10; sweep; rm -f "$marker") </dev/null >/dev/null 2>&1 &
 }
 trap remove_check_preferences EXIT
 mkdir -p .build
