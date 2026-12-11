@@ -563,6 +563,7 @@ enum InteractionCheck {
         check(controller.petWidth == petWidth && controller.noticeBannerSpace > 0,
               "opening a notice preserves the pet next to the detail banner")
         controller.dismissNotice()
+        await checkMeetingBanner(controller, check: check)
         NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
         for _ in 0..<200 where controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))
@@ -586,6 +587,53 @@ enum InteractionCheck {
         outsideWindow.orderOut(nil)
         panel.orderOut(nil)
         if failures > 0 { exit(1) }
+    }
+
+    /// The banner below the collapsed bar before a meeting, with sample events so EventKit is
+    /// never read. The half-minute timeout is left out to keep the check quick.
+    @MainActor
+    private static func checkMeetingBanner(_ controller: NotchController, check: (Bool, String) -> Void) async {
+        if controller.isExpanded { controller.toggle() }
+        func meeting(_ id: String, in seconds: TimeInterval) -> CalendarAgenda {
+            let start = Date.now + seconds
+            return CalendarAgenda(events: [CalendarEvent(id: id, title: id, start: start, end: start + 1800)])
+        }
+        // Samples first, so switching the reminder on never reads the real calendar.
+        controller.calendarModel.showSample(CalendarAgenda())
+        controller.meetingReminderEnabled = true
+        controller.meetingReminderLead = 5
+        controller.calendarModel.showSample(meeting("banner-standup", in: 210))
+        check(controller.meetingBanner?.id == "banner-standup" && controller.showsCompactMeeting &&
+              controller.noticeBannerSpace > 0,
+              "a meeting within the lead shows its banner below the bar beside the badge")
+        controller.testNotice()
+        check(controller.meetingBanner?.id == "banner-standup" && controller.noticeBannerSpace > 0,
+              "an agent's notice does not push the meeting banner aside")
+        controller.dismissNotice()
+        controller.dismissMeetingBanner()
+        check(controller.meetingBanner == nil && controller.noticeBannerSpace == 0 && controller.showsCompactMeeting,
+              "dismissing the banner releases its space and keeps the badge")
+        controller.updateMeetingReminder()
+        check(controller.meetingBanner == nil, "a meeting is announced once")
+
+        controller.meetingReminderLead = 1
+        controller.calendarModel.showSample(meeting("banner-review", in: 210))
+        check(controller.meetingBanner == nil && !controller.showsCompactMeeting,
+              "a meeting beyond a shorter lead is not reminded of yet")
+        controller.meetingReminderLead = 5
+        check(controller.meetingBanner?.id == "banner-review" && controller.showsCompactMeeting,
+              "a longer lead reminds of it straight away")
+        controller.calendarModel.showSample(CalendarAgenda())
+        check(controller.meetingBanner == nil && !controller.showsCompactMeeting && controller.noticeBannerSpace == 0,
+              "a meeting moved away takes its banner and badge with it")
+
+        controller.calendarModel.showSample(meeting("banner-sync", in: 210))
+        controller.showCalendar()
+        check(controller.isExpanded && controller.selectedTab == .calendar && controller.meetingBanner == nil,
+              "clicking the badge opens the Calendar page and puts the banner away")
+        controller.toggle()
+        controller.calendarModel.showSample(CalendarAgenda())
+        controller.meetingReminderEnabled = false
     }
 
     @MainActor
