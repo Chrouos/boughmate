@@ -688,7 +688,8 @@ enum InteractionCheck {
         controller.toggle()
 
         // A nearly spent quota is announced when it resets; one with room to spare is not.
-        let resetsAt = Date.now.addingTimeInterval(3600)
+        // Whole seconds, as Claude Code reports them; a fraction can come back from the file a hair later.
+        let resetsAt = Date(timeIntervalSince1970: (Date.now.timeIntervalSince1970 + 3600).rounded())
         let usageFile = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: usageFile) }
         try? ClaudeUsage.save(ClaudeUsage.Snapshot(updatedAt: .now, windows: [
