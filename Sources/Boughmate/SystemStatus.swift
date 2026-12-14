@@ -236,8 +236,11 @@ final class SystemStatus: ObservableObject {
     }
 }
 
+/// How a reading is doing. A healthy reading takes its page's colour: `normal` is the status
+/// page's blue and `ample`, a quota with room left, is AI Usage's mint. Warnings and critical
+/// readings are yellow and red wherever they appear.
 enum StatusTone {
-    case unavailable, normal, warning, critical
+    case unavailable, normal, ample, warning, critical
 
     var isAlert: Bool { self == .warning || self == .critical }
 

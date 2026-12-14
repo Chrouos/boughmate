@@ -260,7 +260,8 @@ extension StatusTone {
     var tint: Color {
         switch self {
         case .unavailable: .white.opacity(0.55)
-        case .normal: Color(red: 0.48, green: 0.86, blue: 0.64)
+        case .normal: NotchStatusView.tint
+        case .ample: NotchAIUsageView.tint
         case .warning: Color(red: 1, green: 0.81, blue: 0.38)
         case .critical: Color(red: 1, green: 0.43, blue: 0.47)
         }

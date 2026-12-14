@@ -201,7 +201,7 @@ struct NotchView: View {
                     // Each app page washes the panel in its own colour; the layers cross-fade on tab changes.
                     ZStack {
                         ForEach(NotchTab.apps, id: \.self) { app in
-                            outline.fill(LinearGradient(colors: [.clear, pageTint(app).opacity(0.10)],
+                            outline.fill(LinearGradient(colors: [pageTint(app).opacity(0.05), pageTint(app).opacity(0.2)],
                                                         startPoint: .top, endPoint: .bottom))
                                 .opacity(controller.isExpanded && controller.selectedTab == app ? 1 : 0)
                         }

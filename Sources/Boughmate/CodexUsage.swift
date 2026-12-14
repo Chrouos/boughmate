@@ -172,7 +172,7 @@ extension StatusTone {
     static func codex(_ usedPercent: Double?) -> Self {
         guard let usedPercent else { return .unavailable }
         if usedPercent >= 90 { return .critical }
-        return usedPercent >= 80 ? .warning : .normal
+        return usedPercent >= 80 ? .warning : .ample
     }
 }
 
