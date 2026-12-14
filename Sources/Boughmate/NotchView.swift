@@ -264,6 +264,9 @@ struct NotchView: View {
                 let diameter = controller.compactDiscDiameter
                 // The countdown sits outermost so the record keeps its place against the bar.
                 HStack(spacing: controller.compactDiscGap) {
+                    if controller.showsCompactKeepAwake {
+                        CompactKeepAwakeButton(keepAwake: controller.keepAwake, language: language, diameter: diameter)
+                    }
                     if let meeting = controller.meetingReminder {
                         CompactMeetingButton(event: meeting, language: language, diameter: diameter,
                                              isVisible: controller.canReadPanel && !controller.isTucked,

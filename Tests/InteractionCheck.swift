@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.pwr_mgt
 import SwiftUI
 
 @main
@@ -38,7 +39,7 @@ enum InteractionCheck {
         func menuItem(_ title: String) -> NSMenuItem? { menu?.items.first { $0.title == title } }
         check(statusItem?.button?.image != nil &&
               menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ==
-                ["展開面板", "計時器", "設定⋯", "同步歌詞（LRCLIB）", "提示音", "結束 Boughmate"] &&
+                ["展開面板", "計時器", "保持喚醒", "設定⋯", "同步歌詞（LRCLIB）", "提示音", "結束 Boughmate"] &&
               menuItem("設定⋯")?.target === controller, "status item has quick actions, Settings and Quit")
         let timerMenu = menuItem("計時器")?.submenu
         check(timerMenu?.items.filter { !$0.isSeparatorItem }.map(\.title)
@@ -59,6 +60,7 @@ enum InteractionCheck {
             check(menu.item(at: 0)?.title == "收合面板", "the panel item follows the panel")
             controller.toggle()
             menu.delegate?.menuNeedsUpdate?(menu)
+            await checkKeepAwake(controller, menu: menu, item: menuItem("保持喚醒"), app: app, check: check)
         }
         let lyricsItem = menuItem("同步歌詞（LRCLIB）")
         check(lyricsItem?.state == .off && lyricsItem?.action != nil && lyricsItem?.target === controller,
@@ -756,5 +758,46 @@ enum InteractionCheck {
                 (bitmap.colorAt(x: x, y: y)?.redComponent ?? 0) > 0.35
             }
         }
+    }
+
+    /// Whether this process holds an assertion that keeps the display awake, as the system reports it.
+    static func holdsDisplayAssertion() -> Bool {
+        var byProcess: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&byProcess) == kIOReturnSuccess,
+              let all = byProcess?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return false }
+        return (all[NSNumber(value: getpid())] ?? []).contains {
+            $0[kIOPMAssertionTypeKey] as? String == kIOPMAssertPreventUserIdleDisplaySleep
+        }
+    }
+
+    @MainActor
+    static func checkKeepAwake(_ controller: NotchController, menu: NSMenu, item: NSMenuItem?, app: NSApplication,
+                               check: (Bool, String) -> Void) async {
+        let space = controller.compactDiscSpace
+        let choices = item?.submenu?.items.map(\.title)
+        check(choices == ["30 分鐘", "1 小時", "2 小時", "一直開"] && item?.state == .off && !holdsDisplayAssertion(),
+              "keep awake offers its lengths and starts off")
+        if let hour = item?.submenu?.items.first(where: { $0.title == "1 小時" }), let action = hour.action {
+            _ = app.sendAction(action, to: hour.target, from: hour)
+        }
+        menu.delegate?.menuNeedsUpdate?(menu)
+        check(holdsDisplayAssertion() && controller.compactDiscSpace > space && item?.state == .on
+              && item?.submenu?.items.first?.title.hasPrefix("保持喚醒到 ") == true,
+              "an hour keeps the display awake and shows a cup beside the bar")
+        controller.keepAwake.turnOn(for: nil)
+        check(holdsDisplayAssertion() && controller.keepAwake.status(language: controller.settingsLanguage) == "保持喚醒中",
+              "until turned off replaces the end and keeps the assertion")
+        controller.keepAwake.turnOn(for: 0.2)
+        for _ in 0..<40 where controller.keepAwake.isOn { try? await Task.sleep(for: .milliseconds(25)) }
+        check(!controller.keepAwake.isOn && !holdsDisplayAssertion() && controller.compactDiscSpace == space,
+              "the end releases the assertion and gives the bar its space back")
+        controller.keepAwake.turnOn(for: nil)
+        if let off = item?.submenu.flatMap({ submenu -> NSMenuItem? in
+            menu.delegate?.menuNeedsUpdate?(menu)
+            return submenu.items.first { $0.title == "關閉" }
+        }), let action = off.action {
+            _ = app.sendAction(action, to: off.target, from: off)
+        }
+        check(!controller.keepAwake.isOn && !holdsDisplayAssertion(), "turning off from the menu releases the assertion")
     }
 }

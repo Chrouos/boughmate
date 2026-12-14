@@ -445,3 +445,11 @@
 "Codex 或 Claude Code 正在處理時，收合的瀏海左側出現助理的圖示，等待批准時轉黃。點一下打開 AI 額度頁的工作階段列表。" = "While Codex or Claude Code is working, its icon appears left of the collapsed notch and turns yellow when it waits for approval. Click it to see the sessions on the AI Usage page.";
 "%d 個工作階段進行中" = "%d sessions at work";
 "%@，展開 AI 額度" = "%@, open AI Usage";
+
+/* Keep awake */
+"保持喚醒" = "Keep Awake";
+"一直開" = "Until Turned Off";
+"%d 小時" = "%d hr";
+"保持喚醒到 %@" = "Awake until %@";
+"保持喚醒中" = "Keeping awake";
+"%@，按一下關閉" = "%@. Click to turn off";

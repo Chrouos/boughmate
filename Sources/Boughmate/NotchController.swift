@@ -762,10 +762,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var showsCompactTimer: Bool { countdown.timer.isActive }
     var showsCompactAgents: Bool { compactAgentsEnabled && !agentSessions.isEmpty }
+    var showsCompactKeepAwake: Bool { keepAwake.isOn }
     var showsCompactMeeting: Bool { meetingReminder != nil }
     var showsCompactLeading: Bool { compactLeadingCount > 0 }
     private var compactLeadingCount: Int {
-        (showsCompactMeeting ? 1 : 0) + (showsCompactAgents ? 1 : 0) + (showsCompactTimer ? 1 : 0)
+        (showsCompactKeepAwake ? 1 : 0) + (showsCompactMeeting ? 1 : 0) + (showsCompactAgents ? 1 : 0)
+            + (showsCompactTimer ? 1 : 0)
             + (showsCompactDisc ? 1 : 0)
     }
 
@@ -773,6 +775,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// The countdown, observed by the views that show it.
     let countdown: TimerModel
+    /// Keeps the Mac awake for a while, from the menu bar.
+    let keepAwake = KeepAwake()
 
     /// The coming events, read once a calendar view appears, or at launch for the reminder.
     let calendarModel = CalendarModel()
@@ -1330,6 +1334,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var lyricsMenuItem: NSMenuItem?
     private var panelMenuItem: NSMenuItem?
     private var timerMenuItem: NSMenuItem?
+    private var keepAwakeMenuItem: NSMenuItem?
     private var soundsMenuItem: NSMenuItem?
     private var displayID: NSNumber?
     private var displayOptionsByNumber: [NSNumber: DisplayOption] = [:]
@@ -1518,6 +1523,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if !self.isExpanded { self.updatePanelSize() }
         }
         calendarModel.onChange = { [weak self] in self?.updateMeetingReminder() }
+        keepAwake.onChange = { [weak self] in
+            guard let self else { return }
+            self.objectWillChange.send()
+            if !self.isExpanded { self.updatePanelSize() }
+        }
         countdown.onFinish = { [weak self] in
             self?.sounds.play(.timer)
             self?.peek()
@@ -1682,6 +1692,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         timerItem.submenu = NSMenu()
         menu.addItem(timerItem)
         timerMenuItem = timerItem
+        let keepAwakeItem = NSMenuItem(title: settingsLanguage.text("保持喚醒"), action: nil, keyEquivalent: "")
+        keepAwakeItem.submenu = NSMenu()
+        menu.addItem(keepAwakeItem)
+        keepAwakeMenuItem = keepAwakeItem
         updateDynamicMenuItems()
         menu.addItem(.separator())
         let settings = NSMenuItem(title: settingsLanguage.text("設定⋯"), action: #selector(showSettings), keyEquivalent: ",")
@@ -1712,6 +1726,24 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func updateDynamicMenuItems() {
         let language = settingsLanguage
         panelMenuItem?.title = language.text(isExpanded ? "收合面板" : "展開面板")
+        if let submenu = keepAwakeMenuItem?.submenu {
+            submenu.removeAllItems()
+            keepAwakeMenuItem?.state = keepAwake.isOn ? .on : .off
+            if let status = keepAwake.status(language: language) {
+                submenu.addItem(withTitle: status, action: nil, keyEquivalent: "").isEnabled = false
+                let off = NSMenuItem(title: language.text("關閉"), action: #selector(turnOffKeepAwake), keyEquivalent: "")
+                off.target = self
+                submenu.addItem(off)
+                submenu.addItem(.separator())
+            }
+            for (index, duration) in KeepAwake.choices.enumerated() {
+                let item = NSMenuItem(title: KeepAwake.title(duration, language: language),
+                                      action: #selector(keepAwakeFromMenu(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = index
+                submenu.addItem(item)
+            }
+        }
         guard let submenu = timerMenuItem?.submenu else { return }
         submenu.removeAllItems()
         let timer = countdown.timer
@@ -1760,6 +1792,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc private func togglePanelFromMenu() { toggle() }
+
+    @objc private func keepAwakeFromMenu(_ item: NSMenuItem) {
+        keepAwake.turnOn(for: KeepAwake.choices[item.tag])
+    }
+
+    @objc private func turnOffKeepAwake() { keepAwake.turnOff() }
 
     @objc private func startTimerPreset(_ item: NSMenuItem) {
         guard let seconds = item.representedObject as? TimeInterval else { return }
