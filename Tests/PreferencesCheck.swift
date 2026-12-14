@@ -160,6 +160,8 @@ enum PreferencesCheck {
                      "a quarter turn adds fifteen minutes and half a minute waits for more")
         precondition(CountdownTimer.turned(98, by: 360) == 99 && CountdownTimer.turned(2, by: -360) == 1,
                      "turning stops at 1 and 99 minutes")
+        precondition(TimerDial.knobAngle(15 * 60) == 90 && TimerDial.knobAngle(60 * 60) == 0 &&
+                     TimerDial.knobAngle(75 * 60) == 90, "the knob sits where the length ends on its lap")
         // The collapsed badge redraws about once per degree of its slice, on time for each minute,
         // and every second in the last minute.
         precondition(CountdownSchedule.step(for: 25 * 60) == 4 && CountdownSchedule.step(for: 60 * 60) == 10 &&

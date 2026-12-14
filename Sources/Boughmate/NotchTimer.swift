@@ -313,10 +313,10 @@ struct TimerDial: View {
             }
             Circle()
                 .fill(.white)
-                .frame(width: 11, height: 11)
+                .frame(width: 13, height: 13)
                 .shadow(color: .black.opacity(0.5), radius: 1.5)
                 .offset(y: -radius)
-                .rotationEffect(.degrees(lap.truncatingRemainder(dividingBy: 1) * 360))
+                .rotationEffect(.degrees(Self.knobAngle(duration)))
             VStack(spacing: 0) {
                 Text(verbatim: CountdownTimer.clock(duration))
                     .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
@@ -335,7 +335,7 @@ struct TimerDial: View {
         .contentShape(Circle())
         .gesture(drag)
         .background(TimerDialWheel { countdown.adjust(by: $0) })
-        .help(language.text("拖曳圓環或捲動來調整，一圈是 60 分鐘"))
+        .help(language.text("按住圓環上的白點轉動，或捲動來調整，一圈是 60 分鐘"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(language.text("計時長度"))
         .accessibilityValue(CountdownTimer.clock(duration))
@@ -358,6 +358,15 @@ struct TimerDial: View {
                     self.lastAngle.wrappedValue = lastAngle
                 }
                 let center = CGPoint(x: diameter / 2, y: diameter / 2)
+                // Only a drag that starts on the knob turns the dial, so the knob stays under the
+                // pointer instead of jumping by however far from it the drag began.
+                if turning == nil, lastAngle == nil {
+                    let knob = Self.knobAngle(countdown.timer.duration) * .pi / 180
+                    let radius = (diameter - Self.lineWidth) / 2
+                    let point = CGPoint(x: center.x + radius * sin(knob), y: center.y - radius * cos(knob))
+                    guard hypot(value.startLocation.x - point.x, value.startLocation.y - point.y) <= Self.knobReach
+                    else { return }
+                }
                 // Near the middle the angle swings wildly with each point, so it only steers there.
                 guard hypot(value.location.x - center.x, value.location.y - center.y) > 10 else {
                     lastAngle = nil
@@ -388,6 +397,16 @@ struct TimerDial: View {
                 turning.wrappedValue = nil
                 lastAngle.wrappedValue = nil
             }
+    }
+
+    /// How far from the knob's centre a drag may start: a little past its edge, still clear of the
+    /// clock in the middle.
+    private static let knobReach: CGFloat = 14
+
+    /// Where the knob sits on its lap, in degrees clockwise from twelve o'clock.
+    static func knobAngle(_ duration: TimeInterval) -> Double {
+        let laps = duration / 60 / CountdownTimer.minutesPerTurn
+        return (laps > 1 ? laps - 1 : laps).truncatingRemainder(dividingBy: 1) * 360
     }
 
     /// Degrees clockwise from twelve o'clock.
