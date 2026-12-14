@@ -147,7 +147,7 @@ struct NotchTimerView: View {
             if let focus = timer.focus {
                 primaryButton(Self.nextTitle(focus, language: language),
                               icon: focus.isBreak ? "brain.head.profile" : "cup.and.saucer.fill",
-                              tint: Self.tint(for: CountdownTimer(duration: 0, focus: focus.next))) {
+                              tint: focus.next.isBreak ? Self.breakTint : Self.tint) {
                     countdown.advance()
                 }
             } else {
@@ -156,8 +156,7 @@ struct NotchTimerView: View {
         case .idle:
             EmptyView()
         }
-        secondaryButton(timer.state == .finished || timer.focus != nil ? language.text(timer.focus == nil ? "完成" : "結束")
-                        : language.text("取消"),
+        secondaryButton(language.text(timer.focus != nil ? "結束" : timer.state == .finished ? "完成" : "取消"),
                         action: countdown.reset)
     }
 
