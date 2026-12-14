@@ -296,6 +296,29 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         petsReloadedAt = .now
         positionPanel()
     }
+
+    /// Adds a pet from a file the person picked or dropped, and shows it straight away.
+    @discardableResult
+    func installPet(from file: URL, into directory: URL = NotchPetCatalog.userDirectory) throws -> NotchPetDefinition {
+        let pet = try NotchPetCatalog.install(file, into: directory)
+        reloadPets(from: directory)
+        selectedPetID = pet.id
+        petEnabled = true
+        return pet
+    }
+    /// Agents' notices arrive without a sound or a banner while a meeting with a link is under
+    /// way, since a shared screen shows the banner and the project name to everyone.
+    @Published var quietInMeetings: Bool {
+        didSet { defaults.set(quietInMeetings, forKey: "notifications.quietInMeetings") }
+    }
+
+    /// A calendar event with a meeting link is in progress. Uses the events meeting reminders
+    /// already loaded, so nothing more is read; without reminders this is never true.
+    func isInMeeting(at now: Date = .now) -> Bool {
+        meetingReminderEnabled && calendarModel.access == .granted &&
+            calendarModel.agenda.timed.contains { $0.meeting != nil && $0.isInProgress(at: now) }
+    }
+
     @Published var automaticNoticeBanner: Bool {
         didSet {
             defaults.set(automaticNoticeBanner, forKey: "notifications.automaticBanner")
@@ -355,7 +378,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
     @Published private(set) var codexUsageUpdatedAt: Date? {
         // A new reading can add or drop a pace line, which changes the AI usage page's height.
-        didSet { if isExpanded, selectedTab == .aiUsage { positionPanel() } }
+        didSet {
+            if isExpanded, selectedTab == .aiUsage { positionPanel() }
+            scheduleQuotaResets()
+        }
     }
     /// The latest refresh failed while an earlier reading is still shown; the reading stays so a
     /// brief outage does not blank the gauges.
@@ -370,7 +396,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var closingNotice: NotchNotice?
 
     var showsCompletionNotice: Bool {
-        notices.visible?.kind == .reply && !notices.isReviewing
+        notices.visible.map { $0.kind != .approval } == true && !notices.isReviewing
     }
 
     var noticeExitDuration: TimeInterval {
@@ -465,9 +491,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source, project: String? = nil,
                                appID: String? = nil) {
         var updated = notices
-        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID)
+        let quiet = quietInMeetings && isInMeeting()
+        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID,
+                                 isQuiet: quiet)
         guard updated.receive(notice) else { return }
-        sounds.play(kind == .approval ? .approval : .reply)
+        if !quiet { sounds.play(kind == .approval ? .approval : .reply) }
         let changedVisibleNotice = notices.visible != updated.visible
         cancelNoticeExit()
         notices = updated
@@ -499,7 +527,57 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// The last limits Claude Code reported, shared by AI Usage and the Home card.
     @Published private(set) var claudeUsage: ClaudeUsage.Snapshot? {
-        didSet { if isExpanded, selectedTab == .aiUsage { positionPanel() } }
+        didSet {
+            if isExpanded, selectedTab == .aiUsage { positionPanel() }
+            scheduleQuotaResets()
+        }
+    }
+
+    // MARK: Quota resets
+
+    /// A window this full when last read gets a notice the moment it resets; resets of quotas
+    /// with room to spare pass quietly.
+    static let quotaResetThreshold: Double = 90
+    /// The resets waiting to be announced, by notice id.
+    private(set) var armedQuotaResets: [String: (source: NotchNotice.Source, title: String, resetsAt: Date)] = [:]
+    private var announcedQuotaResets: Set<String> = []
+    private var quotaResetTask: Task<Void, Never>?
+
+    /// Arms a notice for every nearly spent window from the latest readings and sleeps until the
+    /// first reset. Nothing is read meanwhile; a new reading re-arms.
+    func scheduleQuotaResets(now: Date = .now) {
+        quotaResetTask?.cancel()
+        quotaResetTask = nil
+        let format = CodexUsageFormat(language: settingsLanguage)
+        var armed: [String: (source: NotchNotice.Source, title: String, resetsAt: Date)] = [:]
+        let readings: [(NotchNotice.Source, [AIUsageWindow])] = [(.codex, codexSnapshot?.windows ?? []),
+                                                                  (.claude, claudeUsage?.windows ?? [])]
+        for (source, windows) in readings {
+            for window in windows where window.usedPercent >= Self.quotaResetThreshold {
+                guard let seconds = window.resetsAt, seconds > now.timeIntervalSince1970 else { continue }
+                let id = "quota-\(source.rawValue)-\(window.windowDurationMins ?? 0)-\(Int(seconds)):reset"
+                guard !announcedQuotaResets.contains(id) else { continue }
+                armed[id] = (source, format.shortTitle(window), Date(timeIntervalSince1970: seconds))
+            }
+        }
+        armedQuotaResets = armed
+        guard let first = armed.values.map(\.resetsAt).min() else { return }
+        quotaResetTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(1, first.timeIntervalSince(now)))) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.announceQuotaResets()
+            self.scheduleQuotaResets()
+        }
+    }
+
+    /// Posts a notice for each armed window whose reset time has come.
+    func announceQuotaResets(now: Date = .now) {
+        for (id, reset) in armedQuotaResets.sorted(by: { $0.value.resetsAt < $1.value.resetsAt })
+            where reset.resetsAt <= now && !announcedQuotaResets.contains(id) {
+            announcedQuotaResets.insert(id)
+            armedQuotaResets[id] = nil
+            receiveNotice(id: id, kind: .quotaReset, source: reset.source, project: reset.title)
+        }
     }
 
     /// Where the status line command saves Claude Code's limits; the screenshots read a sample instead.
@@ -568,7 +646,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if rawKind != "PermissionRequest", notices.settleApproval(session: key) { refreshNotice() }
         }
         guard let id = event.userInfo?["id"] as? String, !id.isEmpty, id.utf8.count <= 256,
-              let kind = NotchNotice.Kind(rawValue: rawKind) else { return }
+              let kind = NotchNotice.Kind(hookEvent: rawKind) else { return }
         switch source {
         case .codex:
             lastCodexEventDates[kind] = .now
@@ -1404,6 +1482,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")
+        quietInMeetings = defaults.object(forKey: "notifications.quietInMeetings") as? Bool ?? true
         let savedNoticeSize = defaults.object(forKey: "notifications.size") as? Double
         let legacyNoticeSize: [String: CGFloat] = ["small": 20, "regular": 24, "large": 30]
         noticeSize = savedNoticeSize.flatMap { value in
@@ -1551,6 +1630,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         agentSessionExpiry?.cancel()
+        quotaResetTask?.cancel()
         meetingReminderTask?.cancel()
         meetingBannerTask?.cancel()
         noticeTimeout?.cancel()
@@ -2087,7 +2167,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         // A meeting about to start takes the banner over an agent's notice, which waits beside the
         // bar or on the pet until the meeting's banner goes.
         let showsBanner = !isExpanded && (meetingBanner != nil || notices.isReviewing || closingNotice != nil ||
-                                         (automaticNoticeBanner && notices.visible != nil))
+                                         (automaticNoticeBanner && notices.visible.map { !$0.isQuiet } == true))
         let baseWidth = mainWidth + compactDiscSpace
         let bannerSpace = showsBanner ? noticeBannerHeight + Self.noticeBannerGap : 0
         let bannerWidth = min(noticeBannerWidth, availableMainWidth)

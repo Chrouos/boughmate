@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct NotchSettingsView: View {
     @ObservedObject var controller: NotchController
@@ -165,6 +166,15 @@ struct NotchSettingsView: View {
         Section(tr("橫幅")) {
             Toggle(tr("收到時自動展開"), isOn: $controller.automaticNoticeBanner)
                 .accessibilityLabel(tr("收到時自動展開"))
+            Toggle(isOn: $controller.quietInMeetings) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("會議中保持安靜"))
+                    Text(tr("行事曆上有附會議連結的活動正在進行時，助理的通知不播提示音、不自動展開橫幅，只顯示在寵物或瀏海旁。需要開啟會議提醒。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityLabel(tr("會議中保持安靜"))
             LabeledContent(tr("大小")) {
                 HStack {
                     Slider(value: $controller.noticeSize, in: NotchController.noticeSizeRange, step: 1)
@@ -239,6 +249,7 @@ struct NotchSettingsView: View {
             }
         }
         Section(tr("自訂寵物")) {
+            PetInstallRow(controller: controller)
             LabeledContent(tr("寵物資料夾")) {
                 HStack {
                     Button(tr("開啟")) {
@@ -1037,6 +1048,65 @@ private struct AlertSoundSection: View {
                 }
                 .disabled(!sounds.isEnabled)
             }
+        }
+    }
+}
+
+/// Adds a pet file in one step: pick it, or drop it on the row. The pet is copied into the pets
+/// folder and shown at once, so nobody has to open the folder and press Reload.
+private struct PetInstallRow: View {
+    @ObservedObject var controller: NotchController
+    // The bare `State` macro cannot be loaded by this build; the alias keeps the property wrapper.
+    private typealias TextValue = State<String?>
+    private typealias FlagValue = State<Bool>
+    @TextValue private var result: String?
+    @FlagValue private var failed = false
+    @FlagValue private var isTargeted = false
+
+    private var language: SettingsLanguage { controller.settingsLanguage }
+
+    var body: some View {
+        LabeledContent {
+            Button(language.text("加入寵物⋯"), action: choose)
+                .accessibilityLabel(language.text("加入寵物"))
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(language.text("加入寵物"))
+                Text(result ?? language.text("選擇寵物的 JSON 檔，或直接拖到這一列。"))
+                    .font(.caption)
+                    .foregroundStyle(failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            }
+        }
+        .padding(4)
+        .background(isTargeted ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .dropDestination(for: URL.self) { files, _ in
+            guard let file = files.first(where: { $0.pathExtension.lowercased() == "json" }) else { return false }
+            install(file)
+            return true
+        } isTargeted: { isTargeted = $0 }
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.prompt = language.text("加入")
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        install(file)
+    }
+
+    private func install(_ file: URL) {
+        do {
+            let pet = try controller.installPet(from: file)
+            failed = false
+            result = language.format("已加入並換成「%@」", language.text(pet.name))
+        } catch let problem as NotchPetProblem {
+            failed = true
+            result = language.format("無法加入：%@", problem == .duplicateID
+                ? language.text("和內建角色的 id 相同") : problem.message(in: language))
+        } catch {
+            failed = true
+            result = language.format("無法加入：%@", error.localizedDescription)
         }
     }
 }

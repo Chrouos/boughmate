@@ -230,6 +230,41 @@ enum PreferencesCheck {
         petSettings.reloadPets(from: petDirectory)
         precondition(petSettings.selectedPet?.id == "snowSparrow" && petSettings.selectedPetID == "dog" &&
                      !petSettings.petEnabled && petSettings.automaticNoticeBanner)
+        // Adding a pet copies it in as <id>.json, replaces an older copy, and switches to it.
+        let addDirectory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: addDirectory) }
+        let sparrowJSON = try String(contentsOfFile: "Resources/Pets/snowSparrow.json", encoding: .utf8)
+        let picked = addDirectory.appending(path: "picked")
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
+        let custom = picked.appending(path: "my pet.json")
+        try sparrowJSON.replacingOccurrences(of: "\"snowSparrow\"", with: "\"customFinch\"")
+            .write(to: custom, atomically: true, encoding: .utf8)
+        let pets = addDirectory.appending(path: "pets")
+        try FileManager.default.createDirectory(at: pets, withIntermediateDirectories: true)
+        try sparrowJSON.replacingOccurrences(of: "\"snowSparrow\"", with: "\"customFinch\"")
+            .write(to: pets.appending(path: "old-name.json"), atomically: true, encoding: .utf8)
+        petSettings.petEnabled = false
+        let added = try petSettings.installPet(from: custom, into: pets)
+        precondition(added.id == "customFinch" && petSettings.selectedPet?.id == "customFinch" && petSettings.petEnabled)
+        precondition(FileManager.default.fileExists(atPath: pets.appending(path: "customFinch.json").path) &&
+                     !FileManager.default.fileExists(atPath: pets.appending(path: "old-name.json").path),
+                     "an older copy of the same pet is replaced")
+        do {
+            try NotchPetCatalog.install(URL(fileURLWithPath: "Resources/Pets/snowSparrow.json"), into: pets)
+            preconditionFailure("a built-in pet's id is refused")
+        } catch {
+            precondition(error as? NotchPetProblem == .duplicateID)
+        }
+        let broken = picked.appending(path: "broken.json")
+        try "{}".write(to: broken, atomically: true, encoding: .utf8)
+        do {
+            try NotchPetCatalog.install(broken, into: pets)
+            preconditionFailure("a broken file is refused")
+        } catch {
+            precondition(error as? NotchPetProblem == .unreadable)
+        }
+        precondition(!FileManager.default.fileExists(atPath: pets.appending(path: "broken.json").path))
+
         // The pet guide tells people to copy the built-in snow sparrow, so check that path end to end.
         let sparrow = try String(contentsOfFile: "Resources/Pets/snowSparrow.json", encoding: .utf8)
         let example = sparrow.replacingOccurrences(of: #""id": "snowSparrow""#, with: #""id": "my-sparrow""#)

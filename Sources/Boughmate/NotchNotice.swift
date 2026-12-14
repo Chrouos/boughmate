@@ -28,6 +28,14 @@ struct NotchNotice: Equatable {
     enum Kind: String, Decodable {
         case reply = "Stop"
         case approval = "PermissionRequest"
+        /// Boughmate's own: a quota that was nearly spent has reset. Never taken from a hook.
+        case quotaReset = "BoughmateQuotaReset"
+
+        /// The kinds a hook may report.
+        init?(hookEvent: String) {
+            guard let kind = Kind(rawValue: hookEvent), kind != .quotaReset else { return nil }
+            self = kind
+        }
     }
 
     let id: String
@@ -39,9 +47,15 @@ struct NotchNotice: Equatable {
     var project: String?
     /// The bundle identifier of the app the agent runs in, when the hook found one.
     var appID: String?
+    /// Arrived during a meeting: no sound and no banner of its own, only the badge.
+    var isQuiet = false
 
     func title(in language: SettingsLanguage) -> String {
-        language.format(kind == .reply ? "%@ 已回覆" : "%@ 等待批准", source.name)
+        switch kind {
+        case .reply: language.format("%@ 已回覆", source.name)
+        case .approval: language.format("%@ 等待批准", source.name)
+        case .quotaReset: language.format("%@ 額度已重設", source.name)
+        }
     }
 
     var badgeID: String { source.rawValue + ":" + kind.rawValue + ":" + id }
@@ -77,7 +91,7 @@ struct NotchNotice: Equatable {
         }
         guard let event = try? JSONDecoder().decode(HookEvent.self, from: input),
               !event.session_id.isEmpty, event.session_id.utf8.count <= 256 else { return }
-        let kind = Kind(rawValue: event.hook_event_name)
+        let kind = Kind(hookEvent: event.hook_event_name)
         guard kind != nil || ["UserPromptSubmit", "Interrupt", "SessionEnd"].contains(event.hook_event_name)
         else { return }
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
@@ -127,14 +141,14 @@ struct NotchNotices {
         guard !completedIDs.contains(notice.turnID), visible?.badgeID != notice.badgeID,
               unread?.badgeID != notice.badgeID, !waiting.contains(where: { $0.badgeID == notice.badgeID })
         else { return false }
-        if notice.kind == .reply {
+        if notice.kind != .approval {
             completedIDs.append(notice.turnID)
             if completedIDs.count > 256 { completedIDs.removeFirst() }
         }
         waiting.removeAll { $0.sessionID == notice.sessionID }
         // A notice the person has opened is read, so a new one may take its place.
         if let current, !isReviewing, current.sessionID != notice.sessionID,
-           current.kind == .approval, notice.kind == .reply {
+           current.kind == .approval, notice.kind != .approval {
             enqueue(notice)
             return true
         }
@@ -162,7 +176,7 @@ struct NotchNotices {
     /// A notice the person has opened stays until they close it. An approval stays until its
     /// session moves on, since the agent is blocked until someone answers.
     mutating func forget(arrivedThrough cutoff: Date) {
-        func expires(_ notice: NotchNotice) -> Bool { notice.kind == .reply && notice.date <= cutoff }
+        func expires(_ notice: NotchNotice) -> Bool { notice.kind != .approval && notice.date <= cutoff }
         if let visible, !isReviewing, expires(visible) { self.visible = nil }
         if let unread, expires(unread) { self.unread = nil }
         waiting.removeAll(where: expires)
@@ -172,7 +186,7 @@ struct NotchNotices {
     /// The arrival of the oldest reply that can still expire.
     var oldestForgettableDate: Date? {
         ([isReviewing ? nil : visible, unread] + waiting).compactMap { $0 }
-            .filter { $0.kind == .reply }.map(\.date).min()
+            .filter { $0.kind != .approval }.map(\.date).min()
     }
 
     /// Drops the approval a session asked for once the session moves on: a new prompt, an

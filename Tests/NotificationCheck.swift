@@ -105,6 +105,16 @@ enum NotificationCheck {
                      "Boughmate never switches to itself")
         precondition(AgentApp.running("com.example.not-installed") == nil && AgentApp.running(nil) == nil)
 
+        // A quota reset is Boughmate's own notice: never taken from a hook, it expires like a reply.
+        precondition(NotchNotice.Kind(hookEvent: "BoughmateQuotaReset") == nil && NotchNotice.Kind(hookEvent: "Stop") == .reply)
+        var resets = NotchNotices()
+        let reset = NotchNotice(id: "quota-claude-300-1:reset", source: .claude, date: .now.addingTimeInterval(-120),
+                                kind: .quotaReset, project: "5 小時")
+        precondition(resets.receive(reset) && reset.title(in: .traditionalChinese) == "Claude 額度已重設")
+        precondition(!resets.receive(reset), "a reset is announced once")
+        resets.forget(arrivedThrough: .now.addingTimeInterval(-60))
+        precondition(resets.current == nil, "a reset notice goes after the reply lifetime")
+
         // The sessions list puts approvals first, then the latest event.
         let older = AgentSession(id: "codex:a", source: .codex, project: "api", state: .working,
                                  started: .now.addingTimeInterval(-900), lastEvent: .now.addingTimeInterval(-300))

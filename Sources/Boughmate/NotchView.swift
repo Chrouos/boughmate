@@ -446,6 +446,22 @@ struct NotchView: View {
         return title + " · " + formatter.localizedString(for: received, relativeTo: now)
     }
 
+    private static func noticeStatus(_ kind: NotchNotice.Kind) -> String {
+        switch kind {
+        case .reply: "已回覆"
+        case .approval: "等待批准"
+        case .quotaReset: "額度已重設"
+        }
+    }
+
+    private static func noticeSymbol(_ kind: NotchNotice.Kind) -> String {
+        switch kind {
+        case .approval: "exclamationmark"
+        case .reply: "checkmark"
+        case .quotaReset: "arrow.clockwise"
+        }
+    }
+
     private func noticeTint(_ kind: NotchNotice.Kind) -> Color {
         kind == .approval ? Color(red: 1, green: 0.84, blue: 0.3) : Color(red: 0.54, green: 0.92, blue: 0.72)
     }
@@ -469,7 +485,7 @@ struct NotchView: View {
             (Text(verbatim: notice.source.name)
                 .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
                 .foregroundStyle(tint)
-            + Text(verbatim: " " + language.text(notice.kind == .reply ? "已回覆" : "等待批准"))
+            + Text(verbatim: " " + language.text(Self.noticeStatus(notice.kind)))
                 .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white))
                 .layoutPriority(2)
@@ -498,7 +514,7 @@ struct NotchView: View {
                         .foregroundStyle(.white.opacity(0.5))
                 }
             }
-            Image(systemName: notice.kind == .approval ? "exclamationmark" : "checkmark")
+            Image(systemName: Self.noticeSymbol(notice.kind))
                 .font(.system(size: 9 * scale, weight: .black))
                 .foregroundStyle(.black)
                 .frame(width: 18 * scale, height: 18 * scale)

@@ -140,7 +140,44 @@ struct NotchPetCatalog {
             ?? Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "Pets", directoryHint: .isDirectory)
     }
 
+    /// Checks a pet file and copies it into the pets folder as `<id>.json`, replacing an earlier
+    /// copy of the same pet. A built-in pet's id is refused, since the built-in one would win.
+    @discardableResult
+    static func install(_ file: URL, into directory: URL = userDirectory) throws -> NotchPetDefinition {
+        guard file.pathExtension.lowercased() == "json" else { throw NotchPetProblem.unreadable }
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard size <= 160_000, let data = try? Data(contentsOf: file) else {
+            throw size > 160_000 ? NotchPetProblem.tooLarge : NotchPetProblem.unreadable
+        }
+        guard data.count <= 160_000 else { throw NotchPetProblem.tooLarge }
+        let pet: NotchPetDefinition
+        do {
+            pet = try JSONDecoder().decode(NotchPetDefinition.self, from: data)
+        } catch let problem as NotchPetProblem {
+            throw problem
+        } catch {
+            throw NotchPetProblem.unreadable
+        }
+        guard !load(userDirectory: directory, onlyBundled: true).pets.contains(where: { $0.id == pet.id })
+        else { throw NotchPetProblem.duplicateID }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Another file holding the same pet would load first and hide this one.
+        let decoder = JSONDecoder()
+        for other in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+            where other.pathExtension.lowercased() == "json" && other.lastPathComponent != "\(pet.id).json" {
+            if let data = try? Data(contentsOf: other), (try? decoder.decode(NotchPetDefinition.self, from: data))?.id == pet.id {
+                try FileManager.default.removeItem(at: other)
+            }
+        }
+        try data.write(to: directory.appending(path: "\(pet.id).json"), options: .atomic)
+        return pet
+    }
+
     static func load(userDirectory: URL = userDirectory) -> NotchPetCatalog {
+        load(userDirectory: userDirectory, onlyBundled: false)
+    }
+
+    private static func load(userDirectory: URL, onlyBundled: Bool) -> NotchPetCatalog {
         let decoder = JSONDecoder()
         let bundled = bundledDirectory
         var pets: [NotchPetDefinition] = []
@@ -148,7 +185,7 @@ struct NotchPetCatalog {
         var rejected: [String] = []
         var problems: [String: NotchPetProblem] = [:]
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
-        for directory in [bundled, userDirectory].compactMap({ $0 }) {
+        for directory in (onlyBundled ? [bundled] : [bundled, userDirectory]).compactMap({ $0 }) {
             let files = (try? FileManager.default.contentsOfDirectory(at: directory,
                           includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
             for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })

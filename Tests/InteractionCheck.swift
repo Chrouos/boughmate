@@ -677,6 +677,60 @@ enum InteractionCheck {
         check(controller.isExpanded && controller.selectedTab == .calendar && controller.meetingBanner == nil,
               "clicking the badge opens the Calendar page and puts the banner away")
         controller.toggle()
+
+        // A nearly spent quota is announced when it resets; one with room to spare is not.
+        let resetsAt = Date.now.addingTimeInterval(3600)
+        let usageFile = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: usageFile) }
+        try? ClaudeUsage.save(ClaudeUsage.Snapshot(updatedAt: .now, windows: [
+            AIUsageWindow(usedPercent: 94, windowDurationMins: 300, resetsAt: resetsAt.timeIntervalSince1970),
+            AIUsageWindow(usedPercent: 40, windowDurationMins: 10_080, resetsAt: resetsAt.timeIntervalSince1970 + 86_400)
+        ]), at: usageFile)
+        let savedUsageFile = controller.claudeUsageFile
+        controller.claudeUsageFile = usageFile
+        controller.reloadClaudeUsage()
+        check(controller.armedQuotaResets.count == 1 && controller.armedQuotaResets.values.first?.source == .claude,
+              "only the nearly spent window waits for its reset")
+        controller.dismissNotice()
+        controller.announceQuotaResets(now: resetsAt.addingTimeInterval(-1))
+        check(controller.notices.current == nil, "nothing is announced before the reset")
+        controller.announceQuotaResets(now: resetsAt)
+        check(controller.notices.current?.kind == .quotaReset && controller.notices.current?.project == "5 小時",
+              "the reset of a nearly spent quota is announced")
+        controller.dismissNotice()
+        controller.reloadClaudeUsage()
+        check(controller.armedQuotaResets.isEmpty, "an announced reset is not armed again")
+        controller.claudeUsageFile = savedUsageFile
+        controller.reloadClaudeUsage()
+
+        // During a meeting with a link, an agent's notice keeps quiet: badge only, no banner.
+        let call = MeetingLink(url: URL(string: "https://meet.google.com/abc-defg-hij")!, provider: "Google Meet")
+        controller.calendarModel.showSample(CalendarAgenda(events: [
+            CalendarEvent(id: "quiet-call", title: "quiet-call", start: .now - 600, end: .now + 1200, meeting: call)
+        ]))
+        controller.dismissMeetingBanner()
+        let automatic = controller.automaticNoticeBanner
+        controller.automaticNoticeBanner = true
+        check(controller.isInMeeting(), "a meeting with a link in progress counts as a meeting")
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Stop","session_id":"quiet","turn_id":"q1"}"#.utf8))
+        for _ in 0..<200 where controller.notices.current?.id != "quiet:q1" {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.notices.current?.isQuiet == true && controller.noticeBannerSpace == 0,
+              "a notice during a meeting shows no banner of its own")
+        controller.dismissNotice()
+        controller.quietInMeetings = false
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Stop","session_id":"quiet","turn_id":"q2"}"#.utf8))
+        for _ in 0..<200 where controller.notices.current?.id != "quiet:q2" {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        check(controller.notices.current?.isQuiet == false && controller.noticeBannerSpace > 0,
+              "with the setting off, a notice during a meeting opens its banner")
+        controller.dismissNotice()
+        controller.quietInMeetings = true
+        controller.automaticNoticeBanner = automatic
+        controller.calendarModel.showSample(CalendarAgenda())
+        check(!controller.isInMeeting(), "no event in progress, no meeting")
         controller.calendarModel.showSample(CalendarAgenda())
         controller.meetingReminderEnabled = false
     }
