@@ -616,6 +616,11 @@ struct NotchHomeView: View {
         .gesture(TapGesture().onEnded {
             if let page { controller.open(page) } else { HomeKeepAwakeCard.toggle(controller.keepAwake) }
         }, including: interactive ? .all : .subviews)
+        // VoiceOver's press does what a click does; the tap gesture alone does not answer it.
+        .accessibilityAction {
+            guard interactive else { return }
+            if let page { controller.open(page) } else { HomeKeepAwakeCard.toggle(controller.keepAwake) }
+        }
         .accessibilityAddTraits(interactive && (card.kind.isSystem || card.kind == .codex || page == nil) ? .isButton : [])
         .accessibilityActions {
             if let page, navigable {
