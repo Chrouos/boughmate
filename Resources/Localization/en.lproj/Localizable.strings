@@ -453,3 +453,4 @@
 "保持喚醒到 %@" = "Awake until %@";
 "保持喚醒中" = "Keeping awake";
 "%@，按一下關閉" = "%@. Click to turn off";
+"到 %@" = "Until %@";

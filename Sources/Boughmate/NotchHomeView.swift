@@ -567,8 +567,10 @@ struct NotchHomeView: View {
     private func cardContent(_ card: HomeLayout.Card, preview: Bool = false) -> some View {
         let tone = tone(for: card.kind)
         let shape = RoundedRectangle(cornerRadius: 13)
-        let navigable = !isEditing && !preview
+        let interactive = !isEditing && !preview
         let page = Self.page(for: card.kind)
+        // A card with no page acts on a click itself: keeping awake switches on or off.
+        let navigable = interactive && page != nil
         return Group {
             if card.kind == .music {
                 musicCard
@@ -578,6 +580,9 @@ struct NotchHomeView: View {
                 HomeTimerCard(controller: controller, card: card, interactive: !isEditing && !preview)
             } else if card.kind == .calendar {
                 HomeCalendarCard(controller: controller, card: card, interactive: !isEditing && !preview)
+            } else if card.kind == .keepAwake {
+                HomeKeepAwakeCard(keepAwake: controller.keepAwake, card: card, language: language)
+                    .allowsHitTesting(interactive)
             } else {
                 HomeMetricCard(card: card, snapshot: status.snapshot, history: status.history, tone: tone,
                                title: card.kind == .disk ? language.text("磁碟可用空間") : language.text(card.kind.title),
@@ -593,6 +598,7 @@ struct NotchHomeView: View {
             let pageTint: Color? = switch card.kind {
             case .timer: NotchTimerView.tint
             case .calendar: NotchCalendarView.tint
+            case .keepAwake: CompactKeepAwakeButton.tint
             default: nil
             }
             let fill = pageTint.map { $0.opacity(0.08) } ?? tone.cardFill
@@ -606,19 +612,26 @@ struct NotchHomeView: View {
         .contentShape(shape)
         // Outside editing, a click that no control inside takes opens the card's page instead of
         // falling through to the panel, which would collapse it.
-        .hoverHighlight(shape, hover: 0.05, onTop: true, isActive: navigable)
-        .gesture(TapGesture().onEnded { controller.open(page) }, including: navigable ? .all : .subviews)
-        .accessibilityAddTraits(navigable && (card.kind.isSystem || card.kind == .codex) ? .isButton : [])
+        .hoverHighlight(shape, hover: 0.05, onTop: true, isActive: interactive)
+        .gesture(TapGesture().onEnded {
+            if let page { controller.open(page) } else { HomeKeepAwakeCard.toggle(controller.keepAwake) }
+        }, including: interactive ? .all : .subviews)
+        .accessibilityAddTraits(interactive && (card.kind.isSystem || card.kind == .codex || page == nil) ? .isButton : [])
         .accessibilityActions {
-            if navigable {
+            if let page, navigable {
                 Button(language.text(page.title)) { controller.open(page) }
+            } else if interactive, page == nil {
+                Button(language.text(controller.keepAwake.isOn ? "關閉" : "保持喚醒")) {
+                    HomeKeepAwakeCard.toggle(controller.keepAwake)
+                }
             }
         }
     }
 
     /// The page a Home card opens when clicked.
-    private static func page(for kind: HomeLayout.Kind) -> NotchTab {
+    private static func page(for kind: HomeLayout.Kind) -> NotchTab? {
         switch kind {
+        case .keepAwake: nil
         case .music: .music
         case .codex: .aiUsage
         case .timer: .timer
@@ -1062,7 +1075,7 @@ struct NotchHomeView: View {
             let codex = controller.homeShowsCodex ? controller.codexSnapshot?.windows ?? [] : []
             let claude = controller.homeShowsClaude ? controller.claudeUsage?.windows.filter { !$0.isExpired(at: .now) } ?? [] : []
             return .codex((codex + claude).map(\.usedPercent).max())
-        case .music, .timer, .calendar: return .unavailable
+        case .music, .timer, .calendar, .keepAwake: return .unavailable
         }
     }
 
@@ -1073,7 +1086,7 @@ struct NotchHomeView: View {
         case .memory: return snapshot?.memory.map { Double($0.used) / Double($0.total) }
         case .battery: return snapshot?.battery?.fraction
         case .disk: return snapshot?.disk?.freeFraction
-        case .music, .thermal, .network, .codex, .timer, .calendar: return nil
+        case .music, .thermal, .network, .codex, .timer, .calendar, .keepAwake: return nil
         }
     }
 
@@ -1087,7 +1100,7 @@ struct NotchHomeView: View {
         case .thermal:
             return snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
         case .disk: return snapshot?.disk.map { NotchStatusView.diskSpace($0.free) } ?? "—"
-        case .network, .codex, .timer, .calendar: return "—"
+        case .network, .codex, .timer, .calendar, .keepAwake: return "—"
         }
     }
 }

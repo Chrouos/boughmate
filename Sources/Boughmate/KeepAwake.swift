@@ -102,3 +102,134 @@ struct CompactKeepAwakeButton: View {
         .accessibilityLabel(language.format("%@，按一下關閉", status))
     }
 }
+
+/// The Home card. A click anywhere on it switches keeping awake: on for an hour, or off. Space
+/// adds what it says: the cup alone, then a short reading, then the title and the time it lasts
+/// until, and on large cards the lengths to pick from.
+struct HomeKeepAwakeCard: View {
+    @ObservedObject var keepAwake: KeepAwake
+    let card: HomeLayout.Card
+    let language: SettingsLanguage
+
+    /// What a click on the card turns on.
+    static let tapDuration: TimeInterval = 60 * 60
+    private var tint: Color { CompactKeepAwakeButton.tint }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            Group {
+                if card.width == 1 {
+                    narrow(width: size.width)
+                } else if card.height >= 2, size.height >= 96, size.width >= 200 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) { icon; reading(valueSize: card.height >= 3 ? 22 : 17) }
+                        Spacer(minLength: 0)
+                        choices
+                    }
+                    .padding(.vertical, 9)
+                } else {
+                    HStack(spacing: 10) { icon; reading(valueSize: card.width >= 3 ? 17 : 14) }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(language.text("保持喚醒"))
+        .accessibilityValue(keepAwake.status(language: language) ?? language.text("關閉"))
+    }
+
+    static func toggle(_ keepAwake: KeepAwake) {
+        if keepAwake.isOn { keepAwake.turnOff() } else { keepAwake.turnOn(for: tapDuration) }
+    }
+
+    /// "12:55", "一直開" or "關閉": what is left once the title no longer fits.
+    private var shortReading: String {
+        switch keepAwake.state {
+        case .off: language.text("關閉")
+        case .on(let end?): CalendarText.time(end, language: language)
+        case .on(nil): language.text("一直開")
+        }
+    }
+
+    /// Under the title, which already says what this is: "到 13:30", "一直開" or "關閉".
+    private var reading: String {
+        switch keepAwake.state {
+        case .off: language.text("關閉")
+        case .on(let end?): language.format("到 %@", CalendarText.time(end, language: language))
+        case .on(nil): language.text("一直開")
+        }
+    }
+
+    private func narrow(width: CGFloat) -> some View {
+        Group {
+            if width >= HomeMetricCard.narrowReadingWidth {
+                VStack(spacing: 4) {
+                    glyph.font(.system(size: 13, weight: .semibold))
+                    Text(verbatim: shortReading)
+                        .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(keepAwake.isOn ? .white : .white.opacity(0.6))
+                        .lineLimit(1)
+                        .minimumScaleFactor(HomeMetricCard.narrowScale)
+                }
+            } else {
+                icon
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var glyph: some View {
+        Image(systemName: keepAwake.isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
+            .foregroundStyle(keepAwake.isOn ? tint : .white.opacity(0.55))
+            .accessibilityHidden(true)
+    }
+
+    private var icon: some View {
+        glyph
+            .font(.system(size: 14, weight: .semibold))
+            .frame(width: 27, height: 27)
+            .background((keepAwake.isOn ? tint : .white).opacity(keepAwake.isOn ? 0.16 : 0.06),
+                        in: RoundedRectangle(cornerRadius: 9))
+    }
+
+    private func reading(valueSize: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(language.text("保持喚醒"))
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.72))
+            Text(verbatim: reading)
+                .font(.system(size: valueSize, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(keepAwake.isOn ? .white : .white.opacity(0.6))
+                .minimumScaleFactor(0.65)
+        }
+        .lineLimit(1)
+    }
+
+    /// The lengths as chips, as many as fit; the one that matches the current end is not marked,
+    /// since the end is a time, not a length.
+    private var choices: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) { ForEach(KeepAwake.choices.indices, id: \.self) { chip(KeepAwake.choices[$0]) } }
+            HStack(spacing: 5) { ForEach(KeepAwake.choices.prefix(3).indices, id: \.self) { chip(KeepAwake.choices[$0]) } }
+        }
+    }
+
+    private func chip(_ duration: TimeInterval?) -> some View {
+        let selected = duration == nil && keepAwake.state == .on(until: nil)
+        return Button {
+            keepAwake.turnOn(for: duration)
+        } label: {
+            Text(KeepAwake.title(duration, language: language))
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                .padding(.horizontal, 7)
+                .frame(height: 22)
+                .hoverHighlight(Capsule(), tint: selected ? tint : .white, resting: selected ? 0.24 : 0.08,
+                                hover: 0.1, isActive: !selected)
+                .foregroundStyle(selected ? tint : .white.opacity(0.85))
+                .fixedSize()
+        }
+        .buttonStyle(.plain)
+    }
+}

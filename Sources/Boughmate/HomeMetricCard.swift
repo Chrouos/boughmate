@@ -286,7 +286,7 @@ struct HomeMetricCard: View {
             }
         case .thermal:
             VStack { Spacer(minLength: 0); thermalSteps.frame(height: 6) }
-        case .music, .codex, .timer, .calendar:
+        case .music, .codex, .timer, .calendar, .keepAwake:
             EmptyView()
         }
     }
@@ -354,7 +354,7 @@ struct HomeMetricCard: View {
             return snapshot.map { _ in language.text("系統散熱狀態") }
         case .network:
             return language.text("即時速率")
-        case .music, .codex, .timer, .calendar:
+        case .music, .codex, .timer, .calendar, .keepAwake:
             return nil
         }
     }

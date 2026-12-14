@@ -165,6 +165,15 @@ enum PreferencesCheck {
         precondition(TimerDial.minutes(at: 90, from: 10 * 60) == 15 && TimerDial.minutes(at: 90, from: 75 * 60) == 75 &&
                      TimerDial.minutes(at: 1, from: 30 * 60) == 1 && TimerDial.minutes(at: 270, from: 90 * 60) == 99,
                      "a click on the ring sets the length there, on the knob's lap and within 1 to 99 minutes")
+        // The Home card switches keeping awake: on for an hour, then off.
+        let awake = KeepAwake()
+        HomeKeepAwakeCard.toggle(awake)
+        guard case .on(let until?) = awake.state else { preconditionFailure("a click on the card keeps the Mac awake") }
+        precondition(abs(until.timeIntervalSinceNow - HomeKeepAwakeCard.tapDuration) < 5, "for an hour")
+        HomeKeepAwakeCard.toggle(awake)
+        precondition(awake.state == .off, "a second click turns it off")
+        precondition(HomeLayout.Kind.allCases.contains(.keepAwake) && HomeLayout.Kind.keepAwake.minimumWidth == 1,
+                     "the card is offered in the gallery and shrinks to one column")
         // The collapsed badge redraws about once per degree of its slice, on time for each minute,
         // and every second in the last minute.
         precondition(CountdownSchedule.step(for: 25 * 60) == 4 && CountdownSchedule.step(for: 60 * 60) == 10 &&

@@ -2,7 +2,7 @@ import Foundation
 
 struct HomeLayout: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case music, cpu, memory, battery, thermal, disk, network, codex, timer, calendar
+        case music, cpu, memory, battery, thermal, disk, network, codex, timer, calendar, keepAwake
 
         enum Group: CaseIterable { case media, system, ai, tools }
 
@@ -11,7 +11,7 @@ struct HomeLayout: Codable, Equatable {
             case .music: .media
             case .cpu, .memory, .battery, .thermal, .disk, .network: .system
             case .codex: .ai
-            case .timer, .calendar: .tools
+            case .timer, .calendar, .keepAwake: .tools
             }
         }
 
@@ -19,7 +19,7 @@ struct HomeLayout: Codable, Equatable {
         /// icon; free disk space with its unit and the two network rates need two.
         var minimumWidth: Int {
             switch self {
-            case .cpu, .memory, .battery, .thermal, .timer, .codex, .music, .calendar: 1
+            case .cpu, .memory, .battery, .thermal, .timer, .codex, .music, .calendar, .keepAwake: 1
             case .disk, .network: 2
             }
         }
@@ -41,6 +41,7 @@ struct HomeLayout: Codable, Equatable {
             case .codex: "AI 額度"
             case .timer: "計時器"
             case .calendar: "行事曆"
+            case .keepAwake: "保持喚醒"
             }
         }
 
@@ -56,6 +57,7 @@ struct HomeLayout: Codable, Equatable {
             case .codex: "gauge.with.dots.needle.50percent"
             case .timer: "timer"
             case .calendar: "calendar"
+            case .keepAwake: "cup.and.saucer"
             }
         }
     }
