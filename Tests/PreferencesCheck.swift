@@ -162,6 +162,9 @@ enum PreferencesCheck {
                      "turning stops at 1 and 99 minutes")
         precondition(TimerDial.knobAngle(15 * 60) == 90 && TimerDial.knobAngle(60 * 60) == 0 &&
                      TimerDial.knobAngle(75 * 60) == 90, "the knob sits where the length ends on its lap")
+        precondition(TimerDial.minutes(at: 90, from: 10 * 60) == 15 && TimerDial.minutes(at: 90, from: 75 * 60) == 75 &&
+                     TimerDial.minutes(at: 1, from: 30 * 60) == 1 && TimerDial.minutes(at: 270, from: 90 * 60) == 99,
+                     "a click on the ring sets the length there, on the knob's lap and within 1 to 99 minutes")
         // The collapsed badge redraws about once per degree of its slice, on time for each minute,
         // and every second in the last minute.
         precondition(CountdownSchedule.step(for: 25 * 60) == 4 && CountdownSchedule.step(for: 60 * 60) == 10 &&

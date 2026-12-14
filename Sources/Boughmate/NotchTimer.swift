@@ -270,9 +270,10 @@ struct FocusProgress: View {
     }
 }
 
-/// The length before a start, set by turning the ring like a kitchen timer: a drag anywhere on it
-/// turns from where it is, a full turn is an hour, and a wheel or trackpad scroll steps a minute.
-/// Past an hour the first lap stays as a dim ring under the second.
+/// The length before a start, set on the ring like a kitchen timer: a click on the ring sets the
+/// length there, a drag along it turns the knob under the pointer, a full turn is an hour, and a
+/// wheel or trackpad scroll steps a minute. Past an hour the first lap stays as a dim ring under
+/// the second. The middle shows the length and does not react, so it cannot swing the dial.
 struct TimerDial: View {
     @ObservedObject var countdown: TimerModel
     let language: SettingsLanguage
@@ -281,8 +282,13 @@ struct TimerDial: View {
     /// The unrounded length during a drag, so slow turns add up to whole minutes.
     private var turning = State<Double?>(wrappedValue: nil)
     private var lastAngle = State<Double?>(wrappedValue: nil)
+    /// The pointer is over the ring, which then thickens to say it can be grabbed.
+    private var isHovering = State(wrappedValue: false)
 
     private static let lineWidth: CGFloat = 5
+    private static let hoverLineWidth: CGFloat = 9
+    /// How far from the ring's line a press still lands on it.
+    private static let reach: CGFloat = 12
 
     // Written out: the private drag state would otherwise make the memberwise initializer private.
     init(countdown: TimerModel, language: SettingsLanguage, diameter: CGFloat = 96) {
@@ -291,29 +297,33 @@ struct TimerDial: View {
         self.diameter = diameter
     }
 
+    private var radius: CGFloat { (diameter - Self.lineWidth) / 2 }
+    private var center: CGPoint { CGPoint(x: diameter / 2, y: diameter / 2) }
+
     var body: some View {
         let duration = countdown.timer.duration
         let laps = duration / 60 / CountdownTimer.minutesPerTurn
         let lap = laps > 1 ? laps - 1 : laps
         let tint = NotchTimerView.tint
-        let radius = (diameter - Self.lineWidth) / 2
+        let active = isHovering.wrappedValue || turning.wrappedValue != nil
+        let width = active ? Self.hoverLineWidth : Self.lineWidth
         ZStack {
-            Circle().stroke(.white.opacity(0.1), lineWidth: Self.lineWidth)
-            if laps > 1 { Circle().stroke(tint.opacity(0.35), lineWidth: Self.lineWidth) }
+            Circle().stroke(.white.opacity(active ? 0.18 : 0.1), lineWidth: width)
+            if laps > 1 { Circle().stroke(tint.opacity(0.35), lineWidth: width) }
             Circle()
                 .trim(from: 0, to: min(lap, 1))
-                .stroke(tint, style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round))
+                .stroke(tint, style: StrokeStyle(lineWidth: width, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             ForEach(0..<12, id: \.self) { mark in
                 Capsule()
                     .fill(.white.opacity(mark % 3 == 0 ? 0.45 : 0.2))
                     .frame(width: 1.5, height: mark % 3 == 0 ? 6 : 4)
-                    .offset(y: -(radius - 9))
+                    .offset(y: -(radius - 11))
                     .rotationEffect(.degrees(Double(mark) * 30))
             }
             Circle()
                 .fill(.white)
-                .frame(width: 13, height: 13)
+                .frame(width: active ? 15 : 12, height: active ? 15 : 12)
                 .shadow(color: .black.opacity(0.5), radius: 1.5)
                 .offset(y: -radius)
                 .rotationEffect(.degrees(Self.knobAngle(duration)))
@@ -328,14 +338,21 @@ struct TimerDial: View {
                         .foregroundStyle(.white.opacity(0.6))
                 }
             }
-            .padding(14)
+            .padding(16)
         }
         .padding(Self.lineWidth / 2)
         .frame(width: diameter, height: diameter)
+        .animation(.easeOut(duration: 0.15), value: active)
         .contentShape(Circle())
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point): isHovering.wrappedValue = onRing(point)
+            case .ended: isHovering.wrappedValue = false
+            }
+        }
         .gesture(drag)
         .background(TimerDialWheel { countdown.adjust(by: $0) })
-        .help(language.text("按住圓環上的白點轉動，或捲動來調整，一圈是 60 分鐘"))
+        .help(language.text("點圓環設定時間，或按住圓環轉動；也可以捲動調整。一圈是 60 分鐘"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(language.text("計時長度"))
         .accessibilityValue(CountdownTimer.clock(duration))
@@ -348,8 +365,14 @@ struct TimerDial: View {
         }
     }
 
+    private func onRing(_ point: CGPoint) -> Bool {
+        abs(hypot(point.x - center.x, point.y - center.y) - radius) <= Self.reach
+    }
+
+    /// A press on the ring sets the length where it landed; moving on turns the knob under the
+    /// pointer. A press off the ring does nothing for the whole drag.
     private var drag: some Gesture {
-        DragGesture(minimumDistance: 1)
+        DragGesture(minimumDistance: 0)
             .onChanged { value in
                 var turning = turning.wrappedValue
                 var lastAngle = lastAngle.wrappedValue
@@ -357,39 +380,33 @@ struct TimerDial: View {
                     self.turning.wrappedValue = turning
                     self.lastAngle.wrappedValue = lastAngle
                 }
-                let center = CGPoint(x: diameter / 2, y: diameter / 2)
-                // Only a drag that starts on the knob turns the dial, so the knob stays under the
-                // pointer instead of jumping by however far from it the drag began.
-                if turning == nil, lastAngle == nil {
-                    let knob = Self.knobAngle(countdown.timer.duration) * .pi / 180
-                    let radius = (diameter - Self.lineWidth) / 2
-                    let point = CGPoint(x: center.x + radius * sin(knob), y: center.y - radius * cos(knob))
-                    guard hypot(value.startLocation.x - point.x, value.startLocation.y - point.y) <= Self.knobReach
-                    else { return }
-                }
-                // Near the middle the angle swings wildly with each point, so it only steers there.
-                guard hypot(value.location.x - center.x, value.location.y - center.y) > 10 else {
-                    lastAngle = nil
-                    return
-                }
                 let angle = Self.angle(of: value.location, around: center)
-                let minutes = turning ?? countdown.timer.duration / 60
-                guard let last = lastAngle ?? (turning == nil ? Self.angle(of: value.startLocation, around: center) : nil)
-                else {
-                    turning = minutes
-                    lastAngle = angle
-                    return
+                let minutes: Double
+                if let current = turning {
+                    // Near the middle the angle swings wildly with each point, so it only steers there.
+                    guard hypot(value.location.x - center.x, value.location.y - center.y) > 10 else {
+                        lastAngle = nil
+                        return
+                    }
+                    guard let last = lastAngle else {
+                        lastAngle = angle
+                        return
+                    }
+                    var delta = angle - last
+                    if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
+                    minutes = CountdownTimer.turned(current, by: delta)
+                } else {
+                    guard onRing(value.startLocation) else { return }
+                    minutes = Self.minutes(at: Self.angle(of: value.startLocation, around: center),
+                                           from: countdown.timer.duration)
                 }
-                var delta = angle - last
-                if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
                 lastAngle = angle
-                let turned = CountdownTimer.turned(minutes, by: delta)
-                turning = turned
-                let whole = turned.rounded() * 60
+                turning = minutes
+                let whole = minutes.rounded() * 60
                 guard whole != countdown.timer.duration else { return }
                 countdown.setDuration(whole)
                 // A soft tick on every five minutes, felt on a Force Touch trackpad.
-                if Int(turned.rounded()) % 5 == 0 {
+                if Int(minutes.rounded()) % 5 == 0 {
                     NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                 }
             }
@@ -399,9 +416,11 @@ struct TimerDial: View {
             }
     }
 
-    /// How far from the knob's centre a drag may start: a little past its edge, still clear of the
-    /// clock in the middle.
-    private static let knobReach: CGFloat = 14
+    /// The length a press at `angle` sets, on the lap the knob is on: past an hour, the second.
+    static func minutes(at angle: Double, from duration: TimeInterval) -> Double {
+        let lapStart = duration / 60 > CountdownTimer.minutesPerTurn ? CountdownTimer.minutesPerTurn : 0
+        return CountdownTimer.turned(lapStart + angle / 360 * CountdownTimer.minutesPerTurn, by: 0)
+    }
 
     /// Where the knob sits on its lap, in degrees clockwise from twelve o'clock.
     static func knobAngle(_ duration: TimeInterval) -> Double {
@@ -430,7 +449,7 @@ private struct TimerDialWheel: NSViewRepresentable {
         private var monitor: Any?
         /// Trackpad points not yet worth a minute.
         private var pending: CGFloat = 0
-        private static let pointsPerStep: CGFloat = 8
+        private static let pointsPerStep: CGFloat = 14
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -453,6 +472,9 @@ private struct TimerDialWheel: NSViewRepresentable {
             // Up or away adds time whichever way the user has scrolling set.
             let delta = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
             if event.hasPreciseScrollingDeltas {
+                // The glide after the fingers lift would keep changing the length, so only the
+                // fingers' own movement counts.
+                guard event.momentumPhase.isEmpty else { return true }
                 if event.phase == .began { pending = 0 }
                 pending += delta
                 while abs(pending) >= Self.pointsPerStep {
