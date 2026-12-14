@@ -565,3 +565,71 @@ struct CodexUsageFormat {
 private extension Array {
     var nilIfEmpty: Self? { isEmpty ? nil : self }
 }
+
+/// The agents at work as a circle left of the collapsed bar: the agent's glyph in its colour, a
+/// count when more than one session is under way, and yellow while one waits for approval. It
+/// changes only on hook events, so it costs nothing between them.
+struct CompactAgentButton: View {
+    /// Sessions waiting for approval first, then the most recent.
+    let sessions: [AgentSession]
+    let language: SettingsLanguage
+    let diameter: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            badge.contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(sessions.map(describe).joined(separator: "\n"))
+        .accessibilityLabel(label)
+    }
+
+    private var asking: Bool { sessions.first?.state == .askedForApproval }
+
+    private var tint: Color {
+        if asking { return StatusTone.warning.tint }
+        let sources = Set(sessions.map(\.source))
+        guard sources.count == 1, let source = sources.first else { return .white }
+        return source == .codex ? NotchAIUsageView.tint : NotchAIUsageView.claudeTint
+    }
+
+    private var badge: some View {
+        // The same black rim as the countdown and the meeting, so the circles read as one row.
+        let rim = min(6, max(2, diameter * 0.1))
+        return ZStack {
+            Circle().fill(tint.opacity(0.22))
+            if asking {
+                Image(systemName: "hand.raised.fill")
+                    .font(.system(size: diameter * 0.36, weight: .semibold))
+                    .foregroundStyle(tint)
+            } else if sessions.count > 1 {
+                Text(verbatim: "\(sessions.count)")
+                    .font(.system(size: diameter * 0.4, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(tint)
+                    .minimumScaleFactor(0.5)
+            } else if let session = sessions.first {
+                Image(systemName: session.source.icon)
+                    .font(.system(size: diameter * 0.36, weight: .bold))
+                    .foregroundStyle(tint)
+            }
+        }
+        .clipShape(Circle())
+        .padding(rim)
+        .frame(width: diameter, height: diameter)
+        .background(.black, in: Circle())
+    }
+
+    /// "Claude · boughmate · 工作中" for the tooltip and the spoken label.
+    private func describe(_ session: AgentSession) -> String {
+        let state = language.text(session.state == .askedForApproval ? "要求批准" : "工作中")
+        return [session.source.name, session.project, state].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var label: String {
+        // The one waiting for approval is named first, since it is the one that needs someone.
+        let summary = sessions.count == 1 || asking ? describe(sessions[0])
+            : language.format("%d 個工作階段進行中", sessions.count)
+        return language.format("%@，展開 AI 額度", summary)
+    }
+}

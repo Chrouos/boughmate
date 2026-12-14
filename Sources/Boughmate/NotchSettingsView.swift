@@ -175,6 +175,15 @@ struct NotchSettingsView: View {
                 }
             }
             .accessibilityLabel(tr("會議中保持安靜"))
+            Toggle(isOn: $controller.compactAgentsEnabled) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("在瀏海左側顯示工作中的助理"))
+                    Text(tr("Codex 或 Claude Code 正在處理時，收合的瀏海左側出現助理的圖示，等待批准時轉黃。點一下打開 AI 額度頁的工作階段列表。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityLabel(tr("在瀏海左側顯示工作中的助理"))
             LabeledContent(tr("大小")) {
                 HStack {
                     Slider(value: $controller.noticeSize, in: NotchController.noticeSizeRange, step: 1)

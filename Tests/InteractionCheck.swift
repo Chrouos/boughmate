@@ -585,6 +585,12 @@ enum InteractionCheck {
         }
         check(controller.activeAgentSessions.contains("codex:pet-work") && controller.notices.visible == nil,
               "a prompt starts pet activity without posting a notice")
+        let agentSpace = controller.compactDiscSpace
+        check(controller.showsCompactAgents && agentSpace > 0, "an agent at work shows a circle beside the collapsed bar")
+        controller.compactAgentsEnabled = false
+        check(!controller.showsCompactAgents && controller.compactDiscSpace < agentSpace,
+              "turning the circle off gives its space back")
+        controller.compactAgentsEnabled = true
         controller.expireAgentSessions(now: .now.addingTimeInterval(60))
         check(controller.activeAgentSessions.contains("codex:pet-work"), "a recent session keeps the pet active")
         controller.expireAgentSessions(now: .now.addingTimeInterval(NotchController.agentSessionTimeout))

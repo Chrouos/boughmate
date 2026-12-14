@@ -269,6 +269,12 @@ struct NotchView: View {
                                              isVisible: controller.canReadPanel && !controller.isTucked,
                                              action: controller.showCalendar)
                     }
+                    if controller.showsCompactAgents {
+                        CompactAgentButton(sessions: AgentSession.ordered(controller.agentSessions.values),
+                                           language: language, diameter: diameter) {
+                            controller.open(.aiUsage)
+                        }
+                    }
                     if controller.showsCompactTimer {
                         CompactTimerButton(countdown: controller.countdown, language: language, diameter: diameter,
                                            allowsMotion: !reduceMotion && controller.motion != .off,

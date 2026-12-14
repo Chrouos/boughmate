@@ -332,6 +332,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             // The AI usage page lists the sessions, so its height follows their number.
             if oldValue.count != agentSessions.count, isExpanded, selectedTab == .aiUsage { positionPanel() }
+            // The circle beside the collapsed bar appears with the first session and leaves with the last.
+            if oldValue.isEmpty != agentSessions.isEmpty, compactAgentsEnabled, !isExpanded { updatePanelSize() }
+        }
+    }
+    /// Shows a circle left of the collapsed bar while an agent is at work.
+    @Published var compactAgentsEnabled: Bool {
+        didSet {
+            guard compactAgentsEnabled != oldValue else { return }
+            defaults.set(compactAgentsEnabled, forKey: "notifications.compactAgents")
+            updatePanelSize()
         }
     }
     var activeAgentSessions: Set<String> { Set(agentSessions.keys) }
@@ -751,10 +761,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     var showsCompactTimer: Bool { countdown.timer.isActive }
+    var showsCompactAgents: Bool { compactAgentsEnabled && !agentSessions.isEmpty }
     var showsCompactMeeting: Bool { meetingReminder != nil }
     var showsCompactLeading: Bool { compactLeadingCount > 0 }
     private var compactLeadingCount: Int {
-        (showsCompactMeeting ? 1 : 0) + (showsCompactTimer ? 1 : 0) + (showsCompactDisc ? 1 : 0)
+        (showsCompactMeeting ? 1 : 0) + (showsCompactAgents ? 1 : 0) + (showsCompactTimer ? 1 : 0)
+            + (showsCompactDisc ? 1 : 0)
     }
 
     // MARK: Timer
@@ -1484,6 +1496,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")
         quietInMeetings = defaults.object(forKey: "notifications.quietInMeetings") as? Bool ?? true
+        compactAgentsEnabled = defaults.object(forKey: "notifications.compactAgents") as? Bool ?? true
         let savedNoticeSize = defaults.object(forKey: "notifications.size") as? Double
         let legacyNoticeSize: [String: CGFloat] = ["small": 20, "regular": 24, "large": 30]
         noticeSize = savedNoticeSize.flatMap { value in

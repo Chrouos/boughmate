@@ -439,3 +439,9 @@
 "%@，展開計時器" = "%@, open the timer";
 "計時長度" = "Timer length";
 "拖曳圓環或捲動來調整，一圈是 60 分鐘" = "Drag the ring or scroll to adjust. One turn is 60 minutes.";
+
+/* Agents at work beside the collapsed notch */
+"在瀏海左側顯示工作中的助理" = "Show agents at work left of the notch";
+"Codex 或 Claude Code 正在處理時，收合的瀏海左側出現助理的圖示，等待批准時轉黃。點一下打開 AI 額度頁的工作階段列表。" = "While Codex or Claude Code is working, its icon appears left of the collapsed notch and turns yellow when it waits for approval. Click it to see the sessions on the AI Usage page.";
+"%d 個工作階段進行中" = "%d sessions at work";
+"%@，展開 AI 額度" = "%@, open AI Usage";
