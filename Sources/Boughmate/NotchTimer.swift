@@ -443,28 +443,42 @@ private struct TimerDialWheel: NSViewRepresentable {
 }
 
 /// The badge beside the collapsed bar as a button. It observes the countdown itself, so the
-/// panel redraws only when the badge appears or leaves.
+/// panel redraws only when the badge appears or leaves. The face and its spoken label redraw
+/// together, so the label never lags the face.
 struct CompactTimerButton: View {
     @ObservedObject var countdown: TimerModel
     let language: SettingsLanguage
     let diameter: CGFloat
     /// False when Reduce Motion is on or motion is off in Boughmate.
     let allowsMotion: Bool
+    /// False while the bar is tucked away or the screens sleep: the face then stops redrawing.
     let isVisible: Bool
     let action: () -> Void
 
-    var body: some View {
-        Button(action: action) {
-            CompactTimerBadge(timer: countdown.timer, diameter: diameter,
-                              animates: countdown.isAlerting && allowsMotion, isVisible: isVisible)
-                .contentShape(Circle())
-        }
-        .accessibilityLabel(label)
+    /// About once per degree of the slice and on each minute; a still face while paused or hidden.
+    private var schedule: CountdownSchedule {
+        let timer = countdown.timer
+        guard case .running(let end) = timer.state, isVisible else { return CountdownSchedule(end: nil, step: 1) }
+        return CountdownSchedule(end: end, step: CountdownSchedule.step(for: timer.duration))
     }
 
-    private var label: String {
-        let timer = countdown.timer
-        let remaining = CountdownTimer.clock(timer.remaining(at: .now))
+    var body: some View {
+        // Redraws in steps with no easing in between: the badge stays on screen for the whole
+        // countdown, so it must not animate frame by frame.
+        TimelineView(schedule) { context in
+            let timer = countdown.timer
+            let now = timer.isRunning ? context.date : .now
+            Button(action: action) {
+                CompactTimerBadge(timer: timer, now: now, diameter: diameter,
+                                  animates: countdown.isAlerting && allowsMotion)
+                    .contentShape(Circle())
+            }
+            .accessibilityLabel(label(timer, at: now))
+        }
+    }
+
+    private func label(_ timer: CountdownTimer, at now: Date) -> String {
+        let remaining = CountdownTimer.clock(timer.remaining(at: now))
         if let focus = timer.focus {
             let phase = NotchTimerView.phaseTitle(focus.kind, language: language)
             return switch timer.state {
@@ -485,58 +499,42 @@ struct CompactTimerButton: View {
 /// out, like a kitchen timer, with the minutes left on top.
 struct CompactTimerBadge: View {
     let timer: CountdownTimer
+    let now: Date
     let diameter: CGFloat
     /// Pulses the finished bell.
     var animates = true
-    /// False while the bar is tucked away or the screens sleep: the face then stops redrawing.
-    var isVisible = true
-    /// The Home card prints the time beside the pie, so its pie can go without the number.
-    var showsNumber = true
 
     private var isPaused: Bool { if case .paused = timer.state { true } else { false } }
 
     var body: some View {
-        // One redraw a second, with no easing in between: the badge stays on screen for the whole
-        // countdown, so it must not animate frame by frame.
-        TimelineView(.steady(every: 1, paused: !timer.isRunning || !isVisible)) { context in
-            let now = timer.isRunning ? context.date : .now
-            let tint = NotchTimerView.tint(for: timer)
-            // Like the record, the face sits inside a black rim so it reads against any wallpaper.
-            let rim = min(6, max(2, diameter * 0.1))
-            ZStack {
-                if timer.state == .finished {
-                    Circle().fill(tint.opacity(0.22))
-                    Image(systemName: "bell.fill")
-                        .font(.system(size: diameter * 0.42, weight: .semibold))
-                        .foregroundStyle(tint)
-                        .symbolEffect(.pulse, isActive: animates)
-                } else if timer.state == .idle {
-                    // Before a start there is nothing to count down: an empty dial, not a full slice.
-                    Circle().fill(.white.opacity(0.05))
-                    Circle().strokeBorder(tint.opacity(0.45), lineWidth: max(1.5, diameter * 0.04))
-                    if showsNumber {
-                        number(timer.remaining(at: now), opacity: 0.9)
-                    } else {
-                        Image(systemName: "timer")
-                            .font(.system(size: diameter * 0.3, weight: .semibold))
-                            .foregroundStyle(tint.opacity(0.8))
-                    }
-                } else {
-                    Circle().fill(.white.opacity(0.08))
-                    TimerSlice(fraction: timer.fractionLeft(at: now))
-                        .fill(LinearGradient(colors: [tint.opacity(isPaused ? 0.35 : 0.8),
-                                                      NotchTimerView.deepTint(for: timer).opacity(isPaused ? 0.2 : 0.55)],
-                                             startPoint: .top, endPoint: .bottom))
-                    if showsNumber {
-                        number(timer.remaining(at: now), opacity: isPaused ? 0.65 : 1)
-                    }
-                }
+        let tint = NotchTimerView.tint(for: timer)
+        // Like the record, the face sits inside a black rim so it reads against any wallpaper.
+        let rim = min(6, max(2, diameter * 0.1))
+        ZStack {
+            if timer.state == .finished {
+                Circle().fill(tint.opacity(0.22))
+                Image(systemName: "bell.fill")
+                    .font(.system(size: diameter * 0.42, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .symbolEffect(.pulse, isActive: animates)
+            } else if timer.state == .idle {
+                // Before a start there is nothing to count down: an empty dial, not a full slice.
+                Circle().fill(.white.opacity(0.05))
+                Circle().strokeBorder(tint.opacity(0.45), lineWidth: max(1.5, diameter * 0.04))
+                number(timer.remaining(at: now), opacity: 0.9)
+            } else {
+                Circle().fill(.white.opacity(0.08))
+                TimerSlice(fraction: timer.fractionLeft(at: now))
+                    .fill(LinearGradient(colors: [tint.opacity(isPaused ? 0.35 : 0.8),
+                                                  NotchTimerView.deepTint(for: timer).opacity(isPaused ? 0.2 : 0.55)],
+                                         startPoint: .top, endPoint: .bottom))
+                number(timer.remaining(at: now), opacity: isPaused ? 0.65 : 1)
             }
-            .clipShape(Circle())
-            .padding(rim)
-            .frame(width: diameter, height: diameter)
-            .background(.black, in: Circle())
         }
+        .clipShape(Circle())
+        .padding(rim)
+        .frame(width: diameter, height: diameter)
+        .background(.black, in: Circle())
     }
 
     private func number(_ remaining: TimeInterval, opacity: Double) -> some View {

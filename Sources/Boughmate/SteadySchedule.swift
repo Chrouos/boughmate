@@ -26,3 +26,31 @@ extension TimelineSchedule where Self == SteadySchedule {
         SteadySchedule(interval: interval, paused: paused, anchor: anchor)
     }
 }
+
+/// Redraws for a countdown badge that shows whole minutes: about once per degree of the slice,
+/// on steps that divide a minute and count back from the end, so the minute changes on time;
+/// every second in the last minute, when the badge shows seconds.
+struct CountdownSchedule: TimelineSchedule {
+    /// Nil while paused or hidden: the face then stays still.
+    let end: Date?
+    let step: TimeInterval
+
+    /// The longest step, among those that divide a minute, that turns the slice at most a degree.
+    static func step(for duration: TimeInterval) -> TimeInterval {
+        let degree = duration / 360
+        return [60, 30, 20, 15, 12, 10, 6, 5, 4, 3, 2].first { $0 <= degree } ?? 1
+    }
+
+    func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnySequence<Date> {
+        guard let end else { return AnySequence([startDate]) }
+        let step = step
+        return AnySequence(sequence(first: startDate) { date in
+            let left = end.timeIntervalSince(date)
+            guard left > 0 else { return nil }
+            let interval = left > 60 ? step : 1
+            // The next whole step before the end, counted back from it.
+            let next = end.addingTimeInterval(-((left / interval).rounded(.up) - 1) * interval)
+            return next > date ? next : next.addingTimeInterval(interval)
+        })
+    }
+}

@@ -160,6 +160,19 @@ enum PreferencesCheck {
                      "a quarter turn adds fifteen minutes and half a minute waits for more")
         precondition(CountdownTimer.turned(98, by: 360) == 99 && CountdownTimer.turned(2, by: -360) == 1,
                      "turning stops at 1 and 99 minutes")
+        // The collapsed badge redraws about once per degree of its slice, on time for each minute,
+        // and every second in the last minute.
+        precondition(CountdownSchedule.step(for: 25 * 60) == 4 && CountdownSchedule.step(for: 60 * 60) == 10 &&
+                     CountdownSchedule.step(for: 5 * 60) == 1, "a step turns the slice about a degree and divides a minute")
+        let badgeEnd = Date(timeIntervalSinceReferenceDate: 10_000)
+        let redraws = Array(CountdownSchedule(end: badgeEnd, step: 4)
+            .entries(from: badgeEnd.addingTimeInterval(-130.5), mode: .normal))
+            .map { badgeEnd.timeIntervalSince($0) }
+        precondition(redraws.first == 130.5 && redraws[1] == 128 && redraws.contains(120) && redraws.contains(64)
+                     && Array(redraws.drop { $0 > 60 }) == stride(from: 60.0, through: 0, by: -1).map { $0 },
+                     "the badge redraws every 4 seconds to the last minute, then every second to the end")
+        precondition(Array(CountdownSchedule(end: nil, step: 4).entries(from: badgeEnd, mode: .normal)) == [badgeEnd],
+                     "a paused badge draws once")
         // Focus sessions: focus, short break, and a long break after the fourth focus.
         var round = FocusRound.first
         var kinds: [FocusRound.Kind] = []
