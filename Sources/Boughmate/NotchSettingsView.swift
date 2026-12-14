@@ -504,7 +504,7 @@ struct NotchSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("鍵盤快速鍵"))
                     Text(tr(controller.panelShortcutFailed ? "這組快速鍵無法使用，請換一組。"
-                            : "在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘7 可切換分頁，Esc 可收合。"))
+                            : "在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘8 可切換分頁，Esc 可收合。"))
                         .font(.caption)
                         .foregroundStyle(controller.panelShortcutFailed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 }

@@ -96,12 +96,18 @@ enum PagePreview {
         try await page(.calendar, "calendar-quiet-week.png")
         controller.calendarModel.showSample(sampleAgenda())
         try await page(.appManager, "app-manager.png")
+        try await page(.keepAwake, "keep-awake.png")
+        controller.keepAwake.turnOn(for: 3600)
+        try await page(.keepAwake, "keep-awake-on.png")
+        controller.keepAwake.turnOff()
 
         controller.settingsLanguage = .english
         try await page(.status, "status-en.png")
         try await page(.timer, "timer-paused-en.png")
         controller.countdown.reset()
         try await page(.timer, "timer-idle-en.png")
+        try await page(.keepAwake, "keep-awake-en.png")
+        try await page(.appManager, "app-manager-en.png")
         controller.settingsLanguage = .traditionalChinese
 
         controller.claudeUsageFile = scratch.appendingPathComponent("missing.json")
@@ -223,7 +229,7 @@ enum PagePreview {
     private static func pageWidth(_ tab: NotchTab) -> CGFloat {
         switch tab {
         case .appManager: NotchView.appManagerWidth
-        case .timer, .music: 440
+        case .timer, .music, .keepAwake: 440
         case .status: 520
         case .home, .aiUsage, .calendar: 488
         }
@@ -236,6 +242,7 @@ enum PagePreview {
         case .appManager: NotchView.appManagerHeight
         case .timer: NotchTimerView.contentHeight
         case .calendar: NotchCalendarView.contentHeight
+        case .keepAwake: NotchKeepAwakeView.contentHeight
         case .aiUsage: NotchAIUsageView.contentHeight
         case .status: NotchStatusView.contentHeight
         case .music: NotchView.playbackHeight(showsLyrics: false)

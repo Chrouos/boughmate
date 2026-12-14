@@ -157,7 +157,7 @@ struct HomeKeepAwakeCard: View {
     private var reading: String {
         switch keepAwake.state {
         case .off: language.text("關閉")
-        case .on(let end?): language.format("到 %@", CalendarText.time(end, language: language))
+        case .on(let end?): language.format("到%@", CalendarText.time(end, language: language))
         case .on(nil): language.text("一直開")
         }
     }
@@ -211,25 +211,112 @@ struct HomeKeepAwakeCard: View {
     /// since the end is a time, not a length.
     private var choices: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 5) { ForEach(KeepAwake.choices.indices, id: \.self) { chip(KeepAwake.choices[$0]) } }
-            HStack(spacing: 5) { ForEach(KeepAwake.choices.prefix(3).indices, id: \.self) { chip(KeepAwake.choices[$0]) } }
+            HStack(spacing: 5) { ForEach(KeepAwake.choices.indices, id: \.self) { KeepAwakeChip(keepAwake: keepAwake, duration: KeepAwake.choices[$0], language: language) } }
+            HStack(spacing: 5) { ForEach(KeepAwake.choices.prefix(3).indices, id: \.self) { KeepAwakeChip(keepAwake: keepAwake, duration: KeepAwake.choices[$0], language: language) } }
         }
     }
+}
 
-    private func chip(_ duration: TimeInterval?) -> some View {
+/// One length to keep awake for, shared by the Home card and the page. Only 一直開 can be marked:
+/// the other lengths end at a time, which the reading already says.
+struct KeepAwakeChip: View {
+    @ObservedObject var keepAwake: KeepAwake
+    let duration: TimeInterval?
+    let language: SettingsLanguage
+    /// The page's chips, the timer's size; the card's are smaller.
+    var large = false
+
+    var body: some View {
         let selected = duration == nil && keepAwake.state == .on(until: nil)
-        return Button {
+        let tint = CompactKeepAwakeButton.tint
+        Button {
             keepAwake.turnOn(for: duration)
         } label: {
             Text(KeepAwake.title(duration, language: language))
-                .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                .padding(.horizontal, 7)
-                .frame(height: 22)
+                .font(.system(size: large ? 11 : 10, weight: .semibold).monospacedDigit())
+                .padding(.horizontal, large ? 9 : 7)
+                .frame(height: large ? 24 : 22)
                 .hoverHighlight(Capsule(), tint: selected ? tint : .white, resting: selected ? 0.24 : 0.08,
                                 hover: 0.1, isActive: !selected)
                 .foregroundStyle(selected ? tint : .white.opacity(0.85))
                 .fixedSize()
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The page in App Manager: the cup, how long the Mac stays awake, every length, and a way to
+/// turn it off. It reads the state and nothing else, so it adds no timer of its own.
+struct NotchKeepAwakeView: View {
+    @ObservedObject var keepAwake: KeepAwake
+    let language: SettingsLanguage
+
+    static let contentHeight: CGFloat = 128
+    private var tint: Color { CompactKeepAwakeButton.tint }
+
+    var body: some View {
+        HStack(spacing: 18) {
+            cup
+            VStack(alignment: .leading, spacing: 10) {
+                Text(verbatim: reading)
+                    .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(keepAwake.isOn ? .white : .white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { chips(KeepAwake.choices) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) { chips(Array(KeepAwake.choices.prefix(3))) }
+                        HStack(spacing: 6) { chips(Array(KeepAwake.choices.dropFirst(3))) }
+                    }
+                }
+                if keepAwake.isOn {
+                    Button(action: keepAwake.turnOff) {
+                        Label(language.text("關閉"), systemImage: "power")
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 14)
+                            .frame(height: 30)
+                            .hoverHighlight(Capsule(), tint: tint, resting: 0.2, hover: 0.12)
+                            .overlay { Capsule().strokeBorder(tint.opacity(0.35)) }
+                            .foregroundStyle(tint)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(language.text("選一個長度，期間螢幕不會因為閒置而睡眠。"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 14)
+        .foregroundStyle(.white)
+    }
+
+    private var cup: some View {
+        ZStack {
+            Circle().fill((keepAwake.isOn ? tint : .white).opacity(keepAwake.isOn ? 0.16 : 0.06))
+            Circle().strokeBorder((keepAwake.isOn ? tint : .white).opacity(keepAwake.isOn ? 0.45 : 0.12), lineWidth: 2)
+            Image(systemName: keepAwake.isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
+                .font(.system(size: 32, weight: .semibold))
+                .foregroundStyle(keepAwake.isOn ? tint : .white.opacity(0.55))
+        }
+        .frame(width: 96, height: 96)
+        .accessibilityHidden(true)
+    }
+
+    /// "保持喚醒到下午3:11", "保持喚醒中" or "關閉".
+    private var reading: String {
+        keepAwake.status(language: language) ?? language.text("關閉")
+    }
+
+    private func chips(_ durations: [TimeInterval?]) -> some View {
+        ForEach(durations.indices, id: \.self) {
+            KeepAwakeChip(keepAwake: keepAwake, duration: durations[$0], language: language, large: true)
+        }
     }
 }

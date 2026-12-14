@@ -110,10 +110,11 @@ enum NotchTab: String, CaseIterable {
     case aiUsage = "AI Usage"
     case timer = "計時器"
     case calendar = "行事曆"
+    case keepAwake = "保持喚醒"
     case appManager = "App 總管"
 
     static let defaultPinnedApps: [Self] = [.music, .status]
-    static let apps: [Self] = defaultPinnedApps + [.aiUsage, .timer, .calendar]
+    static let apps: [Self] = defaultPinnedApps + [.aiUsage, .timer, .calendar, .keepAwake]
 
     var icon: String {
         switch self {
@@ -123,6 +124,7 @@ enum NotchTab: String, CaseIterable {
         case .aiUsage: "chart.bar.xaxis"
         case .timer: "timer"
         case .calendar: "calendar"
+        case .keepAwake: "cup.and.saucer"
         case .appManager: "square.grid.2x2"
         }
     }
@@ -1260,7 +1262,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
     }
 
-    /// Opens and closes the panel from any app. When it opens the panel, Esc and ⌘1–⌘7 work in the
+    /// Opens and closes the panel from any app. When it opens the panel, Esc and ⌘1–⌘8 work in the
     /// panel too; opening it by pointer leaves those keys to the frontmost app.
     @Published var panelShortcut: PanelShortcut {
         didSet {
@@ -1275,8 +1277,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private static let toggleHotKeyID: UInt32 = 1
     private static let escapeHotKeyID: UInt32 = 2
     /// Home, every app pinned, and App Manager: one key per tab the selector can show.
-    private static let tabHotKeyIDs: [UInt32] = [11, 12, 13, 14, 15, 16, 17]
-    private static let tabKeyCodes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7]
+    private static let tabKeyCodes = Array([kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6,
+                                            kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9].prefix(NotchTab.apps.count + 2))
+    private static let tabHotKeyIDs = tabKeyCodes.indices.map { UInt32(11 + $0) }
 
     /// The tabs in the expanded panel's selector, in order.
     var selectorTabs: [NotchTab] { [.home] + pinnedApps + [.appManager] }
@@ -2217,6 +2220,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         case .calendar:
             pageWidth = 488
             pageHeight = NotchCalendarView.contentHeight
+        case .keepAwake:
+            pageWidth = 440
+            pageHeight = NotchKeepAwakeView.contentHeight
         case .aiUsage:
             pageWidth = 488
             pageHeight = NotchAIUsageView.contentHeight(

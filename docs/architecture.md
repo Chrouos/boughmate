@@ -11,7 +11,7 @@
 - [NotchBackground](../Sources/Boughmate/NotchBackground.swift) 在展開與收合時套用背景主題，沿用面板外形和定位。
 - 偏好保存在 `UserDefaults`，包含顯示器、收合尺寸、背景主題、首頁配置、通知與語言。[SettingsLanguage](../Sources/Boughmate/SettingsLanguage.swift) 提供面板、選單與設定共用的字串。
 - [HoverHighlight](../Sources/Boughmate/HoverHighlight.swift) 是面板控制項共用的游標回饋。面板以環境值告知是否關閉動態，關閉或開啟「減少動態」時不播放過場。
-- [GlobalHotKeys](../Sources/Boughmate/GlobalHotKeys.swift) 以 Carbon 熱鍵註冊開關面板的快速鍵，不需要輔助使用權限。Esc 與 ⌘1–⌘7 只在用快速鍵打開面板時註冊，避免攔截其他 App 的按鍵。
+- [GlobalHotKeys](../Sources/Boughmate/GlobalHotKeys.swift) 以 Carbon 熱鍵註冊開關面板的快速鍵，不需要輔助使用權限。Esc 與 ⌘1–⌘8 只在用快速鍵打開面板時註冊，避免攔截其他 App 的按鍵。
 - [FullScreenDetector](../Sources/Boughmate/FullScreenDetector.swift) 在切換 Space 或 App 時讀取視窗層級與位置，判斷全螢幕 App 是否蓋住面板所在的螢幕，不做輪詢。
 - [LoginItem](../Sources/Boughmate/LoginItem.swift) 透過 `SMAppService` 管理登入時開啟，只在打包好的 App 可用。
 

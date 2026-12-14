@@ -175,6 +175,7 @@ struct NotchView: View {
         case .aiUsage: NotchAIUsageView.tint
         case .timer: NotchTimerView.tint
         case .calendar: NotchCalendarView.tint
+        case .keepAwake: CompactKeepAwakeButton.tint
         default: NotchStatusView.tint
         }
     }
@@ -689,6 +690,8 @@ struct NotchView: View {
             NotchTimerView(controller: controller)
         case .calendar:
             NotchCalendarView(controller: controller)
+        case .keepAwake:
+            NotchKeepAwakeView(keepAwake: controller.keepAwake, language: controller.settingsLanguage)
         case .music:
             if controller.lyrics.track == nil {
                 idleMusicView

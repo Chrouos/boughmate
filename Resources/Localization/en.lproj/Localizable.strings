@@ -283,7 +283,7 @@
 "全螢幕 App 或影片蓋住這個螢幕時收到頂端。滑鼠移到上緣中央或收到通知時再出現。" = "Tucks the panel away while a full-screen app or video covers this display. It returns when the pointer reaches the top center or a notification arrives.";
 "鍵盤快速鍵" = "Keyboard Shortcut";
 "這組快速鍵無法使用，請換一組。" = "This shortcut is unavailable. Choose another.";
-"在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘7 可切換分頁，Esc 可收合。" = "Opens and closes the panel from any app. After opening it this way, press ⌘1–⌘7 to switch tabs or Esc to collapse it.";
+"在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘8 可切換分頁，Esc 可收合。" = "Opens and closes the panel from any app. After opening it this way, press ⌘1–⌘8 to switch tabs or Esc to collapse it.";
 "Boughmate 住在螢幕頂端的瀏海。點一下展開，右鍵或選單列圖示可回到設定。" = "Boughmate lives in the notch at the top of your screen. Click it to open the panel. Right-click it or use the menu bar icon to come back to Settings.";
 "已允許" = "Allowed";
 "開啟系統設定" = "Open System Settings";
@@ -452,5 +452,6 @@
 "%d 小時" = "%d hr";
 "保持喚醒到%@" = "Awake until %@";
 "保持喚醒中" = "Keeping awake";
+"選一個長度，期間螢幕不會因為閒置而睡眠。" = "Pick a length to keep the display from sleeping while idle.";
 "%@，按一下關閉" = "%@. Click to turn off";
-"到 %@" = "Until %@";
+"到%@" = "Until %@";
