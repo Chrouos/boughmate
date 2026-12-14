@@ -66,7 +66,7 @@ final class KeepAwake: ObservableObject {
     /// What the menu and the circle say while on.
     func status(language: SettingsLanguage) -> String? {
         guard case .on(let end) = state else { return nil }
-        return end.map { language.format("保持喚醒到 %@", CalendarText.time($0, language: language)) }
+        return end.map { language.format("保持喚醒到%@", CalendarText.time($0, language: language)) }
             ?? language.text("保持喚醒中")
     }
 }

@@ -450,7 +450,7 @@
 "保持喚醒" = "Keep Awake";
 "一直開" = "Until Turned Off";
 "%d 小時" = "%d hr";
-"保持喚醒到 %@" = "Awake until %@";
+"保持喚醒到%@" = "Awake until %@";
 "保持喚醒中" = "Keeping awake";
 "%@，按一下關閉" = "%@. Click to turn off";
 "到 %@" = "Until %@";

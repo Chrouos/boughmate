@@ -782,7 +782,7 @@ enum InteractionCheck {
         }
         menu.delegate?.menuNeedsUpdate?(menu)
         check(holdsDisplayAssertion() && controller.compactDiscSpace > space && item?.state == .on
-              && item?.submenu?.items.first?.title.hasPrefix("保持喚醒到 ") == true,
+              && item?.submenu?.items.first.map { $0.title.hasPrefix("保持喚醒到") && !$0.title.contains(" ") } == true,
               "an hour keeps the display awake and shows a cup beside the bar")
         controller.keepAwake.turnOn(for: nil)
         check(holdsDisplayAssertion() && controller.keepAwake.status(language: controller.settingsLanguage) == "保持喚醒中",
