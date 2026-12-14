@@ -468,8 +468,25 @@ struct HomeCalendarCard: View {
                     .minimumScaleFactor(HomeMetricCard.narrowScale)
                     .accessibilityLabel(label(focus))
                     .accessibilityValue(focus.map { CalendarText.headline($0, now: now, language: language) } ?? text)
-                if card.height >= 2, let meeting = focus?.meeting {
-                    join(meeting, size: 24).padding(.top, 4)
+                // A taller card says what and when: "明天" alone names neither.
+                if card.height >= 2, let focus {
+                    let clock = CalendarText.time(focus.start, language: language)
+                    if clock != text {
+                        Text(verbatim: clock)
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.7))
+                            .lineLimit(1)
+                            .minimumScaleFactor(HomeMetricCard.narrowScale)
+                    }
+                    Text(CalendarText.title(focus, language: language))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(focus.meeting == nil ? 3 : 1)
+                        .accessibilityHidden(true)
+                    if let meeting = focus.meeting {
+                        join(meeting, size: 24).padding(.top, 2)
+                    }
                 }
             }
             } else {
