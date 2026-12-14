@@ -421,3 +421,21 @@
 "和內建角色的 id 相同" = "its id matches a built-in pet";
 "%@ 額度已重設" = "%@ quota reset";
 "額度已重設" = "quota reset";
+
+/* Focus sessions and the timer dial */
+"專注" = "Focus";
+"短休息" = "Short break";
+"長休息" = "Long break";
+"專注完成" = "Focus done";
+"休息結束" = "Break over";
+"開始休息" = "Take a break";
+"開始專注" = "Start focus";
+"跳過" = "Skip";
+"結束" = "End";
+"第 %@/%@ 輪" = "Round %@ of %@";
+"專注 %@ 分" = "Focus %@ min";
+"%@剩餘 %@" = "%@: %@ left";
+"%@已暫停，剩餘 %@" = "%@ paused, %@ left";
+"%@，展開計時器" = "%@, open the timer";
+"計時長度" = "Timer length";
+"拖曳圓環或捲動來調整，一圈是 60 分鐘" = "Drag the ring or scroll to adjust. One turn is 60 minutes.";

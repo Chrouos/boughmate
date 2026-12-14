@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct NotchTimerView: View {
@@ -13,19 +14,33 @@ struct NotchTimerView: View {
     static let tint = Color(red: 0.76, green: 0.69, blue: 1)
     /// The darker end of the pie's gradient, so the slice has depth instead of one flat purple.
     static let deepTint = Color(red: 0.47, green: 0.42, blue: 0.86)
+    /// Breaks in a focus session turn sky blue, so a glance tells rest from work, and the break
+    /// is not mistaken for Codex's mint beside it.
+    static let breakTint = Color(red: 0.55, green: 0.8, blue: 1)
+    static let deepBreakTint = Color(red: 0.24, green: 0.48, blue: 0.82)
+
+    static func tint(for timer: CountdownTimer) -> Color { timer.focus?.isBreak == true ? breakTint : tint }
+    static func deepTint(for timer: CountdownTimer) -> Color { timer.focus?.isBreak == true ? deepBreakTint : deepTint }
 
     private var language: SettingsLanguage { controller.settingsLanguage }
     private var timer: CountdownTimer { countdown.timer }
+    private var tint: Color { Self.tint(for: timer) }
 
     var body: some View {
         TimelineView(.steady(every: 1, paused: !timer.isRunning)) { context in
             let now = timer.isRunning ? context.date : .now
             HStack(spacing: 18) {
-                ring(now: now)
+                if timer.isActive {
+                    ring(now: now)
+                } else {
+                    TimerDial(countdown: countdown, language: language)
+                }
                 VStack(alignment: .leading, spacing: 10) {
                     if timer.isActive {
+                        if timer.focus != nil { FocusProgress(timer: timer, language: language) }
                         activeControls
                     } else {
+                        TimerModePicker(countdown: countdown, language: language)
                         presets
                         idleControls
                     }
@@ -41,15 +56,18 @@ struct NotchTimerView: View {
     private func ring(now: Date) -> some View {
         let remaining = timer.remaining(at: now)
         let finished = timer.state == .finished
-        return CodexUsageRing(fraction: timer.isActive ? timer.fractionLeft(at: now) : 1,
-                              tint: Self.tint.opacity(timer.isRunning || !timer.isActive ? 1 : 0.5), lineWidth: 5) {
+        let ended = Self.endedTitle(timer, language: language)
+        return CodexUsageRing(fraction: timer.fractionLeft(at: now),
+                              tint: tint.opacity(timer.isRunning ? 1 : 0.5), lineWidth: 5) {
             VStack(spacing: 1) {
                 if finished {
                     Image(systemName: "bell.fill")
                         .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(Self.tint)
-                    Text(language.text("時間到"))
+                        .foregroundStyle(tint)
+                    Text(ended)
                         .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 } else {
                     Text(verbatim: CountdownTimer.clock(remaining))
                         .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
@@ -66,8 +84,31 @@ struct NotchTimerView: View {
         }
         .frame(width: 96, height: 96)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(language.text("計時器"))
-        .accessibilityValue(finished ? language.text("時間到") : CountdownTimer.clock(remaining))
+        .accessibilityLabel(timer.focus.map { Self.phaseTitle($0.kind, language: language) } ?? language.text("計時器"))
+        .accessibilityValue(finished ? ended : CountdownTimer.clock(remaining))
+    }
+
+    /// The word for a stretch of a focus session.
+    static func phaseTitle(_ kind: FocusRound.Kind, language: SettingsLanguage) -> String {
+        switch kind {
+        case .focus: language.text("專注")
+        case .shortBreak: language.text("短休息")
+        case .longBreak: language.text("長休息")
+        }
+    }
+
+    /// What the ring says once time is up.
+    static func endedTitle(_ timer: CountdownTimer, language: SettingsLanguage) -> String {
+        switch timer.focus?.kind {
+        case nil: language.text("時間到")
+        case .focus: language.text("專注完成")
+        case .shortBreak, .longBreak: language.text("休息結束")
+        }
+    }
+
+    /// The button that moves a finished focus session on: rest after a focus, focus after a rest.
+    static func nextTitle(_ focus: FocusRound, language: SettingsLanguage) -> String {
+        language.text(focus.isBreak ? "開始專注" : "開始休息")
     }
 
     private var presets: some View {
@@ -76,9 +117,6 @@ struct NotchTimerView: View {
 
     private var idleControls: some View {
         HStack(spacing: 8) {
-            TimerAdjustButton(countdown: countdown, direction: -1, language: language, size: 30)
-            TimerAdjustButton(countdown: countdown, direction: 1, language: language, size: 30)
-            Spacer(minLength: 4)
             primaryButton(language.text("開始"), icon: "play.fill", action: { countdown.start() })
         }
     }
@@ -106,30 +144,44 @@ struct NotchTimerView: View {
         case .paused:
             primaryButton(language.text("繼續"), icon: "play.fill", action: { countdown.start() })
         case .finished:
-            primaryButton(language.text("再一次"), icon: "arrow.counterclockwise", action: { countdown.start() })
+            if let focus = timer.focus {
+                primaryButton(Self.nextTitle(focus, language: language),
+                              icon: focus.isBreak ? "brain.head.profile" : "cup.and.saucer.fill",
+                              tint: Self.tint(for: CountdownTimer(duration: 0, focus: focus.next))) {
+                    countdown.advance()
+                }
+            } else {
+                primaryButton(language.text("再一次"), icon: "arrow.counterclockwise", action: { countdown.start() })
+            }
         case .idle:
             EmptyView()
         }
-        secondaryButton(timer.state == .finished ? language.text("完成") : language.text("取消"),
+        secondaryButton(timer.state == .finished || timer.focus != nil ? language.text(timer.focus == nil ? "完成" : "結束")
+                        : language.text("取消"),
                         action: countdown.reset)
     }
 
     @ViewBuilder
     private var extraMinute: some View {
-        if timer.state != .finished {
+        if timer.focus != nil, timer.state != .finished {
+            secondaryButton(language.text("跳過"), icon: "forward.end.fill") { countdown.advance() }
+        } else if timer.state != .finished {
             secondaryButton(language.text("增加 1 分鐘"), icon: "plus") { countdown.add(60) }
         }
     }
 
-    private func primaryButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func primaryButton(_ title: String, icon: String, tint: Color? = nil,
+                               action: @escaping () -> Void) -> some View {
+        let tint = tint ?? self.tint
+        return Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
                 .padding(.horizontal, 14)
                 .frame(height: 30)
-                .hoverHighlight(Capsule(), tint: Self.tint, resting: 0.2, hover: 0.12)
-                .overlay { Capsule().strokeBorder(Self.tint.opacity(0.35)) }
-                .foregroundStyle(Self.tint)
+                .hoverHighlight(Capsule(), tint: tint, resting: 0.2, hover: 0.12)
+                .overlay { Capsule().strokeBorder(tint.opacity(0.35)) }
+                .foregroundStyle(tint)
         }
         .buttonStyle(.plain)
     }
@@ -150,6 +202,243 @@ struct NotchTimerView: View {
             .hoverHighlight(Capsule(), resting: 0.1)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Plain countdown or focus session, offered before a start.
+struct TimerModePicker: View {
+    @ObservedObject var countdown: TimerModel
+    let language: SettingsLanguage
+
+    var body: some View {
+        HStack(spacing: 2) {
+            option(.timer, title: language.text("計時器"), icon: "timer")
+            option(.focus, title: language.text("專注"), icon: "brain.head.profile")
+        }
+        .padding(2)
+        .background(.white.opacity(0.07), in: Capsule())
+        .fixedSize()
+    }
+
+    private func option(_ mode: TimerModel.Mode, title: String, icon: String) -> some View {
+        let selected = countdown.mode == mode
+        return Button {
+            countdown.setMode(mode)
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.system(size: 11, weight: .semibold))
+                .padding(.horizontal, 9)
+                .frame(height: 20)
+                .hoverHighlight(Capsule(), tint: selected ? NotchTimerView.tint : .white,
+                                resting: selected ? 0.22 : 0, hover: 0.1, isActive: !selected)
+                .foregroundStyle(selected ? NotchTimerView.tint : .white.opacity(0.7))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Where a focus session stands: the stretch under way and one dot per focus of the cycle.
+struct FocusProgress: View {
+    let timer: CountdownTimer
+    let language: SettingsLanguage
+
+    var body: some View {
+        if let focus = timer.focus {
+            HStack(spacing: 8) {
+                Text(NotchTimerView.phaseTitle(focus.kind, language: language))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(NotchTimerView.tint(for: timer))
+                HStack(spacing: 4) {
+                    ForEach(1...FocusRound.roundsPerCycle, id: \.self) { round in
+                        Circle()
+                            .fill(fill(round, focus: focus))
+                            .frame(width: 6, height: 6)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(language.format("第 %@/%@ 輪", "\(focus.round)", "\(FocusRound.roundsPerCycle)"))
+        }
+    }
+
+    /// Done focuses are filled, the one under way is half bright, the rest are empty.
+    private func fill(_ round: Int, focus: FocusRound) -> Color {
+        let done = round < focus.round || round == focus.round && (focus.isBreak || timer.state == .finished)
+        if done { return NotchTimerView.tint }
+        return round == focus.round ? NotchTimerView.tint.opacity(0.45) : .white.opacity(0.15)
+    }
+}
+
+/// The length before a start, set by turning the ring like a kitchen timer: a drag anywhere on it
+/// turns from where it is, a full turn is an hour, and a wheel or trackpad scroll steps a minute.
+/// Past an hour the first lap stays as a dim ring under the second.
+struct TimerDial: View {
+    @ObservedObject var countdown: TimerModel
+    let language: SettingsLanguage
+    var diameter: CGFloat = 96
+
+    /// The unrounded length during a drag, so slow turns add up to whole minutes.
+    private var turning = State<Double?>(wrappedValue: nil)
+    private var lastAngle = State<Double?>(wrappedValue: nil)
+
+    private static let lineWidth: CGFloat = 5
+
+    var body: some View {
+        let duration = countdown.timer.duration
+        let laps = duration / 60 / CountdownTimer.minutesPerTurn
+        let lap = laps > 1 ? laps - 1 : laps
+        let tint = NotchTimerView.tint
+        let radius = (diameter - Self.lineWidth) / 2
+        ZStack {
+            Circle().stroke(.white.opacity(0.1), lineWidth: Self.lineWidth)
+            if laps > 1 { Circle().stroke(tint.opacity(0.35), lineWidth: Self.lineWidth) }
+            Circle()
+                .trim(from: 0, to: min(lap, 1))
+                .stroke(tint, style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            ForEach(0..<12, id: \.self) { mark in
+                Capsule()
+                    .fill(.white.opacity(mark % 3 == 0 ? 0.45 : 0.2))
+                    .frame(width: 1.5, height: mark % 3 == 0 ? 6 : 4)
+                    .offset(y: -(radius - 9))
+                    .rotationEffect(.degrees(Double(mark) * 30))
+            }
+            Circle()
+                .fill(.white)
+                .frame(width: 11, height: 11)
+                .shadow(color: .black.opacity(0.5), radius: 1.5)
+                .offset(y: -radius)
+                .rotationEffect(.degrees(lap.truncatingRemainder(dividingBy: 1) * 360))
+            VStack(spacing: 0) {
+                Text(verbatim: CountdownTimer.clock(duration))
+                    .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if countdown.mode == .focus {
+                    Text(language.text("專注"))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            .padding(14)
+        }
+        .padding(Self.lineWidth / 2)
+        .frame(width: diameter, height: diameter)
+        .contentShape(Circle())
+        .gesture(drag)
+        .background(TimerDialWheel { countdown.adjust(by: $0) })
+        .help(language.text("拖曳圓環或捲動來調整，一圈是 60 分鐘"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(language.text("計時長度"))
+        .accessibilityValue(CountdownTimer.clock(duration))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: countdown.adjust(by: 1)
+            case .decrement: countdown.adjust(by: -1)
+            @unknown default: break
+            }
+        }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { value in
+                var turning = turning.wrappedValue
+                var lastAngle = lastAngle.wrappedValue
+                defer {
+                    self.turning.wrappedValue = turning
+                    self.lastAngle.wrappedValue = lastAngle
+                }
+                let center = CGPoint(x: diameter / 2, y: diameter / 2)
+                // Near the middle the angle swings wildly with each point, so it only steers there.
+                guard hypot(value.location.x - center.x, value.location.y - center.y) > 10 else {
+                    lastAngle = nil
+                    return
+                }
+                let angle = Self.angle(of: value.location, around: center)
+                let minutes = turning ?? countdown.timer.duration / 60
+                guard let last = lastAngle ?? (turning == nil ? Self.angle(of: value.startLocation, around: center) : nil)
+                else {
+                    turning = minutes
+                    lastAngle = angle
+                    return
+                }
+                var delta = angle - last
+                if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
+                lastAngle = angle
+                let turned = CountdownTimer.turned(minutes, by: delta)
+                turning = turned
+                let whole = turned.rounded() * 60
+                guard whole != countdown.timer.duration else { return }
+                countdown.setDuration(whole)
+                // A soft tick on every five minutes, felt on a Force Touch trackpad.
+                if Int(turned.rounded()) % 5 == 0 {
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                }
+            }
+            .onEnded { _ in
+                turning.wrappedValue = nil
+                lastAngle.wrappedValue = nil
+            }
+    }
+
+    /// Degrees clockwise from twelve o'clock.
+    static func angle(of point: CGPoint, around center: CGPoint) -> Double {
+        let degrees = atan2(point.x - center.x, center.y - point.y) * 180 / .pi
+        return degrees < 0 ? degrees + 360 : degrees
+    }
+}
+
+/// Wheel and trackpad scrolls over the dial, a minute a step. It listens for the panel's scroll
+/// events while on screen, like the Home gallery, so clicks and drags still reach the dial.
+private struct TimerDialWheel: NSViewRepresentable {
+    let onStep: (Int) -> Void
+
+    func makeNSView(context: Context) -> WheelView { WheelView() }
+    func updateNSView(_ view: WheelView, context: Context) { view.onStep = onStep }
+    static func dismantleNSView(_ view: WheelView, coordinator: ()) { view.removeMonitor() }
+
+    final class WheelView: NSView {
+        var onStep: ((Int) -> Void)?
+        private var monitor: Any?
+        /// Trackpad points not yet worth a minute.
+        private var pending: CGFloat = 0
+        private static let pointsPerStep: CGFloat = 8
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            removeMonitor()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                self?.handle(event) == true ? nil : event
+            }
+        }
+
+        func removeMonitor() {
+            guard let monitor else { return }
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+
+        private func handle(_ event: NSEvent) -> Bool {
+            guard let window, event.window === window,
+                  bounds.contains(convert(event.locationInWindow, from: nil)) else { return false }
+            // Up or away adds time whichever way the user has scrolling set.
+            let delta = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
+            if event.hasPreciseScrollingDeltas {
+                if event.phase == .began { pending = 0 }
+                pending += delta
+                while abs(pending) >= Self.pointsPerStep {
+                    onStep?(pending > 0 ? 1 : -1)
+                    pending -= pending > 0 ? Self.pointsPerStep : -Self.pointsPerStep
+                }
+            } else if delta != 0 {
+                onStep?(delta > 0 ? 1 : -1)
+            }
+            return true
+        }
     }
 }
 
@@ -176,6 +465,14 @@ struct CompactTimerButton: View {
     private var label: String {
         let timer = countdown.timer
         let remaining = CountdownTimer.clock(timer.remaining(at: .now))
+        if let focus = timer.focus {
+            let phase = NotchTimerView.phaseTitle(focus.kind, language: language)
+            return switch timer.state {
+            case .finished: language.format("%@，展開計時器", NotchTimerView.endedTitle(timer, language: language))
+            case .paused: language.format("%@已暫停，剩餘 %@", phase, remaining)
+            default: language.format("%@剩餘 %@", phase, remaining)
+            }
+        }
         return switch timer.state {
         case .finished: language.text("計時器時間到，展開計時器")
         case .paused: language.format("計時器已暫停，剩餘 %@", remaining)
@@ -203,7 +500,7 @@ struct CompactTimerBadge: View {
         // countdown, so it must not animate frame by frame.
         TimelineView(.steady(every: 1, paused: !timer.isRunning || !isVisible)) { context in
             let now = timer.isRunning ? context.date : .now
-            let tint = NotchTimerView.tint
+            let tint = NotchTimerView.tint(for: timer)
             // Like the record, the face sits inside a black rim so it reads against any wallpaper.
             let rim = min(6, max(2, diameter * 0.1))
             ZStack {
@@ -228,7 +525,7 @@ struct CompactTimerBadge: View {
                     Circle().fill(.white.opacity(0.08))
                     TimerSlice(fraction: timer.fractionLeft(at: now))
                         .fill(LinearGradient(colors: [tint.opacity(isPaused ? 0.35 : 0.8),
-                                                      NotchTimerView.deepTint.opacity(isPaused ? 0.2 : 0.55)],
+                                                      NotchTimerView.deepTint(for: timer).opacity(isPaused ? 0.2 : 0.55)],
                                              startPoint: .top, endPoint: .bottom))
                     if showsNumber {
                         number(timer.remaining(at: now), opacity: isPaused ? 0.65 : 1)
@@ -294,7 +591,10 @@ struct HomeTimerCard: View {
 
     private var language: SettingsLanguage { controller.settingsLanguage }
     private var timer: CountdownTimer { countdown.timer }
-    private var tint: Color { NotchTimerView.tint }
+    private var tint: Color { NotchTimerView.tint(for: timer) }
+    private var title: String {
+        timer.focus.map { NotchTimerView.phaseTitle($0.kind, language: language) } ?? language.text("計時器")
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -378,7 +678,7 @@ struct HomeTimerCard: View {
             HStack(spacing: 8) {
                 icon
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(language.text("計時器"))
+                    Text(title)
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.72))
                     if !stateLabel.isEmpty {
@@ -417,7 +717,7 @@ struct HomeTimerCard: View {
 
     private func reading(now: Date, valueSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(language.text("計時器"))
+            Text(title)
                 .font(.system(size: 10, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.72))
             value(now: now, size: valueSize)
@@ -427,20 +727,23 @@ struct HomeTimerCard: View {
 
     private func value(now: Date, size: CGFloat) -> some View {
         let finished = timer.state == .finished
-        let text = finished ? language.text("時間到") : CountdownTimer.clock(timer.remaining(at: now))
+        let text = finished ? NotchTimerView.endedTitle(timer, language: language) : CountdownTimer.clock(timer.remaining(at: now))
         return Text(verbatim: text)
             .font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit())
             .foregroundStyle(finished ? tint : .white.opacity(isPaused ? 0.6 : 1))
             .lineLimit(1)
             .minimumScaleFactor(0.65)
-            .accessibilityLabel(language.text("計時器"))
+            .accessibilityLabel(title)
             .accessibilityValue(text)
     }
 
     private var isPaused: Bool { if case .paused = timer.state { true } else { false } }
 
     private var stateLabel: String {
-        switch timer.state {
+        if let focus = timer.focus, timer.isActive {
+            return language.format("第 %@/%@ 輪", "\(focus.round)", "\(FocusRound.roundsPerCycle)")
+        }
+        return switch timer.state {
         case .idle: ""
         case .running: language.text("計時中")
         case .paused: language.text("已暫停")
@@ -501,19 +804,32 @@ struct HomeTimerCard: View {
                     }
                 }
                 if fits(2) {
-                    button("xmark", label: language.text("取消"), size: size) { countdown.reset() }
+                    button("xmark", label: language.text(timer.focus == nil ? "取消" : "結束"), size: size) { countdown.reset() }
                 }
                 if extraMinute && fits(3) {
-                    button("goforward.plus", label: language.text("增加 1 分鐘"), size: size) { countdown.add(60) }
+                    if timer.focus != nil {
+                        button("forward.end.fill", label: language.text("跳過"), size: size) { countdown.advance() }
+                    } else {
+                        button("goforward.plus", label: language.text("增加 1 分鐘"), size: size) { countdown.add(60) }
+                    }
                 }
             case .finished:
                 if fits(1) {
-                    button("arrow.counterclockwise", label: language.text("再一次"), size: size, primary: true) {
-                        countdown.start()
+                    if let focus = timer.focus {
+                        button(focus.isBreak ? "brain.head.profile" : "cup.and.saucer.fill",
+                               label: NotchTimerView.nextTitle(focus, language: language), size: size, primary: true) {
+                            countdown.advance()
+                        }
+                    } else {
+                        button("arrow.counterclockwise", label: language.text("再一次"), size: size, primary: true) {
+                            countdown.start()
+                        }
                     }
                 }
                 if fits(2) {
-                    button("checkmark", label: language.text("完成"), size: size) { countdown.reset() }
+                    button("checkmark", label: language.text(timer.focus == nil ? "完成" : "結束"), size: size) {
+                        countdown.reset()
+                    }
                 }
             }
         }
@@ -538,7 +854,7 @@ struct TimerPresetChips: View {
 
     var body: some View {
         HStack(spacing: compact ? 4 : 6) {
-            ForEach(CountdownTimer.presets, id: \.self) { seconds in
+            ForEach(countdown.presets, id: \.self) { seconds in
                 let selected = countdown.timer.duration == seconds
                 Button {
                     countdown.setDuration(seconds)

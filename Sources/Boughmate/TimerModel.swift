@@ -1,5 +1,30 @@
 import Foundation
 
+/// One stretch of a focus session: focus, then a short break, and a long break after every
+/// `roundsPerCycle` focuses.
+struct FocusRound: Equatable, Codable {
+    enum Kind: String, Codable { case focus, shortBreak, longBreak }
+
+    static let roundsPerCycle = 4
+
+    var kind: Kind
+    /// The focus this is, or the one this break follows, counted 1 through `roundsPerCycle`.
+    var round: Int
+
+    static let first = FocusRound(kind: .focus, round: 1)
+
+    var isBreak: Bool { kind != .focus }
+
+    /// What comes after: a break after a focus, long once the cycle is done, and the next focus
+    /// after a break, back at the first after a long one.
+    var next: FocusRound {
+        switch kind {
+        case .focus: FocusRound(kind: round >= Self.roundsPerCycle ? .longBreak : .shortBreak, round: round)
+        case .shortBreak, .longBreak: FocusRound(kind: .focus, round: round % Self.roundsPerCycle + 1)
+        }
+    }
+}
+
 /// A countdown kept as an end date rather than a ticking counter, so nothing runs between
 /// redraws and a sleeping Mac still finishes on time.
 struct CountdownTimer: Equatable, Codable {
@@ -20,6 +45,8 @@ struct CountdownTimer: Equatable, Codable {
     /// The length the countdown started from; adding time lengthens it so the ring stays in range.
     var duration: TimeInterval
     var state: State = .idle
+    /// The stretch of a focus session this counts down; nil for a plain timer.
+    var focus: FocusRound?
 
     var isActive: Bool { state != .idle }
     var isRunning: Bool { if case .running = state { true } else { false } }
@@ -102,6 +129,16 @@ struct CountdownTimer: Equatable, Codable {
             : String(format: "%d:%02d", minutes, secs)
     }
 
+    /// The minutes a turn of the dial sets: one full turn is an hour, like a kitchen timer.
+    static let minutesPerTurn: Double = 60
+
+    /// The length after turning the dial `degrees` clockwise from `minutes`, kept unrounded so
+    /// slow turns add up; the caller rounds to whole minutes for the length it sets.
+    static func turned(_ minutes: Double, by degrees: Double) -> Double {
+        let range = durationRange.lowerBound / 60...durationRange.upperBound / 60
+        return min(range.upperBound, max(range.lowerBound, minutes + degrees / 360 * minutesPerTurn))
+    }
+
     /// The badge beside the notch fits two digits: minutes left, then seconds in the last minute.
     static func badge(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded(.up))
@@ -114,20 +151,38 @@ struct CountdownTimer: Equatable, Codable {
 /// observe this directly, so starting or pausing redraws them and not the whole panel.
 @MainActor
 final class TimerModel: ObservableObject {
+    enum Mode: String { case timer, focus }
+
     private static let durationKey = "timer.duration"
     private static let stateKey = "timer.state"
+    private static let modeKey = "timer.mode"
+    private static let focusLengthKey = "timer.focusLength"
+    static let defaultFocusLength: TimeInterval = 25 * 60
+    static let shortBreakLength: TimeInterval = 5 * 60
+    static let longBreakLength: TimeInterval = 15 * 60
     /// The finished bell pulses for a short while, then rests so it costs nothing until dismissed.
     static let alertDuration: TimeInterval = 10
 
     private let defaults: UserDefaults
     /// The length chosen while idle; resetting returns to it even after minutes were added.
     private var length: TimeInterval
+    /// The focus length chosen while idle, kept apart from the plain timer's.
+    private(set) var focusLength: TimeInterval
+    /// Plain countdown or focus session; switching is offered only while idle.
+    @Published private(set) var mode: Mode
     @Published private(set) var timer: CountdownTimer {
         didSet {
             guard timer != oldValue else { return }
-            if timer.state == .idle, timer.duration != length {
-                length = timer.duration
-                defaults.set(length, forKey: Self.durationKey)
+            if timer.state == .idle {
+                switch timer.focus {
+                case nil where timer.duration != length:
+                    length = timer.duration
+                    defaults.set(length, forKey: Self.durationKey)
+                case let focus? where focus.kind == .focus && timer.duration != focusLength:
+                    focusLength = timer.duration
+                    defaults.set(focusLength, forKey: Self.focusLengthKey)
+                default: break
+                }
             }
             // A countdown in progress survives a quit; an idle one only keeps its length.
             if timer.isActive, let data = try? JSONEncoder().encode(timer) {
@@ -153,22 +208,68 @@ final class TimerModel: ObservableObject {
     init(defaults: UserDefaults) {
         self.defaults = defaults
         let length = (defaults.object(forKey: Self.durationKey) as? Double).map(CountdownTimer.clamped) ?? 5 * 60
+        let focusLength = (defaults.object(forKey: Self.focusLengthKey) as? Double).map(CountdownTimer.clamped)
+            ?? Self.defaultFocusLength
+        let mode = defaults.string(forKey: Self.modeKey).flatMap(Mode.init(rawValue:)) ?? .timer
         self.length = length
-        timer = defaults.data(forKey: Self.stateKey)
+        self.focusLength = focusLength
+        self.mode = mode
+        let saved = defaults.data(forKey: Self.stateKey)
             .flatMap { try? JSONDecoder().decode(CountdownTimer.self, from: $0) }?
-            .restored(at: .now) ?? CountdownTimer(duration: length)
+            .restored(at: .now)
+        timer = saved ?? Self.idle(mode, length: length, focusLength: focusLength)
+        // A countdown in progress decides the mode, so a focus session survives a relaunch as one.
+        if let saved { self.mode = saved.focus == nil ? .timer : .focus }
         // A countdown restored from the last launch keeps counting toward its end date.
         scheduleEnd()
     }
 
+    private static func idle(_ mode: Mode, length: TimeInterval, focusLength: TimeInterval) -> CountdownTimer {
+        switch mode {
+        case .timer: CountdownTimer(duration: length)
+        case .focus: CountdownTimer(duration: focusLength, focus: .first)
+        }
+    }
+
+    /// The length for the plain timer, or for a focus in focus mode.
     func setDuration(_ seconds: TimeInterval) {
-        timer = CountdownTimer(duration: CountdownTimer.clamped(seconds))
+        timer = CountdownTimer(duration: CountdownTimer.clamped(seconds), focus: mode == .focus ? .first : nil)
+    }
+
+    /// Switches between the plain timer and focus sessions, ending any countdown in progress.
+    func setMode(_ mode: Mode) {
+        guard mode != self.mode || timer.isActive else { return }
+        self.mode = mode
+        defaults.set(mode.rawValue, forKey: Self.modeKey)
+        reset()
     }
 
     /// A start date in the past lets checks reach the end without waiting.
     func start(at date: Date = .now) { timer.start(at: date) }
     func pause() { timer.pause(at: .now) }
-    func reset() { timer = CountdownTimer(duration: length) }
+    func reset() { timer = Self.idle(mode, length: length, focusLength: focusLength) }
+
+    /// Starts the stretch after this one: a break after a focus, the next focus after a break.
+    /// Called while one is still running, it skips the rest of it.
+    func advance(at date: Date = .now) {
+        guard let focus = timer.focus else { return }
+        let next = focus.next
+        var upcoming = CountdownTimer(duration: Self.length(of: next.kind, focusLength: focusLength), focus: next)
+        upcoming.start(at: date)
+        timer = upcoming
+    }
+
+    /// The preset chips: short countdowns for the timer, common focus lengths for focus.
+    var presets: [TimeInterval] { mode == .focus ? Self.focusPresets : CountdownTimer.presets }
+    static let focusPresets: [TimeInterval] = [15 * 60, 25 * 60, 45 * 60, 50 * 60]
+
+    static func length(of kind: FocusRound.Kind, focusLength: TimeInterval) -> TimeInterval {
+        switch kind {
+        case .focus: focusLength
+        case .shortBreak: shortBreakLength
+        case .longBreak: longBreakLength
+        }
+    }
     func add(_ seconds: TimeInterval) { timer.add(seconds) }
     /// One step of the length buttons before a start; `heldFor` is how long the button has been held.
     func adjust(by direction: Int, heldFor: TimeInterval = 0) {

@@ -871,7 +871,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Clicking the countdown beside the bar opens its page; a finished one is dismissed on the way.
     func showTimer() {
-        if countdown.timer.state == .finished { countdown.reset() }
+        // A finished focus stays, so the page offers the break or the next focus.
+        if countdown.timer.state == .finished, countdown.timer.focus == nil { countdown.reset() }
         open(.timer)
     }
 
@@ -1703,6 +1704,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let timer = countdown.timer
         switch timer.state {
         case .idle, .finished:
+            if timer.state == .finished, let focus = timer.focus {
+                let next = NSMenuItem(title: NotchTimerView.nextTitle(focus, language: language),
+                                      action: #selector(advanceFocusFromMenu), keyEquivalent: "")
+                next.target = self
+                submenu.addItem(next)
+                let end = NSMenuItem(title: language.text("結束"), action: #selector(cancelTimerFromMenu), keyEquivalent: "")
+                end.target = self
+                submenu.addItem(end)
+                return
+            }
             for seconds in CountdownTimer.presets {
                 let item = NSMenuItem(title: language.format("%@ 分", "\(Int(seconds / 60))"),
                                       action: #selector(startTimerPreset(_:)), keyEquivalent: "")
@@ -1710,15 +1721,26 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 item.representedObject = seconds
                 submenu.addItem(item)
             }
+            submenu.addItem(.separator())
+            let focus = NSMenuItem(title: language.format("專注 %@ 分", "\(Int(countdown.focusLength / 60))"),
+                                   action: #selector(startFocusFromMenu), keyEquivalent: "")
+            focus.target = self
+            submenu.addItem(focus)
         case .running, .paused:
             let remaining = CountdownTimer.clock(timer.remaining(at: .now))
-            submenu.addItem(withTitle: language.format(timer.isRunning ? "計時器剩餘 %@" : "計時器已暫停，剩餘 %@", remaining),
-                            action: nil, keyEquivalent: "").isEnabled = false
+            let status = if let focus = timer.focus {
+                language.format(timer.isRunning ? "%@剩餘 %@" : "%@已暫停，剩餘 %@",
+                                NotchTimerView.phaseTitle(focus.kind, language: language), remaining)
+            } else {
+                language.format(timer.isRunning ? "計時器剩餘 %@" : "計時器已暫停，剩餘 %@", remaining)
+            }
+            submenu.addItem(withTitle: status, action: nil, keyEquivalent: "").isEnabled = false
             let pause = NSMenuItem(title: language.text(timer.isRunning ? "暫停" : "繼續"),
                                    action: #selector(toggleTimerFromMenu), keyEquivalent: "")
             pause.target = self
             submenu.addItem(pause)
-            let cancel = NSMenuItem(title: language.text("取消"), action: #selector(cancelTimerFromMenu), keyEquivalent: "")
+            let cancel = NSMenuItem(title: language.text(timer.focus == nil ? "取消" : "結束"),
+                                    action: #selector(cancelTimerFromMenu), keyEquivalent: "")
             cancel.target = self
             submenu.addItem(cancel)
         }
@@ -1728,9 +1750,17 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc private func startTimerPreset(_ item: NSMenuItem) {
         guard let seconds = item.representedObject as? TimeInterval else { return }
+        countdown.setMode(.timer)
         countdown.setDuration(seconds)
         countdown.start()
     }
+
+    @objc private func startFocusFromMenu() {
+        countdown.setMode(.focus)
+        countdown.start()
+    }
+
+    @objc private func advanceFocusFromMenu() { countdown.advance() }
 
     @objc private func toggleTimerFromMenu() {
         if countdown.timer.isRunning { countdown.pause() } else { countdown.start() }

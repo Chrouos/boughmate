@@ -155,6 +155,43 @@ enum PreferencesCheck {
         aiSummary.showTimer()
         precondition(aiSummary.countdown.timer.state == .idle && !aiSummary.countdown.isAlerting && aiSummary.selectedTab == .timer,
                      "clicking the bell dismisses it and opens the timer")
+        // The dial: a turn is an hour, slow turns add up, and it stops at either end.
+        precondition(CountdownTimer.turned(10, by: 90) == 25 && CountdownTimer.turned(10, by: -3) == 9.5,
+                     "a quarter turn adds fifteen minutes and half a minute waits for more")
+        precondition(CountdownTimer.turned(98, by: 360) == 99 && CountdownTimer.turned(2, by: -360) == 1,
+                     "turning stops at 1 and 99 minutes")
+        // Focus sessions: focus, short break, and a long break after the fourth focus.
+        var round = FocusRound.first
+        var kinds: [FocusRound.Kind] = []
+        for _ in 0..<9 { kinds.append(round.kind); round = round.next }
+        precondition(kinds == [.focus, .shortBreak, .focus, .shortBreak, .focus, .shortBreak, .focus, .longBreak, .focus]
+                     && round == FocusRound(kind: .shortBreak, round: 1),
+                     "four focuses with short breaks, a long break, then the cycle starts over")
+        let focus = aiSummary.countdown
+        focus.setMode(.focus)
+        precondition(focus.timer == CountdownTimer(duration: TimerModel.defaultFocusLength, focus: .first),
+                     "focus mode starts from a 25-minute focus")
+        focus.setDuration(30 * 60)
+        precondition(NotchController(defaults: defaults).countdown.timer == CountdownTimer(duration: 30 * 60, focus: .first)
+                     && NotchController(defaults: defaults).countdown.mode == .focus,
+                     "focus mode and its length survive a relaunch")
+        focus.start(at: .now - 30 * 60 + 0.2)
+        try await Task.sleep(for: .seconds(0.5))
+        precondition(focus.timer.state == .finished && focus.timer.focus == .first, "a focus finishes like a countdown")
+        aiSummary.showTimer()
+        precondition(focus.timer.state == .finished, "opening the timer keeps a finished focus, so the break can start")
+        focus.advance()
+        precondition(focus.timer.isRunning && focus.timer.duration == TimerModel.shortBreakLength
+                     && focus.timer.focus == FocusRound(kind: .shortBreak, round: 1), "the break follows the focus")
+        precondition(NotchController(defaults: defaults).countdown.timer == focus.timer, "a break in progress survives a relaunch")
+        focus.advance()
+        precondition(focus.timer.isRunning && focus.timer.duration == 30 * 60 && focus.timer.focus?.round == 2,
+                     "skipping the break starts the next focus at the chosen length")
+        focus.reset()
+        precondition(focus.timer == CountdownTimer(duration: 30 * 60, focus: .first), "ending goes back to the first focus")
+        focus.setMode(.timer)
+        precondition(focus.timer == CountdownTimer(duration: 600) && !aiSummary.showsCompactTimer,
+                     "the plain timer keeps its own length")
         aiSummary.sounds.set(.glass, for: .timer)
         precondition(aiSummary.sounds.sound(for: .approval) == .ping && aiSummary.sounds.sound(for: .timer) == .glass)
         aiSummary.sounds.set(.none, for: .reply)

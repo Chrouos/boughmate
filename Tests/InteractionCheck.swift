@@ -41,9 +41,10 @@ enum InteractionCheck {
                 ["展開面板", "計時器", "設定⋯", "同步歌詞（LRCLIB）", "提示音", "結束 Boughmate"] &&
               menuItem("設定⋯")?.target === controller, "status item has quick actions, Settings and Quit")
         let timerMenu = menuItem("計時器")?.submenu
-        check(timerMenu?.items.map(\.title) == CountdownTimer.presets.map { "\(Int($0 / 60)) 分" },
-              "the timer menu offers every preset while idle")
-        if let menu, let preset = timerMenu?.items.last, let action = preset.action {
+        check(timerMenu?.items.filter { !$0.isSeparatorItem }.map(\.title)
+              == CountdownTimer.presets.map { "\(Int($0 / 60)) 分" } + ["專注 25 分"],
+              "the timer menu offers every preset and a focus while idle")
+        if let menu, let preset = timerMenu?.items.first(where: { $0.title == "25 分" }), let action = preset.action {
             _ = app.sendAction(action, to: preset.target, from: preset)
             menu.delegate?.menuNeedsUpdate?(menu)
             check(controller.countdown.timer.isRunning && controller.countdown.timer.duration == CountdownTimer.presets.last! &&
