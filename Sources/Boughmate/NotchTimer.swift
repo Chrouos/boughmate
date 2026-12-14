@@ -285,6 +285,13 @@ struct TimerDial: View {
 
     private static let lineWidth: CGFloat = 5
 
+    // Written out: the private drag state would otherwise make the memberwise initializer private.
+    init(countdown: TimerModel, language: SettingsLanguage, diameter: CGFloat = 96) {
+        self.countdown = countdown
+        self.language = language
+        self.diameter = diameter
+    }
+
     var body: some View {
         let duration = countdown.timer.duration
         let laps = duration / 60 / CountdownTimer.minutesPerTurn
