@@ -291,7 +291,6 @@
 "在其他 App 中也能按 Esc 收合面板。" = "Lets Esc collapse the panel while you use another app.";
 "開始使用" = "Get Started";
 "Claude Code 透過狀態列回報額度" = "Claude Code reports its limits through its status line";
-"hook 指向其他位置的 Boughmate" = "The hooks point to another copy of Boughmate";
 "寫入設定檔，原檔另存為 .boughmate-backup" = "Writes the settings file and keeps the original as .boughmate-backup";
 "尚未設定 hook" = "Hooks not set up";
 "狀態列的設定無法辨識，請從選單複製設定手動加入" = "The status line setting is not one Boughmate can read. Copy the setting from the menu and add it by hand";
@@ -455,3 +454,10 @@
 "選一個長度，期間螢幕不會因為閒置而睡眠。" = "Pick a length to keep the display from sleeping while idle.";
 "%@，按一下關閉" = "%@. Click to turn off";
 "到%@" = "Until %@";
+"hook 需要更新" = "The hooks need updating";
+"在瀏海批准或拒絕" = "Approve or Deny from the Notch";
+"等待批准時，瀏海下方列出要執行的內容和「允許」「拒絕」按鈕。Claude Code 同時也會在終端機詢問；Codex 會先等 60 秒，沒人回答才交回終端機。會議中一律交回終端機。" = "When an agent needs approval, what it wants to run appears below the notch with Allow and Deny. Claude Code asks in its terminal at the same time; Codex waits 60 seconds for an answer before asking in its terminal. During meetings the terminal always asks.";
+"%@ 秒後交回終端機" = "Terminal asks in %@ s";
+"交回終端機" = "Answer in Terminal";
+"拒絕" = "Deny";
+"允許" = "Allow";

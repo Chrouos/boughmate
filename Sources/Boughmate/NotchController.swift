@@ -361,6 +361,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var noticeBannerWidth: CGFloat { Self.baseNoticeBannerWidth * noticeBannerScale }
     @Published private(set) var noticeBannerSpace: CGFloat = 0
     @Published private(set) var noticeBannerInset: CGFloat = 0
+    /// The approval card: the request's details and its buttons, a few lines tall.
+    var approvalCardScale: CGFloat { min(noticeBannerScale, 1.4) }
+    var approvalCardHeight: CGFloat { 100 * approvalCardScale }
+    var approvalCardWidth: CGFloat { 340 * approvalCardScale }
     @Published var codexNoticesEnabled: Bool {
         didSet { defaults.set(codexNoticesEnabled, forKey: "notifications.codex") }
     }
@@ -382,6 +386,131 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// When each source last sent any hook event, kept across launches so Settings can show
     /// whether a source's hooks are connected at all.
     @Published private(set) var lastAgentEventDates: [NotchNotice.Source: Date] = [:]
+    /// When Boughmate last rewrote each source's hooks. Codex runs a changed hook only after
+    /// someone trusts it, so until an event arrives after this, Settings says how.
+    @Published private(set) var hooksWrittenDates: [NotchNotice.Source: Date] = [:]
+
+    static func noteHooksWritten(for source: NotchNotice.Source, in defaults: UserDefaults, at date: Date = .now) {
+        defaults.set(date.timeIntervalSince1970, forKey: "notifications.hooksWritten." + source.rawValue)
+    }
+
+    func noteHooksWritten(for source: NotchNotice.Source) {
+        Self.noteHooksWritten(for: source, in: defaults)
+        hooksWrittenDates[source] = .now
+    }
+
+    // MARK: Approvals
+
+    /// An agent's approval request can be answered from the notch.
+    @Published var approvesInNotch: Bool {
+        didSet {
+            defaults.set(approvesInNotch, forKey: "notifications.approveInNotch")
+            if !approvesInNotch { pendingApprovals.keys.forEach(passPendingApproval) }
+        }
+    }
+    /// Requests waiting for Allow or Deny, by "source:session".
+    @Published private(set) var pendingApprovals: [String: PendingApproval] = [:]
+    private var approvalServer: ApprovalServer?
+    /// Read from the agent's settings on each request, which is rare enough to cost nothing.
+    var approvalHookWaits: (NotchNotice.Source) -> Bool = { source in
+        HookSetup.waitsForApproval(source: source, file: HookSetup.configURL(for: source))
+    }
+
+    /// The request behind the notice on show, when the notch can still answer it.
+    var visiblePendingApproval: PendingApproval? {
+        guard let notice = notices.visible, notice.kind == .approval else { return nil }
+        return pendingApprovals[notice.sessionID]
+    }
+
+    private func startApprovalServer() {
+        approvalServer = ApprovalServer()
+        approvalServer?.onRequest = { [weak self] in self?.receiveApproval($0) }
+        approvalServer?.onClose = { [weak self] in self?.approvalHookLeft(connection: $0, answered: $1) }
+    }
+
+    /// Shows the request as news first, then keeps the hook waiting only when someone can answer:
+    /// the feature is on, the source's notices are on, no meeting is under way, and the agent's
+    /// settings make it wait for the answer.
+    func receiveApproval(_ incoming: ApprovalServer.Incoming) {
+        handleAgentEvent(incoming.info)
+        guard let source = incoming.info["source"].flatMap(NotchNotice.Source.init(rawValue:)),
+              let session = incoming.info["session"] else {
+            approvalServer?.reply(incoming.connection, .pass)
+            return
+        }
+        let key = source.rawValue + ":" + session
+        let enabled = source == .codex ? codexNoticesEnabled : claudeNoticesEnabled
+        let shown = notices.current?.sessionID == key || notices.waiting.contains { $0.sessionID == key }
+        guard approvesInNotch, enabled, shown, !(quietInMeetings && isInMeeting()), approvalHookWaits(source) else {
+            approvalServer?.reply(incoming.connection, .pass)
+            return
+        }
+        passPendingApproval(session: key)
+        pendingApprovals[key] = PendingApproval(connection: incoming.connection, request: incoming.request,
+                                                deadline: .now.addingTimeInterval(incoming.wait),
+                                                handsOver: source == .codex)
+        refreshNotice()
+    }
+
+    /// Allow or Deny from the card. The agent goes on, so the notice goes.
+    func answerApproval(_ notice: NotchNotice, allow: Bool) {
+        guard let pending = pendingApprovals.removeValue(forKey: notice.sessionID) else { return }
+        approvalServer?.reply(pending.connection, allow ? .allow : .deny)
+        settleAnsweredApproval(session: notice.sessionID)
+    }
+
+    /// The card's buttons. A click aimed at what was under the pointer before the card dropped in
+    /// must not answer it, so clicks in its first moments are ignored.
+    func answerApprovalFromCard(_ notice: NotchNotice, allow: Bool) {
+        guard let pending = pendingApprovals[notice.sessionID], let shown = approvalCardShown,
+              shown.connection == pending.connection,
+              Date.now.timeIntervalSince(shown.date) >= Self.approvalClickDelay else { return }
+        answerApproval(notice, allow: allow)
+    }
+
+    /// Long enough for the card to finish dropping in, short enough not to be noticed.
+    static let approvalClickDelay: TimeInterval = 0.6
+    /// The request on the card and when it came on screen.
+    private var approvalCardShown: (connection: Int, date: Date)?
+
+    /// Leaves the request to the agent's own window and goes there.
+    func answerApprovalInAgent(_ notice: NotchNotice) {
+        passPendingApproval(session: notice.sessionID)
+        if !switchToAgent(appID: notice.appID, dismissing: notice) { dismissNotice() }
+    }
+
+    private func settleAnsweredApproval(session key: String) {
+        if var session = agentSessions[key] {
+            session.state = .working
+            session.lastEvent = .now
+            agentSessions[key] = session
+        }
+        cancelNoticeExit()
+        notices.settleApproval(session: key)
+        refreshNotice()
+    }
+
+    /// The hook left: answered in the agent, out of time, or the agent stopped it.
+    private func approvalHookLeft(connection: Int, answered: Bool) {
+        guard let key = pendingApprovals.first(where: { $0.value.connection == connection })?.key else { return }
+        pendingApprovals[key] = nil
+        if answered {
+            settleAnsweredApproval(session: key)
+        } else {
+            refreshNotice()
+        }
+    }
+
+    /// A request whose notice was closed or pushed out has no card left to answer it.
+    private func passUnshownApprovals() {
+        let shown = Set(([notices.visible, notices.unread] + notices.waiting).compactMap { $0?.sessionID })
+        pendingApprovals.keys.filter { !shown.contains($0) }.forEach(passPendingApproval)
+    }
+
+    private func passPendingApproval(session key: String) {
+        guard let pending = pendingApprovals.removeValue(forKey: key) else { return }
+        approvalServer?.reply(pending.connection, .pass)
+    }
     @Published private(set) var codexUsage = CodexUsage.State.idle
     @Published private(set) var isRefreshingCodexUsage = false
     var codexSnapshot: CodexUsage.Snapshot? {
@@ -518,7 +647,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     func expireAgentSessions(now: Date = .now) {
         let expired = agentSessions.values.filter { now.timeIntervalSince($0.started) >= Self.agentSessionTimeout }.map(\.id)
         guard !expired.isEmpty else { return }
-        for key in expired { agentSessions[key] = nil }
+        for key in expired {
+            agentSessions[key] = nil
+            passPendingApproval(session: key)
+        }
         if expired.reduce(false, { notices.settleApproval(session: $1) || $0 }) { refreshNotice() }
     }
 
@@ -624,15 +756,22 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc private func receiveCodexEvent(_ event: Notification) {
-        guard let rawKind = event.userInfo?["kind"] as? String else { return }
-        let source = (event.userInfo?["source"] as? String).flatMap(NotchNotice.Source.init(rawValue:)) ?? .codex
+        var info: [String: String] = [:]
+        for case let (key as String, value as String) in event.userInfo ?? [:] { info[key] = value }
+        handleAgentEvent(info)
+    }
+
+    /// A hook event, arriving as news or with an approval request.
+    private func handleAgentEvent(_ info: [String: String]) {
+        guard let rawKind = info["kind"] else { return }
+        let source = info["source"].flatMap(NotchNotice.Source.init(rawValue:)) ?? .codex
         lastAgentEventDates[source] = .now
         defaults.set(Date.now.timeIntervalSince1970, forKey: "notifications.lastEvent." + source.rawValue)
-        let project = (event.userInfo?["project"] as? String).flatMap { name in
+        let project = info["project"].flatMap { name in
             name.isEmpty || name.count > NotchNotice.projectNameLimit ? nil : name
         }
-        let appID = (event.userInfo?["app"] as? String).flatMap { AgentApp.isValid($0) ? $0 : nil }
-        if let session = event.userInfo?["session"] as? String, !session.isEmpty, session.utf8.count <= 256 {
+        let appID = info["app"].flatMap { AgentApp.isValid($0) ? $0 : nil }
+        if let session = info["session"], !session.isEmpty, session.utf8.count <= 256 {
             let key = source.rawValue + ":" + session
             switch rawKind {
             case "UserPromptSubmit":
@@ -655,9 +794,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             default: break
             }
             // Any later event from the session means the approval was answered or is no longer needed.
-            if rawKind != "PermissionRequest", notices.settleApproval(session: key) { refreshNotice() }
+            if rawKind != "PermissionRequest" {
+                passPendingApproval(session: key)
+                if notices.settleApproval(session: key) { refreshNotice() }
+            }
         }
-        guard let id = event.userInfo?["id"] as? String, !id.isEmpty, id.utf8.count <= 256,
+        guard let id = info["id"], !id.isEmpty, id.utf8.count <= 256,
               let kind = NotchNotice.Kind(hookEvent: rawKind) else { return }
         switch source {
         case .codex:
@@ -670,6 +812,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func refreshNotice() {
+        passUnshownApprovals()
         let wasTucked = isTucked
         updateAutoHide(pointer: NSEvent.mouseLocation)
         if wasTucked == isTucked { positionPanel() }
@@ -693,8 +836,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func scheduleNoticeTimeout() {
         noticeTimeout?.cancel()
         noticeTimeout = nil
-        guard notices.visible != nil, petWidth > 0 || noticeWidth > 0 || noticeBannerSpace > 0,
-              !isResizingForToggle else { return }
+        // A request the notch can still answer stays until it is answered or handed back.
+        guard notices.visible != nil, visiblePendingApproval == nil,
+              petWidth > 0 || noticeWidth > 0 || noticeBannerSpace > 0, !isResizingForToggle else { return }
         let duration = notices.isReviewing ? 2 - noticeExitRetention : Self.noticeDisplayDuration
         noticeTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
@@ -1500,6 +1644,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if seconds > 0 { savedEventDates[source] = Date(timeIntervalSince1970: seconds) }
         }
         lastAgentEventDates = savedEventDates
+        var savedHookDates: [NotchNotice.Source: Date] = [:]
+        for source in NotchNotice.Source.allCases {
+            let seconds = defaults.double(forKey: "notifications.hooksWritten." + source.rawValue)
+            if seconds > 0 { savedHookDates[source] = Date(timeIntervalSince1970: seconds) }
+        }
+        hooksWrittenDates = savedHookDates
+        approvesInNotch = defaults.object(forKey: "notifications.approveInNotch") as? Bool ?? true
         petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")
@@ -1619,6 +1770,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(receiveCodexEvent(_:)), name: NotchNotice.agentEvent, object: nil
         )
+        startApprovalServer()
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(receiveClaudeUsage(_:)), name: ClaudeUsage.updated, object: nil
         )
@@ -1655,6 +1807,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func applicationWillTerminate(_ notification: Notification) {
         DistributedNotificationCenter.default().removeObserver(self)
+        // Waiting hooks hand their requests back to the agents' own windows.
+        approvalServer?.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         agentSessionExpiry?.cancel()
         quotaResetTask?.cancel()
@@ -2253,11 +2407,20 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let mainWidth = isExpanded ? expandedWidth : collapsedWidth
         // A meeting about to start takes the banner over an agent's notice, which waits beside the
         // bar or on the pet until the meeting's banner goes.
+        // A request the notch can answer always shows its card, whatever the banner setting.
+        let showsApprovalCard = !isExpanded && meetingBanner == nil && visiblePendingApproval != nil
+        if !showsApprovalCard {
+            approvalCardShown = nil
+        } else if let pending = visiblePendingApproval, approvalCardShown?.connection != pending.connection {
+            approvalCardShown = (pending.connection, .now)
+        }
         let showsBanner = !isExpanded && (meetingBanner != nil || notices.isReviewing || closingNotice != nil ||
+                                         showsApprovalCard ||
                                          (automaticNoticeBanner && notices.visible.map { !$0.isQuiet } == true))
         let baseWidth = mainWidth + compactDiscSpace
-        let bannerSpace = showsBanner ? noticeBannerHeight + Self.noticeBannerGap : 0
-        let bannerWidth = min(noticeBannerWidth, availableMainWidth)
+        let bannerSpace = showsBanner
+            ? (showsApprovalCard ? approvalCardHeight : noticeBannerHeight) + Self.noticeBannerGap : 0
+        let bannerWidth = min(showsApprovalCard ? approvalCardWidth : noticeBannerWidth, availableMainWidth)
         // Whole points keep the widened panel symmetric, so its centre never drifts by half a point.
         let bannerInset = showsBanner ? max(0, ((bannerWidth - mainWidth) / 2).rounded(.up)) : 0
         if noticeBannerSpace != bannerSpace { noticeBannerSpace = bannerSpace }

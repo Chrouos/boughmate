@@ -62,17 +62,19 @@
 | 事件 | 用途 | 必要 |
 | --- | --- | --- |
 | `Stop` | 回覆完成時通知，結束寵物的工作狀態 | 是 |
-| `PermissionRequest` | 等待批准時通知 | 是 |
+| `PermissionRequest` | 等待批准時通知，並等瀏海上的允許或拒絕 | 是 |
 | `UserPromptSubmit` | 寵物開始跳步 | 選用 |
 | `SessionEnd` | 寵物回去休息 | 選用 |
 | `Interrupt` | 只有 Codex。手動中斷時寵物回去休息 | 選用 |
 
 | 助理 | 設定檔 | 命令的寫法 |
 | --- | --- | --- |
-| Codex | `~/.codex/hooks.json` | `"async": true`。寫入後在 Codex 執行 `/hooks` 信任它們 |
-| Claude Code | `~/.claude/settings.json` | `"timeout": 5` |
+| Codex | `~/.codex/hooks.json` | `"async": true`；`PermissionRequest` 改為 `"timeout": 75`。寫入或更新後在 Codex 執行 `/hooks` 信任它們 |
+| Claude Code | `~/.claude/settings.json` | `"timeout": 5`；`PermissionRequest` 改為 `"timeout": 600` |
 
 Codex 事件沒有 `turn_id` 會被丟掉，但命令照樣印出 `{}`。
+
+批准請求經 `~/Library/Application Support/<bundle id>/approval.sock`（權限 600）交給 App。瀏海最多等 Codex 60 秒、Claude Code 590 秒；沒有回答時 hook 印出 `{}`，助理照原本的方式詢問。
 
 ## 資料位置
 

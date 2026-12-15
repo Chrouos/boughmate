@@ -13,12 +13,19 @@ enum Boughmate {
         }
         if CommandLine.arguments.count == 2,
            let source = NotchNotice.Source.allCases.first(where: { $0.flag == CommandLine.arguments[1] }) {
-            NotchNotice.postEvent(from: source, input: FileHandle.standardInput.readDataToEndOfFile())
-            print("{}")
+            let input = FileHandle.standardInput.readDataToEndOfFile()
+            if AgentApproval.isApprovalRequest(input) {
+                FileHandle.standardOutput.write(AgentApproval.runHook(source: source, input: input))
+            } else {
+                NotchNotice.postEvent(from: source, input: input)
+                print("{}")
+            }
             return
         }
         let enabled = NotchNotice.Source.allCases.filter { UserDefaults.standard.bool(forKey: "notifications." + $0.rawValue) }
-        HookSetup.repairMovedCommands(enabledSources: enabled)
+        for source in HookSetup.repairMovedCommands(enabledSources: enabled) {
+            NotchController.noteHooksWritten(for: source, in: .standard)
+        }
         let app = NSApplication.shared
         if let iconURL = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("AppIcon.png"),
            let icon = NSImage(contentsOf: iconURL) {

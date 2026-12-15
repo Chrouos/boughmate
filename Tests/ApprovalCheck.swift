@@ -1,0 +1,211 @@
+import Foundation
+
+/// Answering approvals from the notch: what the hook prints, what the card shows, how the hook
+/// notices an answer given in Claude Code's terminal, and the socket between hook and app.
+@main
+enum ApprovalCheck {
+    @MainActor
+    static func main() throws {
+        checkOutput()
+        checkRequests()
+        try checkTranscript()
+        try checkSocket()
+        print("Approval checks passed")
+    }
+
+    private static func object(_ data: Data) -> [String: Any]? {
+        try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    private static func decision(_ data: Data) -> [String: Any]? {
+        (object(data)?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any]
+    }
+
+    private static func checkOutput() {
+        precondition(AgentApproval.output(.pass) == Data("{}".utf8), "no answer lets the agent ask as usual")
+        let allow = AgentApproval.output(.allow)
+        precondition((object(allow)?["hookSpecificOutput"] as? [String: Any])?["hookEventName"] as? String == "PermissionRequest")
+        precondition(decision(allow) as NSDictionary? == ["behavior": "allow"],
+                     "an allow carries nothing Codex would refuse: no updatedInput, updatedPermissions or interrupt")
+        precondition(decision(AgentApproval.output(.deny)) as NSDictionary? ==
+                     ["behavior": "deny", "message": AgentApproval.denialMessage])
+        precondition(AgentApproval.hookTimeout(for: .codex) > Int(AgentApproval.waitLimit(for: .codex)) &&
+                     AgentApproval.hookTimeout(for: .claude) > Int(AgentApproval.waitLimit(for: .claude)),
+                     "the hook always answers before the agent gives up on it")
+        precondition(AgentApproval.waitLimit(for: .codex) == 60, "Codex waits on the hook, so it hands over after a minute")
+    }
+
+    private static func input(_ tool: String, _ toolInput: [String: Any], cwd: String = "/w/app",
+                              extra: [String: Any] = [:]) -> Data {
+        var event: [String: Any] = ["hook_event_name": "PermissionRequest", "session_id": "s1", "turn_id": "t1",
+                                    "cwd": cwd, "tool_name": tool, "tool_input": toolInput]
+        event.merge(extra) { $1 }
+        return try! JSONSerialization.data(withJSONObject: event)
+    }
+
+    private static func checkRequests() {
+        precondition(AgentApproval.isApprovalRequest(input("Bash", [:])))
+        precondition(!AgentApproval.isApprovalRequest(Data(#"{"hook_event_name":"Stop","session_id":"s"}"#.utf8)))
+        for tool in ["AskUserQuestion", "ExitPlanMode"] {
+            precondition(AgentApproval.request(from: input(tool, [:])) == nil, "\(tool) needs more than yes or no")
+        }
+        let bash = AgentApproval.request(from: input("Bash", ["command": "rm -rf build", "description": "Remove the build"]))
+        precondition(bash == AgentApproval.Request(tool: "Bash", summary: "rm -rf build", detail: "Remove the build"))
+        let same = AgentApproval.request(from: input("Bash", ["command": "ls", "description": "ls"]))
+        precondition(same?.detail == nil, "a reason that repeats the command is not shown twice")
+        let patch = "*** Begin Patch\n*** Update File: /w/app/Sources/a.swift\n@@\n-x\n+y\n*** Add File: notes.md\n+hi\n*** End Patch"
+        precondition(AgentApproval.request(from: input("apply_patch", ["command": patch]))?.summary ==
+                     "Sources/a.swift, notes.md", "a patch shows the files it touches, inside the project relative to it")
+        precondition(AgentApproval.request(from: input("Edit", ["file_path": "/w/app/README.md"]))?.summary == "README.md")
+        precondition(AgentApproval.request(from: input("Write", ["file_path": "/elsewhere/x"]))?.summary == "/elsewhere/x")
+        precondition(AgentApproval.request(from: input("WebFetch", ["url": "https://example.com"]))?.summary ==
+                     "https://example.com")
+        let mcp = AgentApproval.request(from: input("mcp__github__create_issue", ["title": "Bug"]))
+        precondition(mcp?.tool == "github › create_issue" && mcp?.summary == "")
+        let long = AgentApproval.request(from: input("Bash", ["command": String(repeating: "a", count: 2000)]))
+        precondition(long?.summary.count == AgentApproval.summaryLimit && long?.summary.hasSuffix("…") == true)
+    }
+
+    private static func line(_ object: [String: Any]) -> Data {
+        try! JSONSerialization.data(withJSONObject: object) + Data([0x0A])
+    }
+
+    private static func call(_ id: String, _ command: String) -> Data {
+        line(["type": "assistant", "message": ["content": [["type": "tool_use", "id": id, "name": "Bash",
+                                                              "input": ["command": command]]]]])
+    }
+
+    private static func result(_ id: String) -> Data {
+        line(["type": "user", "message": ["content": [["type": "tool_result", "tool_use_id": id, "content": "ok"]]]])
+    }
+
+    private static func append(_ data: Data, to file: URL) throws {
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: data)
+    }
+
+    private static func checkTranscript() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("session.jsonl")
+
+        // An earlier identical call already has its result, so the watch waits for the new one.
+        try (call("old", "make") + result("old")).write(to: file)
+        var watch = try require(TranscriptWatch(path: file.path, tool: "Bash", input: ["command": "make"]))
+        precondition(watch.callID == nil && !watch.isAnswered())
+        try append(call("other", "ls") + result("other"), to: file)
+        precondition(!watch.isAnswered(), "another call's result is not this one's")
+        try append(call("new", "make"), to: file)
+        precondition(!watch.isAnswered() && watch.callID == "new", "the call can be written after the hook starts")
+        // A line written in two parts is read once it is whole.
+        let answer = result("new")
+        try append(answer.prefix(20), to: file)
+        precondition(!watch.isAnswered())
+        try append(answer.dropFirst(20), to: file)
+        precondition(watch.isAnswered(), "answered in the terminal")
+
+        // The usual order: the call is in the transcript before the hook starts.
+        let second = folder.appendingPathComponent("second.jsonl")
+        try call("waiting", "swift build").write(to: second)
+        var pending = try require(TranscriptWatch(path: second.path, tool: "Bash", input: ["command": "swift build"]))
+        precondition(pending.callID == "waiting" && !pending.isAnswered())
+        try append(result("waiting"), to: second)
+        precondition(pending.isAnswered())
+
+        precondition(TranscriptWatch(path: "relative.jsonl", tool: "Bash", input: [:] as [String: Any]) == nil)
+        precondition(TranscriptWatch(path: folder.path, tool: "Bash", input: [:] as [String: Any]) == nil,
+                     "a folder is not a transcript")
+        precondition(TranscriptWatch(path: folder.appendingPathComponent("missing.jsonl").path, tool: "Bash",
+                                     input: [:] as [String: Any]) == nil)
+    }
+
+    private static func require<T>(_ value: T?) throws -> T {
+        guard let value else { throw CocoaError(.fileReadUnknown) }
+        return value
+    }
+
+    /// Runs the hook on another thread while the server answers on this one.
+    @MainActor
+    private static func roundTrip(_ source: NotchNotice.Source, input: Data, server: ApprovalServer, path: String,
+                                  wait: TimeInterval = 5, during: @escaping (ApprovalServer.Incoming) -> Void)
+        -> (output: Data, closes: [Bool], requests: [ApprovalServer.Incoming], posted: Int) {
+        final class Box: @unchecked Sendable {
+            var output: Data?
+            var posted = 0
+        }
+        let box = Box()
+        var closes: [Bool] = []
+        var requests: [ApprovalServer.Incoming] = []
+        server.onRequest = { incoming in
+            requests.append(incoming)
+            during(incoming)
+        }
+        server.onClose = { _, answered in closes.append(answered) }
+        let parent = getppid()
+        Thread {
+            let output = AgentApproval.runHook(source: source, input: input, socketPath: path, parent: parent,
+                                               wait: wait) { _ in box.posted += 1 }
+            DispatchQueue.main.async { box.output = output }
+        }.start()
+        let deadline = Date().addingTimeInterval(wait + 5)
+        while box.output == nil, Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        // Let a close the hook caused reach the server.
+        RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.2))
+        return (box.output ?? Data(), closes, requests, box.posted)
+    }
+
+    @MainActor
+    private static func checkSocket() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("bm-\(getpid()).sock").path
+        defer { unlink(path) }
+        let server = try require(ApprovalServer(path: path))
+        defer { server.stop() }
+        var attributes = stat()
+        precondition(stat(path, &attributes) == 0 && attributes.st_mode & 0o777 == 0o600,
+                     "only this user can reach the socket")
+
+        let bash = input("Bash", ["command": "rm -rf build", "description": "Remove the build"])
+        var run = roundTrip(.codex, input: bash, server: server, path: path) { server.reply($0.connection, .allow) }
+        precondition(run.output == AgentApproval.output(.allow) && run.posted == 0)
+        let request = try require(run.requests.first)
+        precondition(request.request == AgentApproval.Request(tool: "Bash", summary: "rm -rf build",
+                                                              detail: "Remove the build"))
+        precondition(request.info["kind"] == "PermissionRequest" && request.info["session"] == "s1" &&
+                     request.info["id"] == "s1:t1" && request.info["project"] == "app",
+                     "the request carries the same news a hook event would")
+        precondition(request.wait == 5)
+
+        run = roundTrip(.claude, input: bash, server: server, path: path) { server.reply($0.connection, .deny) }
+        precondition(run.output == AgentApproval.output(.deny))
+
+        // Out of time: the hook leaves without an answer and the agent asks as usual.
+        run = roundTrip(.codex, input: bash, server: server, path: path, wait: 1) { _ in }
+        precondition(run.output == AgentApproval.output(.pass) && run.closes == [false])
+
+        // Answered in Claude Code's terminal: the hook says so and leaves.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let transcript = folder.appendingPathComponent("t.jsonl")
+        try call("pending", "rm -rf build").write(to: transcript)
+        let claude = input("Bash", ["command": "rm -rf build"], extra: ["transcript_path": transcript.path])
+        run = roundTrip(.claude, input: claude, server: server, path: path) { _ in
+            try? append(result("pending"), to: transcript)
+        }
+        precondition(run.output == AgentApproval.output(.pass) && run.closes == [true])
+
+        // Questions and plans never wait; they arrive as news.
+        run = roundTrip(.claude, input: input("AskUserQuestion", [:]), server: server, path: path) { _ in }
+        precondition(run.output == AgentApproval.output(.pass) && run.requests.isEmpty && run.posted == 1)
+
+        // No app listening: the hook answers at once and the event still goes out as news.
+        let started = Date()
+        let alone = AgentApproval.runHook(source: .codex, input: bash, socketPath: path + ".missing", wait: 30) { _ in }
+        precondition(alone == AgentApproval.output(.pass) && Date().timeIntervalSince(started) < 1)
+    }
+}

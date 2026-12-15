@@ -156,6 +156,13 @@ enum NotificationCheck {
             let handler = (hooks?["Stop"]?.first?["hooks"] as? [[String: Any]])?.first
             precondition((handler?["command"] as? String)?.hasSuffix(source.flag) == true)
             precondition(hooks?["PermissionRequest"]?.first?["matcher"] as? String == "*")
+            // An approval waits for the notch, so the agent waits for the hook; news never holds it up.
+            let approval = (hooks?["PermissionRequest"]?.first?["hooks"] as? [[String: Any]])?.first
+            precondition(approval?["async"] == nil &&
+                         approval?["timeout"] as? Int == AgentApproval.hookTimeout(for: source))
+            precondition(source == .codex ? handler?["async"] as? Bool == true : handler?["timeout"] as? Int == 5)
+            let end = (hooks?["SessionEnd"]?.first?["hooks"] as? [[String: Any]])?.first
+            precondition(end?["async"] == nil && end?["timeout"] as? Int == 5, "\(source) ends a session in step")
         }
         let statusLine = try? JSONSerialization.jsonObject(with: Data(HookSetup.claudeStatusLine(executable: path).utf8))
         precondition(((statusLine as? [String: [String: String]])?["statusLine"]?["command"])?.hasSuffix(ClaudeUsage.flag) == true)
@@ -182,6 +189,26 @@ enum NotificationCheck {
         try HookSetup.installHooks(for: .claude, file: settings, executable: path)
         let retainedBackup = try Data(contentsOf: backup)
         precondition(retainedBackup == originalBackup, "reinstalling hooks preserves the original pre-install backup")
+        precondition(HookSetup.waitsForApproval(source: .claude, file: settings), "the written approval hook waits")
+
+        // The card offers buttons only when the agent waits for them.
+        let codexHooks = folder.appendingPathComponent(".codex/hooks.json")
+        try? FileManager.default.createDirectory(at: codexHooks.deletingLastPathComponent(), withIntermediateDirectories: true)
+        func waits(_ handlers: [[String: Any]]) -> Bool {
+            let root = ["hooks": ["PermissionRequest": [["matcher": "*", "hooks": handlers]]]]
+            try? JSONSerialization.data(withJSONObject: root).write(to: codexHooks)
+            return HookSetup.waitsForApproval(source: .codex, file: codexHooks)
+        }
+        let approvalHook = HookSetup.handler(for: .codex, event: "PermissionRequest", executable: path)
+        func with(_ change: [String: Any]) -> [String: Any] { approvalHook.merging(change) { $1 } }
+        precondition(waits([approvalHook]), "the written approval hook waits")
+        precondition(waits([approvalHook.filter { $0.key != "timeout" }]), "no timeout means the agent's long default")
+        precondition(!waits([with(["async": true])]), "a hook in the background cannot answer")
+        precondition(!waits([with(["timeout": 5])]), "a hook cut off early cannot answer")
+        precondition(!waits([approvalHook, HookSetup.handler(for: .codex, event: "Stop", executable: path)]),
+                     "a leftover background copy means the agent may never hear the answer")
+        precondition(!waits([["type": "command", "command": "say hi"]]), "only Boughmate's hook counts")
+
         let moved = "/Applications/Boughmate.app/Contents/MacOS/Boughmate"
         precondition(HookSetup.hookState(for: .claude, file: settings, executable: moved) == .outdated)
         try? HookSetup.installHooks(for: .claude, file: settings, executable: moved)
@@ -259,6 +286,35 @@ enum NotificationCheck {
             precondition(error as? HookSetup.InstallError == .unreadable &&
                          (try? String(contentsOf: broken, encoding: .utf8)) == "{ not json")
         }
+        // Hooks an earlier version wrote, bare and quoted side by side, and the approval still in
+        // the background: brought up to date in place, each event once.
+        let current = "/Users/me/boughmate/.build/Boughmate"
+        let legacy = folder.appendingPathComponent("legacy.json")
+        var legacyHooks: [String: Any] = [:]
+        for event in HookSetup.events(for: .codex) {
+            legacyHooks[event] = [
+                ["hooks": [["type": "command", "command": "say hi"]]],
+                ["hooks": [["type": "command", "command": current + " --codex-notify", "async": true]]],
+                ["hooks": [["type": "command", "command": "'\(current)' --codex-notify", "async": true]]],
+            ]
+        }
+        try JSONSerialization.data(withJSONObject: ["hooks": legacyHooks]).write(to: legacy)
+        precondition(HookSetup.hookState(for: .codex, file: legacy, executable: current) == .outdated,
+                     "a bare command is Boughmate's too, and two of them need tidying")
+        precondition(!HookSetup.repairMovedHooks(for: .codex, file: legacy, executable: moved) { _ in true },
+                     "another copy that still exists keeps its hooks")
+        precondition(HookSetup.repairMovedHooks(for: .codex, file: legacy, executable: current) { _ in true },
+                     "this copy brings its own hooks up to date")
+        precondition(HookSetup.hookState(for: .codex, file: legacy, executable: current) == .installed)
+        let tidied = (try? JSONSerialization.jsonObject(with: Data(contentsOf: legacy))) as? [String: [String: [[String: Any]]]]
+        for event in HookSetup.events(for: .codex) {
+            let commands = (tidied?["hooks"]?[event] ?? []).flatMap { $0["hooks"] as? [[String: Any]] ?? [] }
+                .compactMap { $0["command"] as? String }
+            precondition(commands == ["say hi", HookSetup.command("--codex-notify", executable: current)],
+                         "\(event) keeps other hooks and lists Boughmate once")
+        }
+        precondition(!HookSetup.repairMovedHooks(for: .codex, file: legacy, executable: current) { _ in true })
+
         let fresh = folder.appendingPathComponent(".codex/hooks.json")
         try? HookSetup.installHooks(for: .codex, file: fresh, executable: moved)
         precondition(HookSetup.hookState(for: .codex, file: fresh, executable: moved) == .installed,

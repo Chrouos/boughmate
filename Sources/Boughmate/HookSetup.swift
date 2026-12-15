@@ -34,16 +34,34 @@ enum HookSetup {
         source == .codex ? "~/.codex/hooks.json" : "~/.claude/settings.json"
     }
 
+    /// The handler Boughmate registers for one event. Most events are news: Codex runs them in
+    /// the background and Claude Code gets a short limit. An approval waits for an answer from the
+    /// notch, so the agent waits for it, a little longer than Boughmate does.
+    static func handler(for source: NotchNotice.Source, event: String,
+                        executable: String? = Bundle.main.executableURL?.path) -> [String: Any] {
+        var handler: [String: Any] = ["type": "command", "command": command(source.flag, executable: executable)]
+        if event == "PermissionRequest" {
+            handler["timeout"] = AgentApproval.hookTimeout(for: source)
+        } else if source == .codex, event != "SessionEnd" {
+            // Codex runs SessionEnd hooks in step whatever they say, and warns about an async one.
+            handler["async"] = true
+        } else {
+            handler["timeout"] = 5
+        }
+        return handler
+    }
+
+    private static func group(for source: NotchNotice.Source, event: String, executable: String?) -> [String: Any] {
+        var group: [String: Any] = ["hooks": [handler(for: source, event: event, executable: executable)]]
+        if event == "PermissionRequest" { group["matcher"] = "*" }
+        return group
+    }
+
     /// The `hooks` object for one agent, with every event Boughmate reads.
     static func hooks(for source: NotchNotice.Source, executable: String? = Bundle.main.executableURL?.path) -> String {
-        var handler: [String: Any] = ["type": "command", "command": command(source.flag, executable: executable)]
-        // Codex runs the hook in the background; Claude Code waits, so it gets a short limit.
-        if source == .codex { handler["async"] = true } else { handler["timeout"] = 5 }
         var hooks: [String: Any] = [:]
         for event in events(for: source) {
-            var group: [String: Any] = ["hooks": [handler]]
-            if event == "PermissionRequest" { group["matcher"] = "*" }
-            hooks[event] = [group]
+            hooks[event] = [group(for: source, event: event, executable: executable)]
         }
         return json(["hooks": hooks])
     }
@@ -70,7 +88,8 @@ enum HookSetup {
 
     enum InstallState: Equatable {
         case notInstalled
-        /// Boughmate's hooks are there, but some event is missing or points at another copy of the app.
+        /// Boughmate's hooks are there, but some event is missing, listed twice, set up the way an
+        /// earlier version wrote it, or points at another copy of the app.
         case outdated
         case installed
     }
@@ -88,13 +107,15 @@ enum HookSetup {
     static func hookState(for source: NotchNotice.Source, file: URL,
                           executable: String? = Bundle.main.executableURL?.path) -> InstallState {
         guard let root = try? readObject(file), let hooks = root["hooks"] as? [String: Any] else { return .notInstalled }
-        let expected = command(source.flag, executable: executable)
         var found = false
         var complete = true
         for event in events(for: source) {
-            let commands = handlers(in: hooks[event]).compactMap { $0["command"] as? String }
-            if commands.contains(where: { isBoughmateCommand($0, flag: source.flag) }) { found = true }
-            if !commands.contains(expected) { complete = false }
+            let own = handlers(in: hooks[event]).filter { handler in
+                (handler["command"] as? String).map { isBoughmateCommand($0, flag: source.flag) } ?? false
+            }
+            if !own.isEmpty { found = true }
+            let expected = handler(for: source, event: event, executable: executable) as NSDictionary
+            if own.count != 1 || own.first.map({ NSDictionary(dictionary: $0) != expected }) ?? true { complete = false }
         }
         return complete ? .installed : found ? .outdated : .notInstalled
     }
@@ -106,8 +127,6 @@ enum HookSetup {
         guard !isTranslocated(executable) else { throw InstallError.translocated }
         var root = try readObject(file) ?? [:]
         var hooks = root["hooks"] as? [String: Any] ?? [:]
-        var handler: [String: Any] = ["type": "command", "command": command(source.flag, executable: executable)]
-        if source == .codex { handler["async"] = true } else { handler["timeout"] = 5 }
         for event in events(for: source) {
             var groups = (hooks[event] as? [[String: Any]] ?? []).compactMap { group -> [String: Any]? in
                 var group = group
@@ -118,9 +137,7 @@ enum HookSetup {
                 group["hooks"] = kept
                 return group
             }
-            var group: [String: Any] = ["hooks": [handler]]
-            if event == "PermissionRequest" { group["matcher"] = "*" }
-            groups.append(group)
+            groups.append(group(for: source, event: event, executable: executable))
             hooks[event] = groups
         }
         root["hooks"] = hooks
@@ -183,13 +200,28 @@ enum HookSetup {
     }
 
     /// Points the hooks and the status line back at this copy when the copy they name no longer
-    /// exists, as after the app was moved. A copy that still exists is left alone, so two copies of
-    /// Boughmate on one Mac never take turns rewriting the settings.
-    static func repairMovedCommands(enabledSources: [NotchNotice.Source]) {
-        for source in enabledSources {
-            repairMovedHooks(for: source, file: configURL(for: source))
-        }
+    /// exists, as after the app was moved, and brings this copy's own hooks up to date. A copy that
+    /// still exists elsewhere is left alone, so two copies of Boughmate on one Mac never take turns
+    /// rewriting the settings. Returns the sources whose hooks were rewritten.
+    @discardableResult
+    static func repairMovedCommands(enabledSources: [NotchNotice.Source]) -> [NotchNotice.Source] {
+        let repaired = enabledSources.filter { repairMovedHooks(for: $0, file: configURL(for: $0)) }
         repairMovedStatusLine(file: configURL(for: .claude))
+        return repaired
+    }
+
+    /// Whether the agent waits for the notch's answer: every Boughmate approval hook runs in step and
+    /// outlasts the wait. An older or hand-written one may run in the background or be cut off early,
+    /// and then a card would offer buttons the agent never hears.
+    static func waitsForApproval(source: NotchNotice.Source, file: URL) -> Bool {
+        guard let hooks = (try? readObject(file))?["hooks"] as? [String: Any] else { return false }
+        let approvals = handlers(in: hooks["PermissionRequest"]).filter { handler in
+            (handler["command"] as? String).map { isBoughmateCommand($0, flag: source.flag) } == true
+        }
+        return !approvals.isEmpty && approvals.allSatisfy { handler in
+            handler["async"] as? Bool != true &&
+                ((handler["timeout"] as? NSNumber)?.doubleValue ?? 600) > AgentApproval.waitLimit(for: source)
+        }
     }
 
     @discardableResult
@@ -198,9 +230,10 @@ enum HookSetup {
                                  fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
         guard !isTranslocated(executable), hookState(for: source, file: file, executable: executable) == .outdated,
               let hooks = (try? readObject(file))?["hooks"] as? [String: Any] else { return false }
+        let current = executable ?? installedExecutable
         let named = events(for: source).flatMap { handlers(in: hooks[$0]) }.compactMap { $0["command"] as? String }
             .compactMap { boughmateCommand($0, flag: source.flag)?.executable }
-        guard !named.isEmpty, !named.contains(where: fileExists) else { return false }
+        guard !named.isEmpty, named.allSatisfy({ $0 == current || !fileExists($0) }) else { return false }
         return (try? installHooks(for: source, file: file, executable: executable)) != nil
     }
 
@@ -230,7 +263,9 @@ enum HookSetup {
         return (executable, chained)
     }
 
-    /// Reads one shell word written by quoted(_:): single-quoted runs joined by `\'`.
+    /// Reads one shell word written by quoted(_:): single-quoted runs joined by `\'`. Earlier
+    /// versions wrote a path without spaces bare, so unquoted characters other than quotes and
+    /// backslashes count too; that keeps those hooks from being left behind as duplicates.
     private static func shellWord(_ text: Substring) -> (word: String, rest: Substring)? {
         var word = ""
         var index = text.startIndex
@@ -243,6 +278,9 @@ enum HookSetup {
             } else if text[index...].hasPrefix(#"\'"#) {
                 word.append("'")
                 index = text.index(index, offsetBy: 2)
+            } else if !"\"\\$`;&|<>()*?".contains(text[index]) {
+                word.append(text[index])
+                index = text.index(after: index)
             } else {
                 return nil
             }

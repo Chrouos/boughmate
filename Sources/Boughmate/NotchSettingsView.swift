@@ -218,6 +218,15 @@ struct NotchSettingsView: View {
         Section(tr("來源")) {
             AgentSourceRow(controller: controller, source: .codex, isOn: $controller.codexNoticesEnabled)
             AgentSourceRow(controller: controller, source: .claude, isOn: $controller.claudeNoticesEnabled)
+            Toggle(isOn: $controller.approvesInNotch) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("在瀏海批准或拒絕"))
+                    Text(tr("等待批准時，瀏海下方列出要執行的內容和「允許」「拒絕」按鈕。Claude Code 同時也會在終端機詢問；Codex 會先等 60 秒，沒人回答才交回終端機。會議中一律交回終端機。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityLabel(tr("在瀏海批准或拒絕"))
         }
     }
 
@@ -898,6 +907,7 @@ private struct AgentSourceRow: View {
     private func install() {
         do {
             try HookSetup.installHooks(for: source, file: file)
+            controller.noteHooksWritten(for: source)
             failure = nil
         } catch {
             failure = error as? HookSetup.InstallError ?? .writeFailed
@@ -909,10 +919,15 @@ private struct AgentSourceRow: View {
         if let failure { return language.text(failure.message) }
         switch state {
         case .notInstalled: return language.text("尚未設定 hook")
-        case .outdated: return language.text("hook 指向其他位置的 Boughmate")
+        case .outdated: return language.text("hook 需要更新")
         case .installed: break
         }
-        guard let date = controller.lastAgentEventDates[source] else {
+        let lastEvent = controller.lastAgentEventDates[source]
+        // Codex skips a hook it has not been told to trust, and every rewrite needs trusting again.
+        if source == .codex, let written = controller.hooksWrittenDates[source], lastEvent.map({ $0 < written }) ?? true {
+            return language.text("已設定，請在 Codex 執行 /hooks 信任它們")
+        }
+        guard let date = lastEvent else {
             return language.text(source == .codex ? "已設定，請在 Codex 執行 /hooks 信任它們" : "已設定，等待第一個事件")
         }
         let formatter = RelativeDateTimeFormatter()

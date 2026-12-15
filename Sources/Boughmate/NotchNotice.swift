@@ -81,8 +81,20 @@ struct NotchNotice: Equatable {
         return name.isEmpty ? nil : String(name.prefix(projectNameLimit))
     }
 
-    /// Codex identifies each turn; Claude Code only identifies the session, so each of its events is unique.
     static func postEvent(from source: Source, input: Data) {
+        guard let info = eventInfo(from: source, input: input, app: AgentApp.launching()) else { return }
+        post(info)
+    }
+
+    static func post(_ info: [String: String]) {
+        DistributedNotificationCenter.default().postNotificationName(
+            agentEvent, object: nil, userInfo: info, deliverImmediately: true
+        )
+    }
+
+    /// What the app needs from a hook event, or nil for an event it does not read. Codex
+    /// identifies each turn; Claude Code only identifies the session, so each of its events is unique.
+    static func eventInfo(from source: Source, input: Data, app: String?) -> [String: String]? {
         struct HookEvent: Decodable {
             let hook_event_name: String
             let session_id: String
@@ -90,31 +102,24 @@ struct NotchNotice: Equatable {
             let cwd: String?
         }
         guard let event = try? JSONDecoder().decode(HookEvent.self, from: input),
-              !event.session_id.isEmpty, event.session_id.utf8.count <= 256 else { return }
+              !event.session_id.isEmpty, event.session_id.utf8.count <= 256 else { return nil }
         let kind = Kind(hookEvent: event.hook_event_name)
         guard kind != nil || ["UserPromptSubmit", "Interrupt", "SessionEnd"].contains(event.hook_event_name)
-        else { return }
+        else { return nil }
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
         if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
-        if let app = AgentApp.launching() { info["app"] = app }
-        if kind == nil {
-            DistributedNotificationCenter.default().postNotificationName(
-                agentEvent, object: nil, userInfo: info, deliverImmediately: true
-            )
-            return
-        }
+        if let app { info["app"] = app }
+        guard kind != nil else { return info }
         let turn: String
         switch source {
         case .codex:
-            guard let id = event.turn_id, !id.isEmpty else { return }
+            guard let id = event.turn_id, !id.isEmpty else { return nil }
             turn = id
         case .claude:
             turn = event.turn_id.flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString
         }
         info["id"] = "\(event.session_id):\(turn)"
-        DistributedNotificationCenter.default().postNotificationName(
-            agentEvent, object: nil, userInfo: info, deliverImmediately: true
-        )
+        return info
     }
 }
 

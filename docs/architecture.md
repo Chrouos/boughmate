@@ -39,6 +39,7 @@
 - [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知。控制器重新讀取後，AI 額度頁面與首頁卡片共用同一份資料。
 - [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，附上工作資料夾的名稱，透過 macOS 分散式通知交給執行中的 App。
 - [NotchNotices](../Sources/Boughmate/NotchNotice.swift) 一次顯示一則通知，其餘依批准優先、時間新者優先排隊，同一工作階段的新事件取代舊的。控制器依來源開關顯示提示，並依 `UserPromptSubmit` 與結束事件追蹤進行中的工作階段，超過 3 小時未結束就自動清除。
+- [AgentApproval](../Sources/Boughmate/AgentApproval.swift) 讓 `PermissionRequest` hook 透過只有使用者能連的 Unix socket 把請求交給 App，等瀏海上的允許或拒絕再印出助理要的回答；App 沒開、功能關閉、會議中或逾時都印出 `{}`，交回助理自己詢問。Claude Code 的 hook 同時追蹤工作階段紀錄，在終端機答覆後就離開。
 - [HookSetup](../Sources/Boughmate/HookSetup.swift) 把 hook 與 statusLine 合併寫入助理的設定檔：保留其他內容、取代舊的 Boughmate 項目、先備份原檔，無法解析的檔案不動；也提供可複製的設定。
 
 ### 計時器與提示音

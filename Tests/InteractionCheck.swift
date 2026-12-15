@@ -637,10 +637,117 @@ enum InteractionCheck {
               "the session's next event settles its approval and leaves the list")
         check(controller.shapeSize.height < listedHeight, "the AI usage page shrinks when the last session leaves")
         controller.toggle()
+        await checkApprovals(controller, check: check)
         controller.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
         outsideWindow.orderOut(nil)
         panel.orderOut(nil)
         if failures > 0 { exit(1) }
+    }
+
+    /// Answering from the notch, through the same socket and hook code the agents run.
+    @MainActor
+    private static func checkApprovals(_ controller: NotchController, check: (Bool, String) -> Void) async {
+        final class Box: @unchecked Sendable { var output: Data? }
+        func ask(_ source: NotchNotice.Source, session: String, wait: TimeInterval = 10) -> Box {
+            let box = Box()
+            let event: [String: Any] = ["hook_event_name": "PermissionRequest", "session_id": session, "turn_id": "t1",
+                                        "cwd": "/tmp/card-project", "tool_name": "Bash",
+                                        "tool_input": ["command": "rm -rf build"]]
+            let input = try! JSONSerialization.data(withJSONObject: event)
+            let parent = getppid()
+            Thread {
+                box.output = AgentApproval.runHook(source: source, input: input, parent: parent, wait: wait) { _ in }
+            }.start()
+            return box
+        }
+        func waitUntil(_ done: () -> Bool) async {
+            for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(25)) }
+        }
+        if controller.isExpanded { controller.toggle() }
+        controller.dismissNotice()
+        controller.codexNoticesEnabled = true
+        controller.claudeNoticesEnabled = true
+        let automatic = controller.automaticNoticeBanner
+        controller.automaticNoticeBanner = false
+        let hookWaits = controller.approvalHookWaits
+        defer { controller.approvalHookWaits = hookWaits }
+
+        // Settings that leave the hook in the background: the agent asks at once, no card.
+        controller.approvalHookWaits = { _ in false }
+        var started = Date()
+        var hook = ask(.codex, session: "background")
+        await waitUntil { hook.output != nil }
+        check(hook.output == AgentApproval.output(.pass) && Date().timeIntervalSince(started) < 2 &&
+              controller.pendingApprovals.isEmpty, "a hook the agent does not wait for gets no card")
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"background"}"#.utf8))
+        await waitUntil { controller.notices.current == nil }
+        controller.approvalHookWaits = { _ in true }
+
+        hook = ask(.codex, session: "card")
+        await waitUntil { controller.visiblePendingApproval != nil }
+        let pending = controller.visiblePendingApproval
+        check(pending?.request.summary == "rm -rf build" && pending?.handsOver == true &&
+              controller.notices.visible?.project == "card-project",
+              "a request waits on the notch with what it will run")
+        check(controller.noticeBannerSpace == controller.approvalCardHeight + NotchController.noticeBannerGap,
+              "the card shows even when banners do not open on their own")
+        if let notice = controller.notices.visible { controller.answerApprovalFromCard(notice, allow: true) }
+        try? await Task.sleep(for: .milliseconds(100))
+        check(hook.output == nil && controller.visiblePendingApproval != nil,
+              "a click the moment the card drops in does not answer it")
+        try? await Task.sleep(for: .seconds(NotchController.approvalClickDelay))
+        if let notice = controller.notices.visible { controller.answerApprovalFromCard(notice, allow: true) }
+        await waitUntil { hook.output != nil }
+        check(hook.output == AgentApproval.output(.allow) && controller.notices.current == nil &&
+              controller.pendingApprovals.isEmpty && controller.noticeBannerSpace == 0 &&
+              controller.agentSessions["codex:card"]?.state == .working,
+              "Allow answers the agent and puts the card away")
+
+        hook = ask(.claude, session: "deny")
+        await waitUntil { controller.visiblePendingApproval != nil }
+        check(controller.visiblePendingApproval?.handsOver == false, "Claude Code asks in its terminal at the same time")
+        if let notice = controller.notices.visible { controller.answerApproval(notice, allow: false) }
+        await waitUntil { hook.output != nil }
+        check(hook.output == AgentApproval.output(.deny), "Deny answers the agent")
+
+        // Two sessions at once: the newer request shows, the other waits its turn.
+        let first = ask(.claude, session: "first")
+        await waitUntil { controller.visiblePendingApproval != nil }
+        let second = ask(.claude, session: "second")
+        await waitUntil { controller.pendingApprovals.count == 2 }
+        check(controller.notices.visible?.sessionID == "claude:second" && controller.visiblePendingApproval != nil &&
+              controller.notices.waiting.contains { $0.sessionID == "claude:first" },
+              "a second request shows while the first waits its turn")
+        if let notice = controller.notices.visible { controller.answerApproval(notice, allow: true) }
+        await waitUntil { second.output != nil && controller.visiblePendingApproval != nil }
+        check(second.output == AgentApproval.output(.allow) && first.output == nil &&
+              controller.notices.visible?.sessionID == "claude:first" && controller.visiblePendingApproval != nil,
+              "answering one brings the other's card back")
+        controller.dismissNotice()
+        await waitUntil { first.output != nil }
+        check(first.output == AgentApproval.output(.pass) && controller.pendingApprovals.isEmpty,
+              "closing a card hands its request back to the agent")
+
+        // Out of time: the agent asks in its own window and the notice stays until the session moves on.
+        hook = ask(.codex, session: "late", wait: 1)
+        await waitUntil { hook.output != nil }
+        await waitUntil { controller.pendingApprovals.isEmpty }
+        check(hook.output == AgentApproval.output(.pass) && controller.pendingApprovals.isEmpty &&
+              controller.notices.current?.id == "late:t1", "a request nobody answered goes back to the agent")
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"late"}"#.utf8))
+        await waitUntil { controller.notices.current == nil }
+
+        controller.approvesInNotch = false
+        started = Date()
+        hook = ask(.codex, session: "off")
+        await waitUntil { hook.output != nil }
+        check(hook.output == AgentApproval.output(.pass) && Date().timeIntervalSince(started) < 2 &&
+              controller.notices.current?.id == "off:t1" && controller.pendingApprovals.isEmpty,
+              "with the switch off the agent asks at once, and the notice still arrives")
+        controller.approvesInNotch = true
+        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"off"}"#.utf8))
+        await waitUntil { controller.notices.current == nil }
+        controller.automaticNoticeBanner = automatic
     }
 
     /// The banner below the collapsed bar before a meeting, with sample events so EventKit is

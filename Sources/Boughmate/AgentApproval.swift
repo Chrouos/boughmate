@@ -1,0 +1,514 @@
+import Darwin
+import Foundation
+
+/// Answering an agent's approval request from the notch.
+///
+/// The agent runs Boughmate as its `PermissionRequest` hook. The hook hands the request to the
+/// running app over a socket only this user can reach, waits for Allow or Deny, and prints the
+/// agent's answer. Whenever there is no answer (the app is closed, the person is in a meeting,
+/// time ran out) it prints `{}`, so the agent asks in its own window as it always did. Nothing is
+/// ever allowed without a click.
+///
+/// Claude Code asks in its terminal while the hook waits and does not stop the hook when someone
+/// answers there, so the hook follows the session's transcript and leaves once the call has a
+/// result. Codex shows its own prompt only after the hook returns, so the hook hands over after a
+/// minute.
+enum AgentApproval {
+    enum Decision: String {
+        case allow, deny
+        /// No answer from the notch: the agent asks in its own window.
+        case pass
+    }
+
+    /// What the notch shows of a request.
+    struct Request: Equatable {
+        /// The tool, as people know it: "Bash", "apply_patch", "github › create_issue".
+        let tool: String
+        /// What it will do: the command, the files or the address.
+        let summary: String
+        /// The agent's own reason, when it gave one.
+        var detail: String?
+    }
+
+    /// The hook's limit in the agent's settings, a little past the wait so the hook always answers.
+    static func hookTimeout(for source: NotchNotice.Source) -> Int { source == .codex ? 75 : 600 }
+
+    /// How long the notch keeps the buttons.
+    static func waitLimit(for source: NotchNotice.Source) -> TimeInterval { source == .codex ? 60 : 590 }
+
+    /// These need more than yes or no, an answer to a question or a plan to accept, so they stay in the agent.
+    static let toolsAnsweredInAgent: Set<String> = ["AskUserQuestion", "ExitPlanMode"]
+
+    static let denialMessage = "The user denied this request from Boughmate."
+    static let summaryLimit = 600
+    static let detailLimit = 300
+
+    /// The answer printed for the agent. Both agents read the same shape; Codex fails closed on
+    /// any field it does not know, so nothing else is added.
+    static func output(_ decision: Decision) -> Data {
+        var verdict: [String: Any] = [:]
+        switch decision {
+        case .pass: return Data("{}".utf8)
+        case .allow: verdict = ["behavior": "allow"]
+        case .deny: verdict = ["behavior": "deny", "message": denialMessage]
+        }
+        let object: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": verdict]]
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    static func isApprovalRequest(_ input: Data) -> Bool {
+        let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any]
+        return object?["hook_event_name"] as? String == "PermissionRequest"
+    }
+
+    /// The request the notch can answer, or nil when it must stay in the agent.
+    static func request(from input: Data) -> Request? {
+        guard let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any],
+              let tool = object["tool_name"] as? String, !tool.isEmpty, tool.utf8.count <= 256,
+              !toolsAnsweredInAgent.contains(tool) else { return nil }
+        let toolInput = object["tool_input"] as? [String: Any] ?? [:]
+        let summary = clipped(summary(tool: tool, input: toolInput, cwd: object["cwd"] as? String), to: summaryLimit)
+        var detail = (toolInput["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if detail?.isEmpty == true || detail == summary { detail = nil }
+        return Request(tool: displayName(tool), summary: summary, detail: detail.map { clipped($0, to: detailLimit) })
+    }
+
+    /// "server › tool" for an MCP tool, the name as given otherwise.
+    static func displayName(_ tool: String) -> String {
+        let parts = tool.components(separatedBy: "__")
+        guard parts.count >= 3, parts[0] == "mcp" else { return tool }
+        return parts[1] + " › " + parts[2...].joined(separator: "__")
+    }
+
+    /// What the call will do, in the fewest words that let someone decide.
+    static func summary(tool: String, input: [String: Any], cwd: String?) -> String {
+        func text(_ key: String) -> String? {
+            (input[key] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        }
+        func shortPath(_ path: String) -> String {
+            guard let cwd, cwd.hasPrefix("/") else { return path }
+            let folder = cwd.hasSuffix("/") ? cwd : cwd + "/"
+            return path.hasPrefix(folder) ? String(path.dropFirst(folder.count)) : path
+        }
+        switch tool {
+        case "Bash":
+            return text("command") ?? ""
+        case "apply_patch":
+            // Codex passes the whole patch; the files it touches say more than its first lines.
+            let patch = text("command") ?? text("patch") ?? ""
+            let markers = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
+            var files: [String] = []
+            for line in patch.split(separator: "\n") {
+                guard let marker = markers.first(where: { line.hasPrefix($0) }) else { continue }
+                let file = shortPath(String(line.dropFirst(marker.count)).trimmingCharacters(in: .whitespaces))
+                if !file.isEmpty, !files.contains(file) { files.append(file) }
+            }
+            return files.isEmpty ? patch : files.joined(separator: ", ")
+        case "Edit", "MultiEdit", "Write", "Read", "NotebookEdit":
+            return (text("file_path") ?? text("notebook_path")).map(shortPath) ?? ""
+        case "WebFetch":
+            return text("url") ?? ""
+        case "WebSearch":
+            return text("query") ?? ""
+        default:
+            for key in ["command", "file_path", "path", "url", "query", "pattern", "description"] {
+                if let value = text(key) { return key.hasSuffix("path") ? shortPath(value) : value }
+            }
+            return ""
+        }
+    }
+
+    private static func clipped(_ text: String, to limit: Int) -> String {
+        text.count > limit ? String(text.prefix(limit - 1)) + "…" : text
+    }
+
+    // MARK: The socket
+
+    /// One per Boughmate build, so a verification copy never answers for the installed one.
+    static var socketPath: String {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "Boughmate", isDirectory: true)
+        return folder?.appendingPathComponent("approval.sock").path ?? ""
+    }
+
+    static let messageLimit = 65_536
+
+    /// The other end runs as this user. A process that could pose as the app could already change
+    /// the agents' settings, so the user is the boundary that matters.
+    static func isSameUser(_ fd: Int32) -> Bool {
+        var uid: uid_t = 0
+        var gid: gid_t = 0
+        return getpeereid(fd, &uid, &gid) == 0 && uid == getuid()
+    }
+
+    static func encodeLine(_ object: [String: Any]) -> Data? {
+        guard var data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+        data.append(0x0A)
+        return data
+    }
+
+    // MARK: The hook
+
+    /// Runs inside the hook process: hands the request to the app and returns what to print.
+    /// When the app cannot take it, the event still reaches it as news, as before.
+    static func runHook(source: NotchNotice.Source, input: Data, socketPath: String = socketPath,
+                        parent: pid_t = getppid(), wait: TimeInterval? = nil,
+                        post: ([String: String]) -> Void = NotchNotice.post) -> Data {
+        guard let info = NotchNotice.eventInfo(from: source, input: input, app: AgentApp.launching()) else {
+            return output(.pass)
+        }
+        let limit = wait ?? waitLimit(for: source)
+        guard let request = request(from: input), var socket = HookSocket(path: socketPath) else {
+            post(info)
+            return output(.pass)
+        }
+        defer { socket.close() }
+        var message: [String: Any] = ["event": info, "tool": request.tool, "summary": request.summary, "wait": limit]
+        if let detail = request.detail { message["detail"] = detail }
+        guard socket.send(message) else {
+            post(info)
+            return output(.pass)
+        }
+        let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any]
+        var transcript = source == .claude
+            ? TranscriptWatch(path: object?["transcript_path"] as? String, tool: object?["tool_name"] as? String,
+                              input: object?["tool_input"])
+            : nil
+        let deadline = Date().addingTimeInterval(limit)
+        // Short steps, so the hook notices the agent going away or the call being answered elsewhere.
+        while Date() < deadline, getppid() == parent {
+            switch socket.readLine(timeout: 0.5) {
+            case .line(let data):
+                let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                let decision = (reply?["decision"] as? String).flatMap(Decision.init(rawValue:)) ?? .pass
+                return output(decision)
+            case .closed:
+                return output(.pass)
+            case .waiting:
+                break
+            }
+            if transcript?.isAnswered() == true {
+                _ = socket.send(["answered": true])
+                return output(.pass)
+            }
+        }
+        return output(.pass)
+    }
+}
+
+/// A request the notch can still answer.
+struct PendingApproval: Equatable {
+    let connection: Int
+    let request: AgentApproval.Request
+    /// When the hook stops waiting.
+    let deadline: Date
+    /// The agent asks in its own window only after the hook returns (Codex), so the card says when.
+    let handsOver: Bool
+}
+
+/// The hook's end of the socket: blocking, one JSON object per line.
+struct HookSocket {
+    enum ReadResult { case line(Data), closed, waiting }
+
+    private var fd: Int32
+    private var buffer = Data()
+
+    init?(path: String) {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard !bytes.isEmpty, bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
+        fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes + [0]) }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard connected == 0, AgentApproval.isSameUser(fd) else {
+            Darwin.close(fd)
+            return nil
+        }
+    }
+
+    func send(_ object: [String: Any]) -> Bool {
+        guard let data = AgentApproval.encodeLine(object) else { return false }
+        return data.withUnsafeBytes { buffer in
+            var offset = 0
+            while offset < buffer.count {
+                let written = write(fd, buffer.baseAddress!.advanced(by: offset), buffer.count - offset)
+                if written <= 0 { return false }
+                offset += written
+            }
+            return true
+        }
+    }
+
+    mutating func readLine(timeout: TimeInterval) -> ReadResult {
+        if let line = takeLine() { return .line(line) }
+        var waiting = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&waiting, 1, Int32(timeout * 1000))
+        if ready == 0 || (ready < 0 && errno == EINTR) { return .waiting }
+        guard ready > 0 else { return .closed }
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        let count = read(fd, &chunk, chunk.count)
+        guard count > 0 else { return .closed }
+        buffer.append(contentsOf: chunk[0..<count])
+        if buffer.count > AgentApproval.messageLimit { return .closed }
+        return takeLine().map(ReadResult.line) ?? .waiting
+    }
+
+    private mutating func takeLine() -> Data? {
+        guard let end = buffer.firstIndex(of: 0x0A) else { return nil }
+        let line = buffer[buffer.startIndex..<end]
+        buffer.removeSubrange(buffer.startIndex...end)
+        return Data(line)
+    }
+
+    mutating func close() {
+        guard fd >= 0 else { return }
+        Darwin.close(fd)
+        fd = -1
+    }
+}
+
+/// Follows a Claude Code transcript to tell when a call waiting for approval was answered in the
+/// terminal: its tool call gets a result. Reads only what the session appends while it waits.
+struct TranscriptWatch {
+    private let file: URL
+    private let tool: String
+    private let input: NSDictionary
+    private var offset: UInt64
+    private var partial = Data()
+    /// The call being asked about, once it is in the transcript.
+    private(set) var callID: String?
+    static let tailLimit: UInt64 = 1 << 20
+    static let readLimit: UInt64 = 4 << 20
+
+    init?(path: String?, tool: String?, input: Any?) {
+        guard let path, path.hasPrefix("/"), path.hasSuffix(".jsonl"), let tool, !tool.isEmpty,
+              let input = input as? [String: Any],
+              let size = Self.size(of: path) else { return nil }
+        file = URL(fileURLWithPath: path)
+        self.tool = tool
+        self.input = input as NSDictionary
+        // The call is usually written before the hook starts. An earlier identical call that already
+        // has its result is not this one.
+        let start = size > Self.tailLimit ? size - Self.tailLimit : 0
+        offset = start
+        partial = Data()
+        if start > 0, let data = read(upTo: size), let newline = data.firstIndex(of: 0x0A) {
+            scan(Data(data[data.index(after: newline)...]))
+        } else if let data = read(upTo: size) {
+            scan(data)
+        }
+        offset = size
+    }
+
+    /// Whether the call now has a result.
+    mutating func isAnswered() -> Bool {
+        guard let size = Self.size(of: file.path), size > offset else { return false }
+        guard let data = read(upTo: min(size, offset + Self.readLimit)) else { return false }
+        offset += UInt64(data.count)
+        return scan(partial + data)
+    }
+
+    /// Reads whole lines, keeping a trailing partial line for next time. Returns whether a result
+    /// for the call was among them.
+    @discardableResult
+    private mutating func scan(_ data: Data) -> Bool {
+        var lines = data.split(separator: 0x0A, omittingEmptySubsequences: false)
+        partial = Data(lines.removeLast())
+        var answered = false
+        for line in lines {
+            guard line.count < 4 << 20,
+                  let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] else { continue }
+            for item in content {
+                switch item["type"] as? String {
+                case "tool_use":
+                    if item["name"] as? String == tool, let id = item["id"] as? String,
+                       (item["input"] as? [String: Any]).map({ ($0 as NSDictionary) == input }) == true {
+                        callID = id
+                        answered = false
+                    }
+                case "tool_result":
+                    if let callID, item["tool_use_id"] as? String == callID {
+                        self.callID = nil
+                        answered = true
+                    }
+                default: break
+                }
+            }
+        }
+        return answered
+    }
+
+    private func read(upTo end: UInt64) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        try? handle.seek(toOffset: offset)
+        return try? handle.read(upToCount: Int(end - offset))
+    }
+
+    private static func size(of path: String) -> UInt64? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+        return (attributes[.size] as? NSNumber)?.uint64Value
+    }
+}
+
+/// The app's end of the socket. It listens only while the app runs, on the main queue: a
+/// request is one short line, so there is nothing to do between them.
+@MainActor
+final class ApprovalServer {
+    struct Incoming {
+        let connection: Int
+        /// The same fields a hook event brings as news.
+        let info: [String: String]
+        let request: AgentApproval.Request
+        let wait: TimeInterval
+    }
+
+    /// A request arrived.
+    var onRequest: (Incoming) -> Void = { _ in }
+    /// The hook left without an answer from the notch; `answered` when the call was answered in the agent.
+    var onClose: (_ connection: Int, _ answered: Bool) -> Void = { _, _ in }
+
+    private final class Connection {
+        let fd: Int32
+        let source: DispatchSourceRead
+        var buffer = Data()
+        var hasRequest = false
+        var answered = false
+
+        init(fd: Int32, source: DispatchSourceRead) {
+            self.fd = fd
+            self.source = source
+        }
+    }
+
+    let path: String
+    private let listener: Int32
+    private let acceptSource: DispatchSourceRead
+    private var connections: [Int: Connection] = [:]
+    private var nextID = 1
+
+    init?(path: String = AgentApproval.socketPath) {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard !bytes.isEmpty, bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
+        let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        } catch { return nil }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        // A socket left by an earlier run would refuse the bind.
+        unlink(path)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes + [0]) }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 8) == 0 else {
+            close(fd)
+            return nil
+        }
+        _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+        self.path = path
+        listener = fd
+        acceptSource = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
+        acceptSource.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.acceptAll() }
+        }
+        acceptSource.setCancelHandler { close(fd) }
+        acceptSource.resume()
+    }
+
+    func stop() {
+        for id in Array(connections.keys) { drop(id) }
+        acceptSource.cancel()
+        unlink(path)
+    }
+
+    /// Sends the answer and lets the hook go.
+    func reply(_ connection: Int, _ decision: AgentApproval.Decision) {
+        guard let open = connections[connection] else { return }
+        if let line = AgentApproval.encodeLine(["decision": decision.rawValue]) {
+            line.withUnsafeBytes { _ = write(open.fd, $0.baseAddress, $0.count) }
+        }
+        drop(connection)
+    }
+
+    private func acceptAll() {
+        while true {
+            let fd = accept(listener, nil, nil)
+            guard fd >= 0 else { return }
+            guard AgentApproval.isSameUser(fd) else {
+                close(fd)
+                continue
+            }
+            var on: Int32 = 1
+            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+            _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+            let id = nextID
+            nextID += 1
+            let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated { self?.readFrom(id) }
+            }
+            source.setCancelHandler { close(fd) }
+            connections[id] = Connection(fd: fd, source: source)
+            source.resume()
+        }
+    }
+
+    private func readFrom(_ id: Int) {
+        guard let open = connections[id] else { return }
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        let count = read(open.fd, &chunk, chunk.count)
+        if count < 0, errno == EAGAIN || errno == EINTR { return }
+        guard count > 0, open.buffer.count + count <= AgentApproval.messageLimit else {
+            let report = open.hasRequest
+            let answered = open.answered
+            drop(id)
+            if report { onClose(id, answered) }
+            return
+        }
+        open.buffer.append(contentsOf: chunk[0..<count])
+        while let end = open.buffer.firstIndex(of: 0x0A) {
+            let line = Data(open.buffer[open.buffer.startIndex..<end])
+            open.buffer.removeSubrange(open.buffer.startIndex...end)
+            let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
+            if !open.hasRequest {
+                guard let incoming = Self.incoming(object, connection: id) else {
+                    drop(id)
+                    return
+                }
+                open.hasRequest = true
+                onRequest(incoming)
+            } else if object?["answered"] as? Bool == true {
+                open.answered = true
+            }
+        }
+    }
+
+    private static func incoming(_ object: [String: Any]?, connection: Int) -> Incoming? {
+        guard let object, let info = object["event"] as? [String: String],
+              let tool = object["tool"] as? String, !tool.isEmpty,
+              let summary = object["summary"] as? String,
+              let wait = object["wait"] as? Double, wait > 0 else { return nil }
+        let request = AgentApproval.Request(tool: String(tool.prefix(256)),
+                                            summary: String(summary.prefix(AgentApproval.summaryLimit)),
+                                            detail: (object["detail"] as? String).map { String($0.prefix(AgentApproval.detailLimit)) })
+        return Incoming(connection: connection, info: info, request: request, wait: min(wait, 3600))
+    }
+
+    private func drop(_ id: Int) {
+        guard let open = connections.removeValue(forKey: id) else { return }
+        open.source.cancel()
+    }
+}
