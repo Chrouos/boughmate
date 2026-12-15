@@ -375,10 +375,6 @@ struct HomeCalendarCard: View {
     @ObservedObject private var calendar: CalendarModel
     let card: HomeLayout.Card
     var interactive = true
-    /// The large layout's event block and one of its rows, as drawn, so the rows that fit are
-    /// counted rather than guessed.
-    private var headerHeight = State<CGFloat>(wrappedValue: 34)
-    private var rowHeight = State<CGFloat>(wrappedValue: 13)
 
     init(controller: NotchController, card: HomeLayout.Card, interactive: Bool = true) {
         self.controller = controller
@@ -539,17 +535,13 @@ struct HomeCalendarCard: View {
         .lineLimit(1)
     }
 
-    /// Three columns or more, two rows or more: the event and its reading on one line, then as
-    /// many of the events after it as the height holds.
+    /// Three columns or more, two rows or more: the event's title over its time and reading, then
+    /// as many of the events after it as the height holds.
     private func large(_ focus: CalendarEvent?, now: Date, size: CGSize) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 icon(focus)
                 if let focus {
-                    // The title has the whole line: it is what the card is for. The reading shares
-                    // the line below with the time: the range while both fit at full size, then
-                    // the start alone, kept whole while the reading shrinks.
-                    // Under the title's size plus a little, so the title still leads the card.
                     let valueSize: CGFloat = card.height >= 3 ? 18 : 15
                     VStack(alignment: .leading, spacing: 1) {
                         Text(CalendarText.title(focus, language: language))
@@ -557,9 +549,9 @@ struct HomeCalendarCard: View {
                             .lineLimit(1)
                         ViewThatFits(in: .horizontal) {
                             timeAndReading(CalendarText.range(focus, now: now, language: language),
-                                           focus, now: now, valueSize: valueSize, whole: true)
+                                           focus, now: now, valueSize: valueSize, readingAtFullSize: true)
                             timeAndReading(CalendarText.start(focus, now: now, language: language),
-                                           focus, now: now, valueSize: valueSize, whole: false)
+                                           focus, now: now, valueSize: valueSize, readingAtFullSize: false)
                         }
                     }
                     if let meeting = focus.meeting {
@@ -574,25 +566,21 @@ struct HomeCalendarCard: View {
                         .fixedSize()
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight.wrappedValue = $0 }
             if focus != nil {
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-                // Whole rows only: what is left after the padding, the event, and the rule with its gaps.
-                let spacing: CGFloat = 4
-                let room = size.height - 18 - headerHeight.wrappedValue - 13
-                let events = calendar.agenda.later(at: now, limit: max(0, Int((room + spacing) / (rowHeight.wrappedValue + spacing))))
-                VStack(alignment: .leading, spacing: spacing) {
-                    ForEach(events) { event in
-                        CalendarRow(event: event, now: now, language: language, fontSize: 10)
+                let events = calendar.agenda.later(at: now, limit: 8)
+                ViewThatFits(in: .vertical) {
+                    ForEach(Array((0...events.count).reversed()), id: \.self) { count in
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(events.prefix(count)) { event in
+                                CalendarRow(event: event, now: now, language: language, fontSize: 10)
+                            }
+                        }
                     }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    let count = CGFloat(events.count)
-                    if count > 0 { rowHeight.wrappedValue = (height - spacing * (count - 1)) / count }
-                }
+                .frame(maxHeight: .infinity, alignment: .top)
             }
         }
-        // Pinned to the top without a trailing spacer, whose gap would cost the last row.
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(.vertical, 9)
     }
@@ -628,10 +616,8 @@ struct HomeCalendarCard: View {
         .lineLimit(1)
     }
 
-    /// The time and the reading on one line. With `whole` the reading keeps its full size, so the
-    /// line only fits where both do; without it the time stays whole and the reading shrinks.
     private func timeAndReading(_ time: String, _ focus: CalendarEvent, now: Date, valueSize: CGFloat,
-                                whole: Bool) -> some View {
+                                readingAtFullSize: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(verbatim: time)
                 .font(.system(size: 10).monospacedDigit())
@@ -639,7 +625,7 @@ struct HomeCalendarCard: View {
                 .lineLimit(1)
                 .fixedSize()
             Spacer(minLength: 0)
-            if whole {
+            if readingAtFullSize {
                 value(focus, now: now, size: valueSize).fixedSize()
             } else {
                 value(focus, now: now, size: valueSize)
