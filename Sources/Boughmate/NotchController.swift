@@ -1514,7 +1514,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         noticeStyle = defaults.string(forKey: "notifications.style").flatMap(NoticeStyle.init(rawValue:)) ?? .glass
         sounds = AlertSoundPlayer(defaults: defaults)
         autoHide = defaults.object(forKey: Self.autoHideKey) as? Bool ?? false
-        hidesInFullScreen = defaults.bool(forKey: Self.hidesInFullScreenKey)
+        // On unless turned off: a full-screen app or video should not have the notch over it.
+        hidesInFullScreen = defaults.object(forKey: Self.hidesInFullScreenKey) as? Bool ?? true
         panelShortcut = defaults.string(forKey: Self.panelShortcutKey).flatMap(PanelShortcut.init(rawValue:)) ?? .off
         showsOnboarding = !defaults.bool(forKey: Self.onboardingKey)
         super.init()
