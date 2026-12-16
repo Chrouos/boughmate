@@ -155,7 +155,9 @@ enum ApprovalCheck {
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         // Let a close the hook caused reach the server.
-        RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.2))
+        // One run returns after its first event, so keep running until the time is up.
+        let settled = Date().addingTimeInterval(0.2)
+        while Date() < settled { RunLoop.main.run(mode: .default, before: settled) }
         return (box.output ?? Data(), closes, requests, box.posted)
     }
 

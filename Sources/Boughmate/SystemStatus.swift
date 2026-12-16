@@ -63,9 +63,8 @@ final class SystemStatus: ObservableObject {
             var sent: UInt64 = 0
             for (name, current) in counters {
                 guard let old = previous.counters[name] else { continue }
-                // The 32-bit counters wrap, so a reading just below the last one is real traffic past
-                // the wrap. Falling far below it, from near the top of the range to near zero, would
-                // also look like a wrap; that is an interface restarting, so skip it for this sample.
+                // The 32-bit counters wrap, so a reading far below the last one is real traffic past
+                // the wrap. A smaller drop is an interface restarting, so skip it for this sample.
                 func restarted(_ current: UInt32, _ old: UInt32) -> Bool {
                     current < old && old - current < UInt32.max / 2
                 }

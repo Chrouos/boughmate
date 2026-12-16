@@ -349,7 +349,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var activeAgentSessions: Set<String> { Set(agentSessions.keys) }
     private var agentSessionExpiry: Task<Void, Never>?
     static let agentSessionTimeout: TimeInterval = 3 * 60 * 60
-    /// The collapsed notch opens the detail banner only when the notification is selected.
     static let noticeSizeRange: ClosedRange<CGFloat> = 20...60
     static let defaultNoticeSize: CGFloat = 24
     var noticeBannerHeight: CGFloat { noticeSize + 10 }
@@ -900,8 +899,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var compactDiscGap: CGFloat { max(4, min(Self.compactDiscGap, compactDiscDiameter / 4)) }
 
-    /// The circles left of the bar: the record, a countdown beside it until it is dismissed, and
-    /// outermost a meeting about to start.
+    /// The room the circles left of the bar take.
     var compactDiscSpace: CGFloat {
         isExpanded ? 0 : CGFloat(compactLeadingCount) * (compactDiscDiameter + compactDiscGap)
     }
@@ -2407,7 +2405,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let mainWidth = isExpanded ? expandedWidth : collapsedWidth
         // A meeting about to start takes the banner over an agent's notice, which waits beside the
         // bar or on the pet until the meeting's banner goes.
-        // A request the notch can answer always shows its card, whatever the banner setting.
+        // While the panel is collapsed and no meeting has the banner, a request the notch can answer
+        // shows its card whatever the banner setting.
         let showsApprovalCard = !isExpanded && meetingBanner == nil && visiblePendingApproval != nil
         if !showsApprovalCard {
             approvalCardShown = nil

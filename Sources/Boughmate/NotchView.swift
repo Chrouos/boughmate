@@ -263,7 +263,7 @@ struct NotchView: View {
         .overlay(alignment: controller.showsStatusSummary ? .topLeading : .leading) {
             if controller.compactDiscSpace > 0 && !controller.isResizingForToggle {
                 let diameter = controller.compactDiscDiameter
-                // The countdown sits outermost so the record keeps its place against the bar.
+                // The record comes last so it keeps its place against the bar.
                 HStack(spacing: controller.compactDiscGap) {
                     if controller.showsCompactKeepAwake {
                         CompactKeepAwakeButton(keepAwake: controller.keepAwake, language: language, diameter: diameter)
