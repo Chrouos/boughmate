@@ -3,8 +3,14 @@ import UniformTypeIdentifiers
 
 struct NotchSettingsView: View {
     @ObservedObject var controller: NotchController
+    @ObservedObject private var setup: AppSetup
     private enum SettingsAnchor {
         case statusSize
+    }
+
+    init(controller: NotchController) {
+        self.controller = controller
+        setup = controller.setup
     }
 
     var body: some View {
@@ -56,7 +62,7 @@ struct NotchSettingsView: View {
 
     @ViewBuilder
     private var generalSettings: some View {
-        if controller.showsOnboarding { onboarding }
+        if setup.showsOnboarding { onboarding }
         Section {
             Picker(tr("語言"), selection: $controller.settingsLanguage) {
                 ForEach(SettingsLanguage.allCases) { language in
@@ -92,26 +98,26 @@ struct NotchSettingsView: View {
             Text(tr("Boughmate 住在螢幕頂端的瀏海。點一下展開，右鍵或選單列圖示可回到設定。"))
                 .fixedSize(horizontal: false, vertical: true)
             LabeledContent {
-                if controller.isAccessibilityTrusted {
+                if setup.isAccessibilityTrusted {
                     Label(tr("已允許"), systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                 } else {
-                    Button(tr("開啟系統設定"), action: controller.openAccessibilitySettings)
+                    Button(tr("開啟系統設定"), action: setup.openAccessibilitySettings)
                 }
             } label: {
                 onboardingStep(tr("輔助使用權限"), detail: tr("在其他 App 中也能按 Esc 收合面板。"))
             }
             HStack {
                 Spacer()
-                Button(tr("完成"), action: controller.finishOnboarding)
+                Button(tr("完成"), action: setup.finishOnboarding)
                     .keyboardShortcut(.defaultAction)
             }
         } header: {
             Text(tr("開始使用"))
         }
-        .onAppear(perform: controller.refreshAccessibilityTrust)
+        .onAppear(perform: setup.refreshAccessibilityTrust)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            controller.refreshAccessibilityTrust()
+            setup.refreshAccessibilityTrust()
         }
     }
 
@@ -127,10 +133,10 @@ struct NotchSettingsView: View {
 
     private var loginItemSettings: some View {
         Section(tr("啟動")) {
-            let state = controller.loginItemState
+            let state = setup.loginItemState
             Toggle(isOn: Binding(
                 get: { state == .on || state == .needsApproval },
-                set: { controller.setLaunchAtLogin($0) }
+                set: { setup.setLaunchAtLogin($0) }
             )) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("登入時開啟"))
@@ -147,14 +153,14 @@ struct NotchSettingsView: View {
                 Button(tr("開啟登入項目設定"), action: LoginItem.openSystemSettings)
             }
         }
-        .onAppear(perform: controller.refreshLoginItemState)
+        .onAppear(perform: setup.refreshLoginItemState)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            controller.refreshLoginItemState()
+            setup.refreshLoginItemState()
         }
     }
 
     private func loginItemNote(_ state: LoginItem.State) -> String? {
-        if controller.loginItemFailed { return "無法變更登入項目，請稍後再試。" }
+        if setup.loginItemFailed { return "無法變更登入項目，請稍後再試。" }
         return switch state {
         case .unavailable: "從原始碼執行時無法使用，請改用打包好的 App。"
         case .needsApproval: "請在「系統設定 → 一般 → 登入項目」允許 Boughmate。"
@@ -343,7 +349,7 @@ struct NotchSettingsView: View {
 
     /// A downloaded app names its version; a source build only has its commit.
     private var currentBuild: String {
-        let revision = controller.buildRevision.map { String($0.prefix(7)) }
+        let revision = setup.buildRevision.map { String($0.prefix(7)) }
         guard UpdateChecker.Channel.current != .source,
               let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
             return revision ?? tr("未知")
@@ -360,14 +366,14 @@ struct NotchSettingsView: View {
                         .monospaced()
                         .foregroundStyle(.secondary)
                     Button {
-                        Task { await controller.checkForUpdates() }
+                        Task { await setup.checkForUpdates() }
                     } label: {
                         Label(tr("檢查更新"), systemImage: "arrow.clockwise")
                     }
-                    .disabled(controller.updateCheck.isChecking)
+                    .disabled(setup.updateCheck.isChecking)
                 }
             }
-            switch controller.updateCheck {
+            switch setup.updateCheck {
             case .idle:
                 EmptyView()
             case .checking:
@@ -407,7 +413,7 @@ struct NotchSettingsView: View {
             }
         }
         .onAppear {
-            Task { await controller.checkForUpdates(onlyIfNeeded: true) }
+            Task { await setup.checkForUpdates(onlyIfNeeded: true) }
         }
     }
 

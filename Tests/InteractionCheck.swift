@@ -33,44 +33,45 @@ enum InteractionCheck {
             print("\(passed ? "PASS" : "FAIL") \(name)")
             if !passed { failures += 1 }
         }
-        let statusItem = Mirror(reflecting: controller).children
-            .compactMap { $0.value as? NSStatusItem }.first
-        let menu = statusItem?.menu
-        func menuItem(_ title: String) -> NSMenuItem? { menu?.items.first { $0.title == title } }
+        let statusItem = controller.statusMenu?.item
+        /// The menu as it reads when someone opens it.
+        func openMenu() -> [NSMenuItem] {
+            guard let menu = statusItem?.menu else { return [] }
+            menu.delegate?.menuNeedsUpdate?(menu)
+            return menu.items
+        }
+        func menuItem(_ title: String) -> NSMenuItem? { openMenu().first { $0.title == title } }
+        func choose(_ item: NSMenuItem?) {
+            guard let item, let action = item.action else { return }
+            _ = app.sendAction(action, to: item.target, from: item)
+        }
         check(statusItem?.button?.image != nil &&
-              menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ==
+              openMenu().filter { !$0.isSeparatorItem }.map(\.title) ==
                 ["展開面板", "計時器", "保持喚醒", "設定⋯", "同步歌詞（LRCLIB）", "提示音", "結束 Boughmate"] &&
-              menuItem("設定⋯")?.target === controller, "status item has quick actions, Settings and Quit")
-        let timerMenu = menuItem("計時器")?.submenu
-        check(timerMenu?.items.filter { !$0.isSeparatorItem }.map(\.title)
+              menuItem("設定⋯")?.action != nil, "status item has quick actions, Settings and Quit")
+        func timerItems() -> [NSMenuItem] { menuItem("計時器")?.submenu?.items ?? [] }
+        check(timerItems().filter { !$0.isSeparatorItem }.map(\.title)
               == CountdownTimer.presets.map { "\(Int($0 / 60)) 分" } + ["專注 25 分"],
               "the timer menu offers every preset and a focus while idle")
-        if let menu, let preset = timerMenu?.items.first(where: { $0.title == "25 分" }), let action = preset.action {
-            _ = app.sendAction(action, to: preset.target, from: preset)
-            menu.delegate?.menuNeedsUpdate?(menu)
-            check(controller.countdown.timer.isRunning && controller.countdown.timer.duration == CountdownTimer.presets.last! &&
-                  timerMenu?.items.map(\.title).dropFirst() == ["暫停", "取消"] && timerMenu?.items.first?.isEnabled == false,
-                  "a preset starts the countdown and the menu turns to pause and cancel")
-            if let cancel = timerMenu?.items.last, let cancelAction = cancel.action {
-                _ = app.sendAction(cancelAction, to: cancel.target, from: cancel)
-            }
-            check(!controller.countdown.timer.isActive, "cancelling from the menu stops the countdown")
-            controller.toggle()
-            menu.delegate?.menuNeedsUpdate?(menu)
-            check(menu.item(at: 0)?.title == "收合面板", "the panel item follows the panel")
-            controller.toggle()
-            menu.delegate?.menuNeedsUpdate?(menu)
-            await checkKeepAwake(controller, menu: menu, item: menuItem("保持喚醒"), app: app, check: check)
-        }
-        let lyricsItem = menuItem("同步歌詞（LRCLIB）")
-        check(lyricsItem?.state == .off && lyricsItem?.action != nil && lyricsItem?.target === controller,
-              "status menu offers lyrics with opt-in off")
-        if let lyricsItem, let action = lyricsItem.action {
-            _ = app.sendAction(action, to: lyricsItem.target, from: lyricsItem)
-            check(controller.lyricsEnabled && lyricsItem.state == .on, "lyrics menu enables lyrics")
-            _ = app.sendAction(action, to: lyricsItem.target, from: lyricsItem)
-            check(!controller.lyricsEnabled && lyricsItem.state == .off, "lyrics menu disables lyrics")
-        }
+        choose(timerItems().first { $0.title == "25 分" })
+        check(controller.countdown.timer.isRunning && controller.countdown.timer.duration == CountdownTimer.presets.last! &&
+              timerItems().map(\.title).dropFirst() == ["暫停", "取消"] && timerItems().first?.isEnabled == false,
+              "a preset starts the countdown and the menu turns to pause and cancel")
+        choose(timerItems().last)
+        check(!controller.countdown.timer.isActive, "cancelling from the menu stops the countdown")
+        controller.toggle()
+        check(openMenu().first?.title == "收合面板", "the panel item follows the panel")
+        controller.toggle()
+        await checkKeepAwake(controller, item: { menuItem("保持喚醒") }, choose: choose, check: check)
+        check(menuItem("同步歌詞（LRCLIB）")?.state == .off, "status menu offers lyrics with opt-in off")
+        choose(menuItem("同步歌詞（LRCLIB）"))
+        check(controller.lyricsEnabled && menuItem("同步歌詞（LRCLIB）")?.state == .on, "lyrics menu enables lyrics")
+        choose(menuItem("同步歌詞（LRCLIB）"))
+        check(!controller.lyricsEnabled && menuItem("同步歌詞（LRCLIB）")?.state == .off, "lyrics menu disables lyrics")
+        choose(menuItem("提示音"))
+        check(!controller.sounds.isEnabled && menuItem("提示音")?.state == .off, "sounds menu mutes every sound")
+        choose(menuItem("提示音"))
+        check(controller.sounds.isEnabled && menuItem("提示音")?.state == .on, "sounds menu brings sounds back")
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                       windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}",
                                       charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
@@ -224,21 +225,18 @@ enum InteractionCheck {
         app.sendEvent(mouseDown(in: outsideWindow))
         check(!controller.isExpanded, "outside click collapses")
         if !controller.isExpanded { controller.toggle() }
-        if let item = menuItem("設定⋯"), let action = item.action {
-            _ = app.sendAction(action, to: item.target, from: item)
-        }
+        choose(menuItem("設定⋯"))
         if let settings = app.windows.first(where: { $0.title == "Boughmate 設定" }) {
             check(settings.isVisible, "menu action opens settings")
             controller.settingsLanguage = .english
             check(settings.title == "Boughmate Settings" && settings.isVisible,
                   "switching to English updates the open settings window")
-            check(statusItem?.menu?.item(at: 0)?.title == "Collapse Panel" &&
-                  statusItem?.menu?.items.contains { $0.title == "Settings…" } == true &&
-                  statusItem?.menu?.items.last?.title == "Quit Boughmate",
+            check(openMenu().first?.title == "Collapse Panel" && menuItem("Settings…") != nil &&
+                  openMenu().last?.title == "Quit Boughmate",
                   "switching to English updates the menu bar")
             controller.settingsLanguage = .traditionalChinese
             check(settings.title == "Boughmate 設定", "switching back restores the Traditional Chinese title")
-            check(statusItem?.menu?.items.contains { $0.title == "設定⋯" } == true,
+            check(menuItem("設定⋯") != nil,
                   "switching back restores the Traditional Chinese menu bar")
             app.sendEvent(mouseDown(in: settings))
             check(controller.isExpanded, "settings click preserves expansion")
@@ -878,18 +876,15 @@ enum InteractionCheck {
     }
 
     @MainActor
-    static func checkKeepAwake(_ controller: NotchController, menu: NSMenu, item: NSMenuItem?, app: NSApplication,
+    static func checkKeepAwake(_ controller: NotchController, item: () -> NSMenuItem?, choose: (NSMenuItem?) -> Void,
                                check: (Bool, String) -> Void) async {
         let space = controller.compactDiscSpace
-        let choices = item?.submenu?.items.map(\.title)
-        check(choices == ["30 分鐘", "1 小時", "2 小時", "一直開"] && item?.state == .off && !holdsDisplayAssertion(),
+        let choices = item()?.submenu?.items.map(\.title)
+        check(choices == ["30 分鐘", "1 小時", "2 小時", "一直開"] && item()?.state == .off && !holdsDisplayAssertion(),
               "keep awake offers its lengths and starts off")
-        if let hour = item?.submenu?.items.first(where: { $0.title == "1 小時" }), let action = hour.action {
-            _ = app.sendAction(action, to: hour.target, from: hour)
-        }
-        menu.delegate?.menuNeedsUpdate?(menu)
-        check(holdsDisplayAssertion() && controller.compactDiscSpace > space && item?.state == .on
-              && item?.submenu?.items.first.map { $0.title.hasPrefix("保持喚醒到") && !$0.title.contains(" ") } == true,
+        choose(item()?.submenu?.items.first { $0.title == "1 小時" })
+        check(holdsDisplayAssertion() && controller.compactDiscSpace > space && item()?.state == .on
+              && item()?.submenu?.items.first.map { $0.title.hasPrefix("保持喚醒到") && !$0.title.contains(" ") } == true,
               "an hour keeps the display awake and shows a cup beside the bar")
         controller.keepAwake.turnOn(for: nil)
         check(holdsDisplayAssertion() && controller.keepAwake.status(language: controller.settingsLanguage) == "保持喚醒中",
@@ -904,12 +899,7 @@ enum InteractionCheck {
         check(!controller.keepAwake.isOn && !holdsDisplayAssertion() && controller.compactDiscSpace == space,
               "the end releases the assertion and gives the bar its space back")
         controller.keepAwake.turnOn(for: nil)
-        if let off = item?.submenu.flatMap({ submenu -> NSMenuItem? in
-            menu.delegate?.menuNeedsUpdate?(menu)
-            return submenu.items.first { $0.title == "關閉" }
-        }), let action = off.action {
-            _ = app.sendAction(action, to: off.target, from: off)
-        }
+        choose(item()?.submenu?.items.first { $0.title == "關閉" })
         check(!controller.keepAwake.isOn && !holdsDisplayAssertion(), "turning off from the menu releases the assertion")
     }
 }

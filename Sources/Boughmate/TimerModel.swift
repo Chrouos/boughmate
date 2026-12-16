@@ -118,7 +118,7 @@ struct CountdownTimer: Equatable, Codable {
     }
 
     static func clamped(_ seconds: TimeInterval) -> TimeInterval {
-        min(durationRange.upperBound, max(durationRange.lowerBound, seconds))
+        seconds.clamped(to: durationRange)
     }
 
     /// "4:05" under an hour, "1:02:03" past it.
@@ -137,7 +137,7 @@ struct CountdownTimer: Equatable, Codable {
     /// slow turns add up; the caller rounds to whole minutes for the length it sets.
     static func turned(_ minutes: Double, by degrees: Double) -> Double {
         let range = durationRange.lowerBound / 60...durationRange.upperBound / 60
-        return min(range.upperBound, max(range.lowerBound, minutes + degrees / 360 * minutesPerTurn))
+        return (minutes + degrees / 360 * minutesPerTurn).clamped(to: range)
     }
 
     /// The badge beside the notch fits two digits: minutes left, then seconds in the last minute.

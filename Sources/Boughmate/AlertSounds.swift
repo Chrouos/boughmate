@@ -61,11 +61,8 @@ final class AlertSoundPlayer: ObservableObject {
             guard isEnabled != oldValue else { return }
             defaults.set(isEnabled, forKey: Self.enabledKey)
             if !isEnabled { playing?.stop() }
-            onEnabledChange?(isEnabled)
         }
     }
-    /// Keeps the menu bar item's tick in step with the switch.
-    var onEnabledChange: ((Bool) -> Void)?
     /// Held while it plays: a sound released mid-play stops.
     private var playing: NSSound?
 

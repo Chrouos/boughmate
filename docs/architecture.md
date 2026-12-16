@@ -6,7 +6,9 @@
 
 ### 面板與設定
 
-- [NotchController](../Sources/Boughmate/NotchController.swift) 管面板定位、互動和偏好。
+- [NotchController](../Sources/Boughmate/NotchController.swift) 管面板定位、互動和偏好，可選的偏好值定義在 [NotchOptions](../Sources/Boughmate/NotchOptions.swift)。
+- [StatusMenu](../Sources/Boughmate/StatusMenu.swift) 是選單列圖示和選單，每次打開時依目前狀態重建。
+- [AppSetup](../Sources/Boughmate/AppSetup.swift) 管初次設定、輔助使用權限、登入時開啟和檢查更新，只有設定視窗會用到。
 - [NotchView](../Sources/Boughmate/NotchView.swift) 組合分頁、收合內容和通知，[NotchSettingsView](../Sources/Boughmate/NotchSettingsView.swift) 負責設定側欄。
 - [NotchBackground](../Sources/Boughmate/NotchBackground.swift) 在展開與收合時套用背景主題，沿用面板外形和定位。
 - 偏好保存在 `UserDefaults`，包含顯示器、收合尺寸、背景主題、首頁配置、通知與語言。[SettingsLanguage](../Sources/Boughmate/SettingsLanguage.swift) 提供面板、選單與設定共用的字串。

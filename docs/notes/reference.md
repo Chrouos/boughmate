@@ -6,6 +6,8 @@
 | --- | --- | --- |
 | 入口 | `Sources/Boughmate/Boughmate.swift` | 依命令列參數決定身分，啟動 App |
 | 面板 | `NotchController.swift` | 面板定位、互動、偏好、尺寸計算 |
+| 面板 | `NotchOptions.swift` | 分頁、收合內容、主題等可選值 |
+| 面板 | `StatusMenu.swift` | 選單列圖示和選單 |
 | 面板 | `NotchView.swift` | 分頁、收合內容、通知橫幅 |
 | 面板 | `NotchBackground.swift` | 背景主題 |
 | 面板 | `HoverHighlight.swift` | 控制項的游標回饋 |
@@ -13,10 +15,12 @@
 | 面板 | `FullScreenDetector.swift` | 判斷全螢幕 App 是否蓋住面板的螢幕 |
 | 面板 | `LoginItem.swift` | 用 `SMAppService` 管登入時開啟 |
 | 設定 | `NotchSettingsView.swift` | 設定視窗 |
+| 設定 | `AppSetup.swift` | 初次設定、輔助使用權限、登入時開啟、檢查更新 |
 | 設定 | `SettingsLanguage.swift` | 介面語言與翻譯查詢 |
 | 首頁 | `HomeLayout.swift` | 卡片的格線位置和尺寸 |
 | 首頁 | `NotchHomeView.swift` | 首頁、小工具預覽、編輯、AI 額度卡片 |
 | 首頁 | `HomeMetricCard.swift` | 依空間顯示的指標卡片 |
+| 首頁 | `CardPieces.swift` | 各張卡片共用的圖示、進度條和一格寬版面 |
 | 首頁 | `HomeGalleryWheelScroll.swift` | 小工具預覽的捲動 |
 | 音樂 | `Lyrics.swift` | 媒體橋接生命週期、播放指令、歌詞查詢與對時 |
 | 音樂 | `SpinningDisc.swift` | Core Animation 轉動的唱片 |

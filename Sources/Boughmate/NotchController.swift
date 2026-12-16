@@ -2,214 +2,6 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-enum NotchTrigger: String, CaseIterable {
-    case click
-    case hover
-
-    var title: String {
-        switch self {
-        case .click: "點擊"
-        case .hover: "滑鼠停留"
-        }
-    }
-}
-
-enum NotchMotion: String {
-    case standard
-    case smooth
-    case off
-
-    func duration(expanding: Bool) -> TimeInterval {
-        switch self {
-        case .standard: expanding ? 0.25 : 0.19
-        case .smooth: expanding ? 0.29 : 0.24
-        case .off: 0
-        }
-    }
-}
-
-struct DisplayOption: Identifiable {
-    let id: String
-    let name: String
-}
-
-enum LyricTransition: String, CaseIterable {
-    case rise, fade, off
-
-    var title: String {
-        switch self {
-        case .rise: "上滑"
-        case .fade: "淡入淡出"
-        case .off: "關閉"
-        }
-    }
-}
-
-enum PlaybackTheme: String, CaseIterable {
-    case mint, blue, rose, amber, graphite
-
-    var title: String {
-        switch self {
-        case .mint: "薄荷綠"
-        case .blue: "霧藍"
-        case .rose: "玫瑰"
-        case .amber: "琥珀"
-        case .graphite: "石墨灰"
-        }
-    }
-
-    var accent: Color {
-        switch self {
-        case .mint: Color(red: 0.65, green: 0.88, blue: 0.78)
-        case .blue: Color(red: 0.62, green: 0.78, blue: 0.99)
-        case .rose: Color(red: 0.99, green: 0.67, blue: 0.75)
-        case .amber: Color(red: 0.98, green: 0.79, blue: 0.51)
-        case .graphite: Color(red: 0.79, green: 0.81, blue: 0.84)
-        }
-    }
-
-}
-
-enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, notch, music, status, aiUsage, calendar, pet, notifications
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .general: "一般"
-        case .notch: "瀏海"
-        case .music: "音樂"
-        case .status: NotchTab.status.title
-        case .aiUsage: NotchTab.aiUsage.title
-        case .calendar: NotchTab.calendar.title
-        case .pet: "寵物"
-        case .notifications: "通知"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .general: "gearshape"
-        case .notch: "rectangle.topthird.inset.filled"
-        case .music: "music.note"
-        case .status: "waveform.path"
-        case .aiUsage: "chart.bar.xaxis"
-        case .calendar: "calendar"
-        case .pet: "pawprint"
-        case .notifications: "bell"
-        }
-    }
-}
-
-/// The raw values are saved with the pinned tabs, so they stay as they were when the names changed.
-enum NotchTab: String, CaseIterable {
-    case home = "首頁"
-    case music = "音樂"
-    case status = "Status"
-    case aiUsage = "AI Usage"
-    case timer = "計時器"
-    case calendar = "行事曆"
-    case keepAwake = "保持喚醒"
-    case appManager = "App 總管"
-
-    static let defaultPinnedApps: [Self] = [.music, .status]
-    static let apps: [Self] = defaultPinnedApps + [.aiUsage, .timer, .calendar, .keepAwake]
-
-    var icon: String {
-        switch self {
-        case .home: "house"
-        case .music: "music.note"
-        case .status: "waveform.path"
-        case .aiUsage: "chart.bar.xaxis"
-        case .timer: "timer"
-        case .calendar: "calendar"
-        case .keepAwake: "cup.and.saucer"
-        case .appManager: "square.grid.2x2"
-        }
-    }
-
-    /// The name shown on the tab, in the App manager and in Settings, before translation.
-    var title: String {
-        switch self {
-        case .status: "系統狀態"
-        case .aiUsage: "AI 額度"
-        default: rawValue
-        }
-    }
-}
-
-enum CompactContent: String, CaseIterable {
-    case automatic, music, status, aiUsage, none
-
-    var title: String {
-        switch self {
-        case .automatic: "自動"
-        case .music: "音樂"
-        case .status: "狀態"
-        case .aiUsage: "AI 額度"
-        case .none: "無"
-        }
-    }
-}
-
-enum CompactMusicPreview: String, CaseIterable {
-    case title, lyrics
-
-    var title: String {
-        switch self {
-        case .title: "曲名"
-        case .lyrics: "歌詞（找不到時顯示曲名）"
-        }
-    }
-}
-
-enum CompactLyricsPlacement: String, CaseIterable {
-    case inNotch, belowNotch
-
-    var title: String {
-        switch self {
-        case .inNotch: "瀏海內"
-        case .belowNotch: "瀏海下方"
-        }
-    }
-}
-
-enum CompactStatusMetric: String, CaseIterable, Identifiable {
-    case cpu, memory, battery, thermal, disk, network, codex, claude
-
-    var id: Self { self }
-
-    /// Read from SystemStatus; the AI quotas come from Codex and Claude Code instead.
-    var isSystem: Bool { self != .codex && self != .claude }
-
-    var title: String {
-        switch self {
-        case .cpu: "CPU"
-        case .memory: "記憶體"
-        case .battery: "電池"
-        case .thermal: "散熱"
-        case .disk: "磁碟"
-        case .network: "網路"
-        case .codex: "Codex"
-        case .claude: "Claude"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .cpu: "cpu"
-        case .memory: "memorychip"
-        case .battery: "battery.50percent"
-        case .thermal: "thermometer.medium"
-        case .disk: "internaldrive"
-        case .network: "network"
-        case .codex: "terminal"
-        case .claude: "asterisk"
-        }
-    }
-}
-
 @MainActor
 final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let widthRange = -20.0...220.0
@@ -247,7 +39,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard settingsLanguage != oldValue else { return }
             defaults.set(settingsLanguage.rawValue, forKey: "notch.settingsLanguage")
             settingsWindow?.title = settingsLanguage.text("Boughmate 設定")
-            if let statusItem { updateStatusMenu(for: statusItem) }
             updateDisplayOptions()
         }
     }
@@ -369,6 +160,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var claudeNoticesEnabled: Bool {
         didSet { defaults.set(claudeNoticesEnabled, forKey: "notifications.claude") }
     }
+    private func noticesEnabled(for source: NotchNotice.Source) -> Bool {
+        source == .codex ? codexNoticesEnabled : claudeNoticesEnabled
+    }
     @Published var noticeSize: CGFloat {
         didSet {
             defaults.set(Double(noticeSize), forKey: "notifications.size")
@@ -436,9 +230,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             return
         }
         let key = source.rawValue + ":" + session
-        let enabled = source == .codex ? codexNoticesEnabled : claudeNoticesEnabled
         let shown = notices.current?.sessionID == key || notices.waiting.contains { $0.sessionID == key }
-        guard approvesInNotch, enabled, shown, !(quietInMeetings && isInMeeting()), approvalHookWaits(source) else {
+        guard approvesInNotch, noticesEnabled(for: source), shown, !(quietInMeetings && isInMeeting()), approvalHookWaits(source) else {
             approvalServer?.reply(incoming.connection, .pass)
             return
         }
@@ -793,23 +586,23 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             }
         }
         guard let id = info["id"], !id.isEmpty, id.utf8.count <= 256,
-              let kind = NotchNotice.Kind(hookEvent: rawKind) else { return }
-        switch source {
-        case .codex:
-            guard codexNoticesEnabled else { return }
-        case .claude:
-            guard claudeNoticesEnabled else { return }
-        }
+              let kind = NotchNotice.Kind(hookEvent: rawKind), noticesEnabled(for: source) else { return }
         receiveNotice(id: id, kind: kind, source: source, project: project, appID: appID)
     }
 
     private func refreshNotice() {
         passUnshownApprovals()
+        revealAndPosition()
+        scheduleNoticeTimeout()
+        scheduleNoticeLifetime()
+    }
+
+    /// Reveals a tucked bar that now has something to show. Tucking and revealing place the panel
+    /// themselves, so it is placed here only when neither happened.
+    private func revealAndPosition() {
         let wasTucked = isTucked
         updateAutoHide(pointer: NSEvent.mouseLocation)
         if wasTucked == isTucked { positionPanel() }
-        scheduleNoticeTimeout()
-        scheduleNoticeLifetime()
     }
 
     private func scheduleNoticeLifetime() {
@@ -994,7 +787,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func showMeetingBanner(_ event: CalendarEvent) {
         meetingBannerTask?.cancel()
         meetingBanner = event
-        refreshMeetingBanner()
+        revealAndPosition()
         meetingBannerTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(Self.meetingBannerDuration)) } catch { return }
             self?.dismissMeetingBanner()
@@ -1007,19 +800,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         meetingBannerTask = nil
         guard meetingBanner != nil else { return }
         meetingBanner = nil
-        refreshMeetingBanner()
+        revealAndPosition()
     }
 
     /// Joins from the banner, which then goes away.
     func joinMeetingFromBanner(_ meeting: MeetingLink) {
         calendarModel.join(meeting)
         dismissMeetingBanner()
-    }
-
-    private func refreshMeetingBanner() {
-        let wasTucked = isTucked
-        updateAutoHide(pointer: NSEvent.mouseLocation)
-        if wasTucked == isTucked { positionPanel() }
     }
 
     /// Clicking the countdown beside the bar opens its page; a finished one is dismissed on the way.
@@ -1116,14 +903,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// page can preview its own metrics while the bar shows the AI quotas.
     func compactStatusWidth(for layout: CompactStatusLayout) -> CGFloat {
         let range = compactStatusWidthRange(for: layout)
-        return min(range.upperBound, max(range.lowerBound, layout.automaticWidth + compactStatusWidthOffset))
+        return (layout.automaticWidth + compactStatusWidthOffset).clamped(to: range)
     }
 
     var compactStatusWidth: CGFloat {
         get { compactStatusWidth(for: compactStatusLayout) }
         set {
-            let range = compactStatusWidthRange
-            compactStatusWidthOffset = min(range.upperBound, max(range.lowerBound, newValue)) - automaticStatusWidth
+            compactStatusWidthOffset = newValue.clamped(to: compactStatusWidthRange) - automaticStatusWidth
         }
     }
 
@@ -1140,10 +926,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var compactStatusHeight: CGFloat {
         get { statusHeightPreference }
-        set {
-            statusHeightPreference = min(compactStatusHeightRange.upperBound,
-                                         max(compactStatusHeightRange.lowerBound, newValue))
-        }
+        set { statusHeightPreference = newValue.clamped(to: compactStatusHeightRange) }
     }
 
     @Published private var statusHeightPreference: CGFloat {
@@ -1305,7 +1088,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             guard lyricsEnabled != oldValue else { return }
             defaults.set(lyricsEnabled, forKey: Self.lyricsPreferenceKey)
-            lyricsMenuItem?.state = lyricsEnabled ? .on : .off
             updatePanelObservation()
             if !isResizingForToggle && ((isExpanded && selectedTab == .music) || compactLyricsPlacement == .belowNotch) {
                 positionPanel()
@@ -1393,11 +1175,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func updateFullScreenState() {
-        let screen = NSScreen.screens.first { screen in
-            guard let displayID else { return false }
-            return screen.deviceDescription[Self.screenNumber] as? NSNumber == displayID
-        }
-        let active = hidesInFullScreen && screen.map { FullScreenDetector.isFullScreen(on: $0) } == true
+        let active = hidesInFullScreen && currentScreen.map { FullScreenDetector.isFullScreen(on: $0) } == true
         guard active != isFullScreenActive else { return }
         isFullScreenActive = active
         updateRevealMonitors()
@@ -1471,86 +1249,21 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     let lyrics = LyricsPlayback()
     let systemStatus = SystemStatus()
+    /// The first-launch checklist, login item and updates, observed by Settings on its own.
+    let setup: AppSetup
     private let defaults: UserDefaults
     private var panel: NotchPanel?
     private var belowNotchLyricsPanel: NSPanel?
     private var settingsWindow: NSWindow?
-    private var statusItem: NSStatusItem?
-    private var lyricsMenuItem: NSMenuItem?
-    private var panelMenuItem: NSMenuItem?
-    private var timerMenuItem: NSMenuItem?
-    private var keepAwakeMenuItem: NSMenuItem?
-    private var soundsMenuItem: NSMenuItem?
+    private(set) var statusMenu: StatusMenu?
     private var displayID: NSNumber?
     private var displayOptionsByNumber: [NSNumber: DisplayOption] = [:]
     private var hoverTask: Task<Void, Never>?
     private var toggleTransition: Task<Void, Never>?
     private var dismissalMonitors: [Any] = []
 
-    let buildRevision: String?
-    @Published private(set) var updateCheck: UpdateChecker.State = .idle
-
-    /// The first launch opens Settings with a short checklist; it stays until the person finishes it.
-    @Published private(set) var showsOnboarding: Bool
-    private static let onboardingKey = "onboarding.completed"
-    @Published private(set) var isAccessibilityTrusted = AXIsProcessTrusted()
-
-    func finishOnboarding() {
-        showsOnboarding = false
-        defaults.set(true, forKey: Self.onboardingKey)
-    }
-
-    func refreshAccessibilityTrust() {
-        let trusted = AXIsProcessTrusted()
-        if isAccessibilityTrusted != trusted { isAccessibilityTrusted = trusted }
-    }
-
-    func openAccessibilitySettings() {
-        // Asking once adds Boughmate to the list, so the person only has to switch it on.
-        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        if !AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary),
-           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    /// Whether Boughmate opens at login. Read again whenever Settings shows it, because the
-    /// person can also change it in System Settings.
-    @Published private(set) var loginItemState = LoginItem.State.unavailable
-    @Published private(set) var loginItemFailed = false
-
-    func refreshLoginItemState() {
-        let state = LoginItem.state
-        if loginItemState != state { loginItemState = state }
-    }
-
-    func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            try LoginItem.setEnabled(enabled)
-            loginItemFailed = false
-        } catch {
-            loginItemFailed = true
-        }
-        refreshLoginItemState()
-    }
-
-    func checkForUpdates(onlyIfNeeded: Bool = false) async {
-        if onlyIfNeeded {
-            guard case .idle = updateCheck else { return }
-        }
-        guard !updateCheck.isChecking else { return }
-        updateCheck = .checking
-        do {
-            updateCheck = .finished(try await UpdateChecker.check(currentRevision: buildRevision, channel: .current))
-        } catch is CancellationError {
-            updateCheck = .idle
-        } catch {
-            updateCheck = .failed
-        }
-    }
-
     init(defaults: UserDefaults = .standard, buildRevision: String? = nil) {
-        self.buildRevision = buildRevision
+        setup = AppSetup(defaults: defaults, buildRevision: buildRevision)
         let savedApps = defaults.stringArray(forKey: Self.pinnedAppsKey)
         pinnedApps = savedApps.map { names in NotchTab.apps.filter { names.contains($0.rawValue) } }
             ?? NotchTab.defaultPinnedApps
@@ -1587,18 +1300,17 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         compactStatusWidthOffset = defaults.double(forKey: Self.compactStatusWidthOffsetKey)
         let savedStatusHeight = defaults.object(forKey: Self.compactStatusHeightKey) as? Double ??
             Self.defaultCompactStatusHeight
-        let range = Self.compactStatusHeightRange
-        statusHeightPreference = min(range.upperBound, max(range.lowerBound, savedStatusHeight))
+        statusHeightPreference = CGFloat(savedStatusHeight).clamped(to: Self.compactStatusHeightRange)
         compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
         compactKeepAwakeEnabled = (defaults.object(forKey: "notch.compactKeepAwakeEnabled") as? Bool) ?? true
         lyricsEnabled = (defaults.object(forKey: Self.lyricsPreferenceKey) as? Bool) ?? false
         preferredDisplayID = defaults.string(forKey: "notch.preferredDisplayID")
         let savedWidth = defaults.object(forKey: "notch.widthAdjustment") as? Double ?? 0
-        widthAdjustment = min(Self.widthRange.upperBound, max(Self.widthRange.lowerBound, savedWidth))
+        widthAdjustment = savedWidth.clamped(to: Self.widthRange)
         let savedThickness = defaults.object(forKey: "notch.thickness") as? Double ?? 28
-        thickness = min(Self.thicknessRange.upperBound, max(Self.thicknessRange.lowerBound, savedThickness))
+        thickness = savedThickness.clamped(to: Self.thicknessRange)
         let savedDelay = defaults.object(forKey: "notch.hoverDelay") as? Double ?? 0.4
-        hoverDelay = min(Self.hoverDelayRange.upperBound, max(Self.hoverDelayRange.lowerBound, savedDelay))
+        hoverDelay = savedDelay.clamped(to: Self.hoverDelayRange)
         let savedTrigger = defaults.string(forKey: "notch.trigger") ?? ""
         trigger = NotchTrigger(rawValue: savedTrigger) ?? .click
         let savedMotion = defaults.string(forKey: "notch.motion") ?? ""
@@ -1609,18 +1321,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
         codexNoticesEnabled = defaults.bool(forKey: "notifications.codex")
         claudeNoticesEnabled = defaults.bool(forKey: "notifications.claude")
-        var savedEventDates: [NotchNotice.Source: Date] = [:]
-        for source in NotchNotice.Source.allCases {
-            let seconds = defaults.double(forKey: "notifications.lastEvent." + source.rawValue)
-            if seconds > 0 { savedEventDates[source] = Date(timeIntervalSince1970: seconds) }
+        func savedDates(_ prefix: String) -> [NotchNotice.Source: Date] {
+            var dates: [NotchNotice.Source: Date] = [:]
+            for source in NotchNotice.Source.allCases {
+                let seconds = defaults.double(forKey: prefix + source.rawValue)
+                if seconds > 0 { dates[source] = Date(timeIntervalSince1970: seconds) }
+            }
+            return dates
         }
-        lastAgentEventDates = savedEventDates
-        var savedHookDates: [NotchNotice.Source: Date] = [:]
-        for source in NotchNotice.Source.allCases {
-            let seconds = defaults.double(forKey: "notifications.hooksWritten." + source.rawValue)
-            if seconds > 0 { savedHookDates[source] = Date(timeIntervalSince1970: seconds) }
-        }
-        hooksWrittenDates = savedHookDates
+        lastAgentEventDates = savedDates("notifications.lastEvent.")
+        hooksWrittenDates = savedDates("notifications.hooksWritten.")
         approvesInNotch = defaults.object(forKey: "notifications.approveInNotch") as? Bool ?? true
         petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
@@ -1630,14 +1340,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let savedNoticeSize = defaults.object(forKey: "notifications.size") as? Double
         noticeSize = savedNoticeSize.flatMap { value in
             guard value.isFinite else { return nil }
-            return min(Self.noticeSizeRange.upperBound, max(Self.noticeSizeRange.lowerBound, CGFloat(value.rounded())))
+            return CGFloat(value.rounded()).clamped(to: Self.noticeSizeRange)
         } ?? Self.defaultNoticeSize
         noticeStyle = defaults.string(forKey: "notifications.style").flatMap(NoticeStyle.init(rawValue:)) ?? .glass
         sounds = AlertSoundPlayer(defaults: defaults)
         autoHide = defaults.object(forKey: Self.autoHideKey) as? Bool ?? false
         hidesInFullScreen = defaults.object(forKey: Self.hidesInFullScreenKey) as? Bool ?? true
         panelShortcut = defaults.string(forKey: Self.panelShortcutKey).flatMap(PanelShortcut.init(rawValue:)) ?? .off
-        showsOnboarding = !defaults.bool(forKey: Self.onboardingKey)
         super.init()
         // The panel follows the countdown only when it appears or leaves; the views showing the
         // time observe it directly.
@@ -1655,9 +1364,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         countdown.onFinish = { [weak self] in
             self?.sounds.play(.timer)
             self?.peek()
-        }
-        sounds.onEnabledChange = { [weak self] isEnabled in
-            self?.soundsMenuItem?.state = isEnabled ? .on : .off
         }
     }
 
@@ -1732,12 +1438,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if meetingReminderEnabled && CalendarModel.currentAccess() == .granted { calendarModel.activate() }
         hotKeys = GlobalHotKeys()
         registerPanelShortcut()
-        installStatusItem()
+        statusMenu = StatusMenu(controller: self)
         updatePanelObservation()
         updateFullScreenState()
         updateRevealMonitors()
         updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
-        if showsOnboarding {
+        if setup.showsOnboarding {
             settingsCategory = .general
             showSettings()
         }
@@ -1771,156 +1477,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         revealMonitors.forEach(NSEvent.removeMonitor)
         systemStatus.setActive(false)
         lyrics.stop()
-    }
-
-    private func installStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled",
-                                     accessibilityDescription: "Boughmate")
-        item.button?.toolTip = "Boughmate"
-        statusItem = item
-        updateStatusMenu(for: item)
-    }
-
-    private func updateStatusMenu(for item: NSStatusItem) {
-        let menu = NSMenu()
-        // The panel and timer items change with their state, so they are filled in as the menu opens.
-        menu.delegate = self
-        let panelItem = NSMenuItem(title: "", action: #selector(togglePanelFromMenu), keyEquivalent: "")
-        panelItem.target = self
-        menu.addItem(panelItem)
-        panelMenuItem = panelItem
-        let timerItem = NSMenuItem(title: settingsLanguage.text("計時器"), action: nil, keyEquivalent: "")
-        timerItem.submenu = NSMenu()
-        menu.addItem(timerItem)
-        timerMenuItem = timerItem
-        let keepAwakeItem = NSMenuItem(title: settingsLanguage.text("保持喚醒"), action: nil, keyEquivalent: "")
-        keepAwakeItem.submenu = NSMenu()
-        menu.addItem(keepAwakeItem)
-        keepAwakeMenuItem = keepAwakeItem
-        updateDynamicMenuItems()
-        menu.addItem(.separator())
-        let settings = NSMenuItem(title: settingsLanguage.text("設定⋯"), action: #selector(showSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        let lyricsItem = NSMenuItem(title: settingsLanguage.text("同步歌詞（LRCLIB）"),
-                                    action: #selector(toggleLyrics), keyEquivalent: "")
-        lyricsItem.target = self
-        lyricsItem.state = lyricsEnabled ? .on : .off
-        menu.addItem(lyricsItem)
-        lyricsMenuItem = lyricsItem
-        // Sounds can be switched off in one click, without opening Settings.
-        let soundsItem = NSMenuItem(title: settingsLanguage.text("提示音"), action: #selector(toggleAlertSounds),
-                                    keyEquivalent: "")
-        soundsItem.target = self
-        soundsItem.state = sounds.isEnabled ? .on : .off
-        menu.addItem(soundsItem)
-        soundsMenuItem = soundsItem
-        menu.addItem(.separator())
-        let quit = NSMenuItem(title: settingsLanguage.text("結束 Boughmate"), action: #selector(NSApplication.terminate(_:)),
-                              keyEquivalent: "q")
-        quit.target = NSApp
-        menu.addItem(quit)
-        item.menu = menu
-    }
-
-    /// Titles that follow the panel and the countdown, refreshed each time the menu opens.
-    private func updateDynamicMenuItems() {
-        let language = settingsLanguage
-        panelMenuItem?.title = language.text(isExpanded ? "收合面板" : "展開面板")
-        if let submenu = keepAwakeMenuItem?.submenu {
-            submenu.removeAllItems()
-            keepAwakeMenuItem?.state = keepAwake.isOn ? .on : .off
-            if let status = keepAwake.status(language: language) {
-                submenu.addItem(withTitle: status, action: nil, keyEquivalent: "").isEnabled = false
-                let off = NSMenuItem(title: language.text("關閉"), action: #selector(turnOffKeepAwake), keyEquivalent: "")
-                off.target = self
-                submenu.addItem(off)
-                submenu.addItem(.separator())
-            }
-            for (index, duration) in KeepAwake.choices.enumerated() {
-                let item = NSMenuItem(title: KeepAwake.title(duration, language: language),
-                                      action: #selector(keepAwakeFromMenu(_:)), keyEquivalent: "")
-                item.target = self
-                item.tag = index
-                submenu.addItem(item)
-            }
-        }
-        guard let submenu = timerMenuItem?.submenu else { return }
-        submenu.removeAllItems()
-        let timer = countdown.timer
-        switch timer.state {
-        case .idle, .finished:
-            if timer.state == .finished, let focus = timer.focus {
-                let next = NSMenuItem(title: NotchTimerView.nextTitle(focus, language: language),
-                                      action: #selector(advanceFocusFromMenu), keyEquivalent: "")
-                next.target = self
-                submenu.addItem(next)
-                let end = NSMenuItem(title: language.text("結束"), action: #selector(cancelTimerFromMenu), keyEquivalent: "")
-                end.target = self
-                submenu.addItem(end)
-                return
-            }
-            for seconds in CountdownTimer.presets {
-                let item = NSMenuItem(title: language.format("%@ 分", "\(Int(seconds / 60))"),
-                                      action: #selector(startTimerPreset(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = seconds
-                submenu.addItem(item)
-            }
-            submenu.addItem(.separator())
-            let focus = NSMenuItem(title: language.format("專注 %@ 分", "\(Int(countdown.focusLength / 60))"),
-                                   action: #selector(startFocusFromMenu), keyEquivalent: "")
-            focus.target = self
-            submenu.addItem(focus)
-        case .running, .paused:
-            let status = NotchTimerView.remainingTitle(timer, at: .now, language: language)
-            submenu.addItem(withTitle: status, action: nil, keyEquivalent: "").isEnabled = false
-            let pause = NSMenuItem(title: language.text(timer.isRunning ? "暫停" : "繼續"),
-                                   action: #selector(toggleTimerFromMenu), keyEquivalent: "")
-            pause.target = self
-            submenu.addItem(pause)
-            let cancel = NSMenuItem(title: language.text(timer.focus == nil ? "取消" : "結束"),
-                                    action: #selector(cancelTimerFromMenu), keyEquivalent: "")
-            cancel.target = self
-            submenu.addItem(cancel)
-        }
-    }
-
-    @objc private func togglePanelFromMenu() { toggle() }
-
-    @objc private func keepAwakeFromMenu(_ item: NSMenuItem) {
-        keepAwake.turnOn(for: KeepAwake.choices[item.tag])
-    }
-
-    @objc private func turnOffKeepAwake() { keepAwake.turnOff() }
-
-    @objc private func startTimerPreset(_ item: NSMenuItem) {
-        guard let seconds = item.representedObject as? TimeInterval else { return }
-        countdown.setMode(.timer)
-        countdown.setDuration(seconds)
-        countdown.start()
-    }
-
-    @objc private func startFocusFromMenu() {
-        countdown.setMode(.focus)
-        countdown.start()
-    }
-
-    @objc private func advanceFocusFromMenu() { countdown.advance() }
-
-    @objc private func toggleTimerFromMenu() {
-        if countdown.timer.isRunning { countdown.pause() } else { countdown.start() }
-    }
-
-    @objc private func cancelTimerFromMenu() { countdown.reset() }
-
-    @objc private func toggleLyrics() {
-        lyricsEnabled.toggle()
-    }
-
-    @objc private func toggleAlertSounds() {
-        sounds.isEnabled.toggle()
     }
 
     private var visibleHomeCards: [HomeLayout.Card] {
@@ -2087,7 +1643,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    @objc func showSettings() {
+    func showSettings() {
         hoverTask?.cancel()
         if settingsWindow == nil {
             let window = NSWindow(
@@ -2233,6 +1789,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         return CFUUIDCreateString(nil, uuid) as String
     }
 
+    /// The screen the panel is on.
+    private var currentScreen: NSScreen? {
+        guard let displayID else { return nil }
+        return NSScreen.screens.first { $0.deviceDescription[Self.screenNumber] as? NSNumber == displayID }
+    }
+
     private func updateDisplayOptions() {
         let screens = NSScreen.screens
         let nameCounts = Dictionary(grouping: screens, by: \.localizedName)
@@ -2261,10 +1823,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 guard let number = screen.deviceDescription[Self.screenNumber] as? NSNumber else { return false }
                 return displayOptionsByNumber[number]?.id == id
             }
-        }
-        let currentScreen = screens.first { screen in
-            guard let displayID else { return false }
-            return screen.deviceDescription[Self.screenNumber] as? NSNumber == displayID
         }
         guard let panel, let screen = preferredScreen ?? currentScreen ??
             screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? screens.first else { return }
@@ -2369,7 +1927,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         // The pet stays inside the collapsed bar's row instead of hanging below it, keeping a
         // recognisable minimum on the thinnest bars. Expanded, it grows to half the panel's body.
         let compactRowHeight = showsStatusSummary ? compactStatusBaseHeight : compactHeight
-        let rowSize = min(Self.petSizeRange.upperBound, max(Self.petSizeRange.lowerBound, compactRowHeight))
+        let rowSize = compactRowHeight.clamped(to: Self.petSizeRange)
         let availablePetHeight = isExpanded ? max(0, expandedHeight - topInset - 8) : rowSize
         let expandedPetSize = min(Self.expandedPetMaximum, ((expandedHeight - topInset) / 2).rounded(.down))
         let petTarget = isExpanded ? max(rowSize, expandedPetSize) : rowSize
@@ -2469,10 +2027,4 @@ final class NotchPanel: NSPanel {
 
 private final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
-extension NotchController: NSMenuDelegate {
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        updateDynamicMenuItems()
-    }
 }

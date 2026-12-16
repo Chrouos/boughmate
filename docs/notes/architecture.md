@@ -16,7 +16,7 @@
 
 `NotchController` 擁有 `NSPanel`，負責面板定位、展開收合、滑鼠和鍵盤事件、偏好設定。畫面由 SwiftUI 的 `NotchView` 組合，`NotchSettingsView` 負責獨立的設定視窗。
 
-這個分工沿用參考專案 Dynamic Ledge 的做法。`NSPanel` 能浮在選單列層級、不搶焦點，SwiftUI 單獨做不到。代價是 `NotchController` 很大，約 2,160 行，什麼都經過它。`docs/architecture.md` 的「優先改善」把縮小中央模型列為第一項。
+這個分工沿用參考專案 Dynamic Ledge 的做法。`NSPanel` 能浮在選單列層級、不搶焦點，SwiftUI 單獨做不到。代價是 `NotchController` 很大，約 2,030 行，跟面板有關的都經過它。選單列選單和 App 本身的設定狀態已分到 `StatusMenu` 與 `AppSetup`。`docs/architecture.md` 的「優先改善」把縮小中央模型列為第一項。
 
 ## 背景工作跟著畫面啟停
 
