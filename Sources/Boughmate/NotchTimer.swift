@@ -185,18 +185,7 @@ struct NotchTimerView: View {
 
     private func primaryButton(_ title: String, icon: String, tint: Color? = nil,
                                action: @escaping () -> Void) -> some View {
-        let tint = tint ?? self.tint
-        return Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(height: 30)
-                .hoverHighlight(Capsule(), tint: tint, resting: 0.2, hover: 0.12)
-                .overlay { Capsule().strokeBorder(tint.opacity(0.35)) }
-                .foregroundStyle(tint)
-        }
-        .buttonStyle(.plain)
+        TintedCapsuleButton(title: title, icon: icon, tint: tint ?? self.tint, action: action)
     }
 
     private func secondaryButton(_ title: String, icon: String? = nil, action: @escaping () -> Void) -> some View {
@@ -556,8 +545,6 @@ struct CompactTimerBadge: View {
 
     var body: some View {
         let tint = NotchTimerView.tint(for: timer)
-        // Like the record, the face sits inside a black rim so it reads against any wallpaper.
-        let rim = min(6, max(2, diameter * 0.1))
         ZStack {
             if timer.state == .finished {
                 Circle().fill(tint.opacity(0.22))
@@ -579,10 +566,7 @@ struct CompactTimerBadge: View {
                 number(timer.remaining(at: now), opacity: timer.isPaused ? 0.65 : 1)
             }
         }
-        .clipShape(Circle())
-        .padding(rim)
-        .frame(width: diameter, height: diameter)
-        .background(.black, in: Circle())
+        .compactCircle(diameter)
     }
 
     private func number(_ remaining: TimeInterval, opacity: Double) -> some View {
@@ -699,24 +683,19 @@ struct HomeTimerCard: View {
     /// One column: the glyph over the time left, centred, and start or pause on taller cards. The
     /// time shrinks beside the edit buttons; the icon alone only when even that is too narrow.
     private func narrow(now: Date, width: CGFloat) -> some View {
-        Group {
-            if width >= HomeMetricCard.narrowReadingWidth {
-            VStack(spacing: 4) {
-                Image(systemName: timer.state == .finished ? "bell.fill" : "timer")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .accessibilityHidden(true)
-                value(now: now, size: 15).minimumScaleFactor(HomeMetricCard.narrowScale)
-                if card.height >= 2 {
-                    controls(size: 24, width: width, extraMinute: false)
-                        .padding(.top, 4)
-                }
+        NarrowCard(width: width) {
+            Image(systemName: timer.state == .finished ? "bell.fill" : "timer")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            value(now: now, size: 15).minimumScaleFactor(narrowCardScale)
+            if card.height >= 2 {
+                controls(size: 24, width: width, extraMinute: false)
+                    .padding(.top, 4)
             }
-            } else {
-                icon
-            }
+        } icon: {
+            icon
         }
-        .frame(maxWidth: .infinity)
     }
 
     private func large(now: Date, width: CGFloat) -> some View {
@@ -725,8 +704,7 @@ struct HomeTimerCard: View {
                 icon
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .cardTitle()
                     if !stateLabel.isEmpty {
                         Text(stateLabel)
                             .font(.system(size: 9))
@@ -737,7 +715,7 @@ struct HomeTimerCard: View {
                 Spacer(minLength: 6)
                 value(now: now, size: card.height >= 3 ? 26 : 22)
             }
-            meter(now: now)
+            CardMeter(fraction: fraction(now: now), tint: tint.opacity(timer.isRunning ? 1 : 0.5))
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 controls(size: 26, width: width)
@@ -753,19 +731,13 @@ struct HomeTimerCard: View {
     // MARK: Pieces
 
     private var icon: some View {
-        Image(systemName: timer.state == .finished ? "bell.fill" : "timer")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(tint)
-            .frame(width: 27, height: 27)
-            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
-            .accessibilityHidden(true)
+        CardIcon(name: timer.state == .finished ? "bell.fill" : "timer", tint: tint)
     }
 
     private func reading(now: Date, valueSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.72))
+                .cardTitle()
             value(now: now, size: valueSize)
         }
         .lineLimit(1)
@@ -808,18 +780,6 @@ struct HomeTimerCard: View {
                 .rotationEffect(.degrees(-90))
         }
         .padding(2)
-        .accessibilityHidden(true)
-    }
-
-    private func meter(now: Date) -> some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.1))
-                Capsule().fill(tint.opacity(timer.isRunning ? 1 : 0.5).gradient)
-                    .frame(width: max(6, geometry.size.width * fraction(now: now)))
-            }
-        }
-        .frame(height: 6)
         .accessibilityHidden(true)
     }
 

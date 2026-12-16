@@ -655,30 +655,10 @@ struct NotchHomeView: View {
             if geometry.size.width < Self.narrowCardWidth {
                 // One column: the artwork, centred, with play or pause under it on taller cards.
                 VStack(spacing: 8) {
-                    Group {
-                        if let artwork = playback.artwork {
-                            Image(nsImage: artwork).resizable().scaledToFill()
-                        } else {
-                            Image(systemName: "music.note")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(accent)
-                        }
-                    }
-                    .frame(width: 27, height: 27)
-                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    cardArtwork(size: 27, accent: accent)
                     .accessibilityLabel(track?.title ?? language.text("未播放"))
                     if track != nil, geometry.size.height >= 96 {
-                        Button {
-                            playback.send(.toggle)
-                        } label: {
-                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                                .frame(width: 26, height: 26)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isPlaying ? language.text("暫停") : language.text("播放"))
-                        .foregroundStyle(accent)
+                        playButton(accent: accent)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -704,18 +684,7 @@ struct NotchHomeView: View {
             } else {
                 VStack(spacing: 6) {
                     HStack(spacing: 7) {
-                        Group {
-                            if let artwork = playback.artwork {
-                                Image(nsImage: artwork).resizable().scaledToFill()
-                            } else {
-                                Image(systemName: "music.note")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(accent)
-                            }
-                        }
-                        .frame(width: artworkSize, height: artworkSize)
-                        .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                        cardArtwork(size: artworkSize, accent: accent)
                         .accessibilityHidden(true)
                         cardLabels(title: track?.artist.flatMap { $0.isEmpty ? nil : $0 } ?? language.text("音樂"),
                                    value: track?.title ?? language.text("未播放"), tone: .unavailable)
@@ -724,16 +693,7 @@ struct NotchHomeView: View {
                             PlaybackControls(playback: playback, accent: accent, isPlaying: isPlaying, buttonHeight: 22, language: language)
                                 .frame(width: 104)
                         } else if showsPlayButton && !showsTransport {
-                            Button {
-                                playback.send(.toggle)
-                            } label: {
-                                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                                    .frame(width: 26, height: 26)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(isPlaying ? language.text("暫停") : language.text("播放"))
-                            .foregroundStyle(accent)
+                            playButton(accent: accent)
                         }
                     }
                     if (showsTransport || showsInlineTransport), let duration = track?.duration, duration > 0 {
@@ -755,6 +715,35 @@ struct NotchHomeView: View {
         // Keep the real layout while editing so sizes can be judged, but leave clicks to the edit gestures.
         .allowsHitTesting(!isEditing)
         .accessibilityElement(children: .contain)
+    }
+
+    private func cardArtwork(size: CGFloat, accent: Color) -> some View {
+        Group {
+            if let artwork = controller.lyrics.artwork {
+                Image(nsImage: artwork).resizable().scaledToFill()
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(accent)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+    }
+
+    private func playButton(accent: Color) -> some View {
+        let isPlaying = controller.lyrics.track?.playing == true
+        return Button {
+            controller.lyrics.send(.toggle)
+        } label: {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(language.text(isPlaying ? "暫停" : "播放"))
+        .foregroundStyle(accent)
     }
 
     /// One service's readings on the Home AI card.
@@ -806,24 +795,18 @@ struct NotchHomeView: View {
                     if width < Self.narrowCardWidth {
                         // One column: the focused limit's share left under the glyph, shrinking
                         // beside the edit buttons, or the icon alone when even that is too narrow.
-                        if width >= HomeMetricCard.narrowReadingWidth {
-                            VStack(spacing: 4) {
-                                let base = (services.count == 1 ? lead?.source.usageTint : nil) ?? NotchAIUsageView.tint
-                                Image(systemName: (services.count == 1 ? lead?.source.usageIcon : nil) ?? HomeLayout.Kind.codex.icon)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(tone.isAlert ? tone.tint : base)
-                                    .accessibilityHidden(true)
-                                Text(verbatim: focused.map { format.percent(format.remaining($0.window)) } ?? "—")
-                                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(tone.valueColor)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(HomeMetricCard.narrowScale)
-                                    .accessibilityLabel(title)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else {
+                        NarrowCard(width: width) {
+                            let base = (services.count == 1 ? lead?.source.usageTint : nil) ?? NotchAIUsageView.tint
+                            Image(systemName: (services.count == 1 ? lead?.source.usageIcon : nil) ?? HomeLayout.Kind.codex.icon)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(tone.isAlert ? tone.tint : base)
+                                .accessibilityHidden(true)
+                            Text(verbatim: focused.map { format.percent(format.remaining($0.window)) } ?? "—")
+                                .narrowReading()
+                                .foregroundStyle(tone.valueColor)
+                                .accessibilityLabel(title)
+                        } icon: {
                             aiIcon(services.count == 1 ? lead : nil, tone: tone)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     } else if readings.isEmpty {
                         HStack(spacing: 7) {
@@ -964,12 +947,7 @@ struct NotchHomeView: View {
     private func aiIcon(_ entry: AIEntry?, tone: StatusTone) -> some View {
         let base = entry?.source.usageTint ?? NotchAIUsageView.tint
         let tint = tone == .unavailable || !tone.isAlert ? base : tone.tint
-        return Image(systemName: entry?.source.usageIcon ?? HomeLayout.Kind.codex.icon)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(tint)
-            .frame(width: 27, height: 27)
-            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
-            .accessibilityHidden(true)
+        return CardIcon(name: entry?.source.usageIcon ?? HomeLayout.Kind.codex.icon, tint: tint, size: 13)
     }
 
     private func codexWindowRow(_ reading: AIReading, labelsService: Bool, format: CodexUsageFormat,
@@ -982,8 +960,7 @@ struct NotchHomeView: View {
         func line(_ value: String) -> some View {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(verbatim: label)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.72))
+                    .cardTitle()
                     .fixedSize()
                 Spacer(minLength: 4)
                 Text(verbatim: value)
@@ -999,8 +976,7 @@ struct NotchHomeView: View {
                 line(percent)
                 HStack(alignment: .firstTextBaseline) {
                     Text(verbatim: label)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .cardTitle()
                     Spacer(minLength: 4)
                     Text(verbatim: percent)
                         .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
@@ -1046,8 +1022,7 @@ struct NotchHomeView: View {
     private func cardLabels(title: String, value: String, tone: StatusTone) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
+                .cardTitle(tone)
             Text(value)
                 .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(tone.valueColor)

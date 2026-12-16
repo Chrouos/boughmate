@@ -83,18 +83,13 @@ struct CompactKeepAwakeButton: View {
     var body: some View {
         let status = keepAwake.status(language: language) ?? ""
         Button(action: keepAwake.turnOff) {
-            // The same black rim as the other circles, so they read as one row.
-            let rim = min(6, max(2, diameter * 0.1))
             ZStack {
                 Circle().fill(Self.tint.opacity(0.22))
                 Image(systemName: "cup.and.saucer.fill")
                     .font(.system(size: diameter * 0.34, weight: .semibold))
                     .foregroundStyle(Self.tint)
             }
-            .clipShape(Circle())
-            .padding(rim)
-            .frame(width: diameter, height: diameter)
-            .background(.black, in: Circle())
+            .compactCircle(diameter)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -163,21 +158,14 @@ struct HomeKeepAwakeCard: View {
     }
 
     private func narrow(width: CGFloat) -> some View {
-        Group {
-            if width >= HomeMetricCard.narrowReadingWidth {
-                VStack(spacing: 4) {
-                    glyph.font(.system(size: 13, weight: .semibold))
-                    Text(verbatim: shortReading)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(keepAwake.isOn ? .white : .white.opacity(0.6))
-                        .lineLimit(1)
-                        .minimumScaleFactor(HomeMetricCard.narrowScale)
-                }
-            } else {
-                icon
-            }
+        NarrowCard(width: width) {
+            glyph.font(.system(size: 13, weight: .semibold))
+            Text(verbatim: shortReading)
+                .narrowReading()
+                .foregroundStyle(keepAwake.isOn ? .white : .white.opacity(0.6))
+        } icon: {
+            icon
         }
-        .frame(maxWidth: .infinity)
     }
 
     private var glyph: some View {
@@ -197,8 +185,7 @@ struct HomeKeepAwakeCard: View {
     private func reading(valueSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(language.text("保持喚醒"))
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.72))
+                .cardTitle()
             Text(verbatim: reading)
                 .font(.system(size: valueSize, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(keepAwake.isOn ? .white : .white.opacity(0.6))
@@ -271,17 +258,7 @@ struct NotchKeepAwakeView: View {
                     }
                 }
                 if keepAwake.isOn {
-                    Button(action: keepAwake.turnOff) {
-                        Label(language.text("關閉"), systemImage: "power")
-                            .font(.system(size: 12, weight: .semibold))
-                            .lineLimit(1)
-                            .padding(.horizontal, 14)
-                            .frame(height: 30)
-                            .hoverHighlight(Capsule(), tint: tint, resting: 0.2, hover: 0.12)
-                            .overlay { Capsule().strokeBorder(tint.opacity(0.35)) }
-                            .foregroundStyle(tint)
-                    }
-                    .buttonStyle(.plain)
+                    TintedCapsuleButton(title: language.text("關閉"), icon: "power", tint: tint, action: keepAwake.turnOff)
                 } else {
                     Text(language.text("選一個長度，期間螢幕不會因為閒置而睡眠。"))
                         .font(.system(size: 11))

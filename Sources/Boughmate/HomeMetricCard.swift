@@ -45,36 +45,24 @@ struct HomeMetricCard: View {
     /// cards. While editing, the buttons leave about half the width, so the reading shrinks to
     /// fit beside them; the icon alone only when even that is too narrow.
     private func narrow(width: CGFloat) -> some View {
-        Group {
-            if width >= Self.narrowReadingWidth {
-            VStack(spacing: 4) {
-                Image(systemName: iconName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tone.tint)
-                Text(shortValue ?? value)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(tone.valueColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(Self.narrowScale)
-                if card.height >= 2, let fraction {
-                    meter(fraction).frame(maxWidth: 34)
-                        .padding(.top, 4)
-                } else if card.height >= 2, kind == .thermal {
-                    thermalSteps.frame(maxWidth: 34).frame(height: 6)
-                        .padding(.top, 4)
-                }
+        NarrowCard(width: width) {
+            Image(systemName: iconName)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(tone.tint)
+            Text(shortValue ?? value)
+                .narrowReading()
+                .foregroundStyle(tone.valueColor)
+            if card.height >= 2, let fraction {
+                CardMeter(fraction: fraction, tint: tone.tint).frame(maxWidth: 34)
+                    .padding(.top, 4)
+            } else if card.height >= 2, kind == .thermal {
+                thermalSteps.frame(maxWidth: 34).frame(height: 6)
+                    .padding(.top, 4)
             }
-            } else {
-                icon
-            }
+        } icon: {
+            icon
         }
-        .frame(maxWidth: .infinity)
     }
-
-    /// The narrowest a one-column card shows its reading at, and how far the reading may shrink
-    /// to get there; shared by every card that has a one-column layout.
-    static let narrowReadingWidth: CGFloat = 26
-    static let narrowScale: CGFloat = 0.6
 
     /// The full reading with its title, then without, then the short reading the same way, and the
     /// icon alone only when none of them fits.
@@ -150,8 +138,7 @@ struct HomeMetricCard: View {
                 // Named like every other tall card; the two rates sit under the title.
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .cardTitle()
                         .lineLimit(1)
                     networkReadings(fontSize: 13)
                 }
@@ -162,7 +149,7 @@ struct HomeMetricCard: View {
                 Text(detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
             }
             if let fraction, kind == .battery || kind == .disk {
-                meter(fraction)
+                CardMeter(fraction: fraction, tint: tone.tint)
             } else if kind == .thermal {
                 thermalSteps.frame(height: 6)
             }
@@ -195,8 +182,7 @@ struct HomeMetricCard: View {
             icon
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
+                    .cardTitle(tone)
                 if let detail {
                     Text(detail).font(.system(size: 9)).foregroundStyle(.secondary)
                 }
@@ -222,11 +208,7 @@ struct HomeMetricCard: View {
     // MARK: Pieces
 
     private var icon: some View {
-        Image(systemName: iconName)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(tone.tint)
-            .frame(width: 27, height: 27)
-            .background(tone.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+        CardIcon(name: iconName, tint: tone.tint)
     }
 
     @ViewBuilder
@@ -236,8 +218,7 @@ struct HomeMetricCard: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(tone.isAlert ? tone.tint : .white.opacity(0.72))
+                    .cardTitle(tone)
                 primaryReading(valueSize: valueSize, value: value)
             }
             .lineLimit(1)
@@ -282,24 +263,13 @@ struct HomeMetricCard: View {
         case .battery, .disk:
             VStack(alignment: .trailing, spacing: 4) {
                 Spacer(minLength: 0)
-                if let fraction { meter(fraction) }
+                if let fraction { CardMeter(fraction: fraction, tint: tone.tint) }
             }
         case .thermal:
             VStack { Spacer(minLength: 0); thermalSteps.frame(height: 6) }
         case .music, .codex, .timer, .calendar, .keepAwake:
             EmptyView()
         }
-    }
-
-    private func meter(_ fraction: Double) -> some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.1))
-                Capsule().fill(tone.tint.gradient)
-                    .frame(width: max(6, geometry.size.width * min(max(fraction, 0), 1)))
-            }
-        }
-        .frame(height: 6)
     }
 
     private func gauge(_ fraction: Double) -> some View {

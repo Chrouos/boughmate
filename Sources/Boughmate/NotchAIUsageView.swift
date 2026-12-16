@@ -593,9 +593,7 @@ struct CompactAgentButton: View {
     }
 
     private var badge: some View {
-        // The same black rim as the countdown and the meeting, so the circles read as one row.
-        let rim = min(6, max(2, diameter * 0.1))
-        return ZStack {
+        ZStack {
             Circle().fill(tint.opacity(0.22))
             if asking {
                 Image(systemName: "hand.raised.fill")
@@ -612,10 +610,7 @@ struct CompactAgentButton: View {
                     .foregroundStyle(tint)
             }
         }
-        .clipShape(Circle())
-        .padding(rim)
-        .frame(width: diameter, height: diameter)
-        .background(.black, in: Circle())
+        .compactCircle(diameter)
     }
 
     /// "Claude · boughmate · 工作中" for the tooltip and the spoken label.

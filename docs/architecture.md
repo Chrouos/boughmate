@@ -18,7 +18,7 @@
 ### 首頁
 
 - [HomeLayout](../Sources/Boughmate/HomeLayout.swift) 儲存卡片的格線位置與尺寸。
-- [NotchHomeView](../Sources/Boughmate/NotchHomeView.swift) 負責小工具預覽及編輯，[HomeMetricCard](../Sources/Boughmate/HomeMetricCard.swift) 依可用空間顯示指標。
+- [NotchHomeView](../Sources/Boughmate/NotchHomeView.swift) 負責小工具預覽及編輯，[HomeMetricCard](../Sources/Boughmate/HomeMetricCard.swift) 依可用空間顯示指標。各張卡片共用的圖示、進度條和一格寬版面放在 [CardPieces](../Sources/Boughmate/CardPieces.swift)。
 
 ### 音樂與歌詞
 

@@ -460,49 +460,42 @@ struct HomeCalendarCard: View {
         case .granted: focus.map { CalendarText.shortHeadline($0, now: now, language: language) } ?? "—"
         default: "—"
         }
-        return Group {
-            if width >= HomeMetricCard.narrowReadingWidth {
-            VStack(spacing: 4) {
-                Image(systemName: calendar.access == .granted ? "calendar" : "calendar.badge.plus")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .overlay(alignment: .topTrailing) {
-                        if let focus { Circle().fill(focus.color).frame(width: 5, height: 5).offset(x: 3, y: -2) }
-                    }
+        return NarrowCard(width: width) {
+            Image(systemName: calendar.access == .granted ? "calendar" : "calendar.badge.plus")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(tint)
+                .overlay(alignment: .topTrailing) {
+                    if let focus { Circle().fill(focus.color).frame(width: 5, height: 5).offset(x: 3, y: -2) }
+                }
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .narrowReading()
+                .foregroundStyle(focus == nil ? .white.opacity(0.6) : .white)
+                .accessibilityLabel(label(focus))
+                .accessibilityValue(focus.map { CalendarText.headline($0, now: now, language: language) } ?? text)
+            // A taller card says what and when: "明天" alone names neither.
+            if card.height >= 2, let focus {
+                let clock = CalendarText.clock(focus, language: language)
+                if clock != text {
+                    Text(verbatim: clock)
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1)
+                        .minimumScaleFactor(narrowCardScale)
+                }
+                Text(CalendarText.title(focus, language: language))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(focus.meeting == nil ? 3 : 1)
                     .accessibilityHidden(true)
-                Text(verbatim: text)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(focus == nil ? .white.opacity(0.6) : .white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(HomeMetricCard.narrowScale)
-                    .accessibilityLabel(label(focus))
-                    .accessibilityValue(focus.map { CalendarText.headline($0, now: now, language: language) } ?? text)
-                // A taller card says what and when: "明天" alone names neither.
-                if card.height >= 2, let focus {
-                    let clock = CalendarText.clock(focus, language: language)
-                    if clock != text {
-                        Text(verbatim: clock)
-                            .font(.system(size: 11, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.7))
-                            .lineLimit(1)
-                            .minimumScaleFactor(HomeMetricCard.narrowScale)
-                    }
-                    Text(CalendarText.title(focus, language: language))
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(focus.meeting == nil ? 3 : 1)
-                        .accessibilityHidden(true)
-                    if let meeting = focus.meeting {
-                        join(meeting, size: 24).padding(.top, 2)
-                    }
+                if let meeting = focus.meeting {
+                    join(meeting, size: 24).padding(.top, 2)
                 }
             }
-            } else {
-                icon(focus)
-            }
+        } icon: {
+            icon(focus)
         }
-        .frame(maxWidth: .infinity)
     }
 
     /// One row, four columns or more: the event's title and time beside the reading, and on the
@@ -568,8 +561,7 @@ struct HomeCalendarCard: View {
                     }
                 } else {
                     Text(language.text("行事曆"))
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .cardTitle()
                     Spacer(minLength: 6)
                     value(focus, now: now, size: card.height >= 3 ? 22 : 18)
                         .fixedSize()
@@ -597,17 +589,12 @@ struct HomeCalendarCard: View {
     // MARK: Pieces
 
     private func icon(_ focus: CalendarEvent?) -> some View {
-        Image(systemName: calendar.access == .granted ? "calendar" : "calendar.badge.plus")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(tint)
-            .frame(width: 27, height: 27)
-            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+        CardIcon(name: calendar.access == .granted ? "calendar" : "calendar.badge.plus", tint: tint)
             .overlay(alignment: .topTrailing) {
                 if let focus {
                     Circle().fill(focus.color).frame(width: 6, height: 6).offset(x: 1, y: -1)
                 }
             }
-            .accessibilityHidden(true)
     }
 
     /// The event's title, or the card's name when there is nothing to show.
@@ -618,8 +605,7 @@ struct HomeCalendarCard: View {
     private func reading(_ focus: CalendarEvent?, now: Date, valueSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label(focus))
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.72))
+                .cardTitle()
             value(focus, now: now, size: valueSize)
         }
         .lineLimit(1)
@@ -690,8 +676,6 @@ struct CompactMeetingButton: View {
 
     private func badge(minutes: Int?) -> some View {
         let tint = NotchCalendarView.tint
-        // The same black rim as the countdown, so the circles read as one row against any wallpaper.
-        let rim = min(6, max(2, diameter * 0.1))
         return ZStack {
             Circle().fill(tint.opacity(0.22))
             if let minutes {
@@ -705,9 +689,6 @@ struct CompactMeetingButton: View {
                     .foregroundStyle(tint)
             }
         }
-        .clipShape(Circle())
-        .padding(rim)
-        .frame(width: diameter, height: diameter)
-        .background(.black, in: Circle())
+        .compactCircle(diameter)
     }
 }
