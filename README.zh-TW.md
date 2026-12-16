@@ -80,3 +80,13 @@ bash Tests/run.sh --headless
 ## 授權
 
 原創核心採用 [MIT 授權](LICENSE)。歌詞實作的授權仍待確認，暫不適用，詳見[開源授權說明](docs/open-source.md)。
+
+## 支持
+
+喜歡 Boughmate 的話，可以請我喝杯珍奶。
+
+<p align="center">
+  <a href="https://chrouos.bobaboba.me"><img src="docs/images/boba-card.png" width="420" alt="Chrouos 的 BobaMe 頁面，chrouos.bobaboba.me"></a>
+  <br><br>
+  <a href="https://chrouos.bobaboba.me"><img src="docs/images/boba.png" width="164" alt="請我喝珍奶"></a>
+</p>
