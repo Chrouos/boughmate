@@ -61,21 +61,40 @@ enum CalendarCheck {
                      "the reading counts the days to an event further out")
         precondition(CalendarText.headline(tomorrow, now: today, language: english) == "Tomorrow")
 
-        // All-day events: listed under their day, never leading or reminded of.
+        // All-day events: listed under their day, leading only on a day without a timed event, never reminded of.
         let midnightToday = calendar.startOfDay(for: today)
         func allDay(_ id: String, _ day: Int, length: Int = 1) -> CalendarEvent {
             let start = calendar.date(byAdding: .day, value: day, to: midnightToday)!
             return CalendarEvent(id: id, title: id, start: start,
                                  end: calendar.date(byAdding: .day, value: length, to: start)! - 1, isAllDay: true)
         }
+        let tomorrowMidnight = calendar.date(byAdding: .day, value: 1, to: midnightToday)!
         let trip = allDay("trip", -1, length: 3)
         let birthday = allDay("birthday", 1)
         let mixed = CalendarAgenda(events: [birthday, trip, lunch, tomorrow])
-        precondition(mixed.timed.map(\.id) == ["lunch", "tomorrow"], "only timed events can lead")
-        precondition(mixed.focus(at: today)?.id == "lunch", "an all-day event never leads")
+        precondition(mixed.timed.map(\.id) == ["lunch", "tomorrow"], "only timed events count down")
+        precondition(mixed.focus(at: today)?.id == "lunch", "a timed event leads over an all-day one on the same day")
+        precondition(mixed.focus(at: today + 241 * 60)?.id == "trip", "today's all-day event leads over a meeting tomorrow")
+        let bill = allDay("bill", 0), singing = allDay("singing", 2), solstice = allDay("solstice", 6)
+        let opening = event("opening", 6 * 24 * 60 + 540, 6 * 24 * 60 + 600)
+        let quiet = CalendarAgenda(events: [opening, solstice, singing, bill])
+        precondition(quiet.focus(at: today)?.id == "bill" &&
+                     quiet.later(at: today, limit: 3).map(\.id) == ["singing", "solstice", "opening"],
+                     "the nearest day leads, and the rest follow in date order")
+        precondition(quiet.focus(at: today + 24 * 60 * 60)?.id == "singing", "the next all-day event leads before a later meeting")
+        let pastMidnight = event("pastMidnight", 15 * 60 + 2, 16 * 60)
+        precondition(CalendarAgenda(events: [bill, pastMidnight]).focus(at: pastMidnight.start - 240)?.id == "pastMidnight",
+                     "a meeting about to start leads even on the next day")
+        precondition(CalendarText.headline(bill, now: today, language: english) == "Today" &&
+                     CalendarText.range(bill, now: today, language: english) == "All Day" &&
+                     CalendarText.shortHeadline(bill, now: today, language: english) == "Today" &&
+                     CalendarText.headline(singing, now: today, language: english) == "in 2 days",
+                     "an all-day event reads by its day, not by hours")
+        precondition(CalendarText.headline(birthday, now: tomorrowMidnight - 30, language: english) == "Tomorrow" &&
+                     CalendarText.range(birthday, now: today, language: english) == "All Day",
+                     "an all-day event does not count down to midnight")
         precondition(MeetingReminder.event(in: CalendarAgenda(events: [allDay("holiday", 0)]), at: midnightToday + 60, lead: 0) == nil,
                      "an all-day event is not reminded of")
-        let tomorrowMidnight = calendar.date(byAdding: .day, value: 1, to: midnightToday)!
         precondition(mixed.lines(at: today, limit: 10) == [
             .day(midnightToday, isFree: false), .event(trip),
             .day(tomorrowMidnight, isFree: false), .event(birthday), .event(tomorrow)

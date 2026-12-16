@@ -48,8 +48,14 @@ enum CalendarText {
         }
     }
 
+    /// The day and times. An all-day event has no times, and says 整天 when the reading beside it
+    /// already says tomorrow.
     static func range(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
-        "\(start(event, now: now, language: language)) – \(time(event.end, language: language))"
+        if event.isAllDay {
+            return days(until: event.start, now: now) == 1 ? clock(event, language: language)
+                : start(event, now: now, language: language)
+        }
+        return "\(start(event, now: now, language: language)) – \(time(event.end, language: language))"
     }
 
     /// Whole minutes, rounded up so the last minute reads as one minute rather than none.
@@ -68,14 +74,19 @@ enum CalendarText {
     /// The reading the card and page lead with: the time left in an event under way, how long
     /// until one later today, or how many days until one further out. The time itself is on the
     /// line above, so it is not repeated here.
+    /// An all-day event gives its day alone.
     static func headline(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
-        if event.isInProgress(at: now) {
-            return language.format("剩 %@", duration(event.end.timeIntervalSince(now), language: language))
-        }
-        let wait = event.start.timeIntervalSince(now)
-        if wait < 60 { return language.text("即將開始") }
         let days = days(until: event.start, now: now)
-        if wait <= countdownWindow || days == 0 { return language.format("%@後", duration(wait, language: language)) }
+        if event.isAllDay {
+            if days <= 0 { return language.text("今天") }
+        } else {
+            if event.isInProgress(at: now) {
+                return language.format("剩 %@", duration(event.end.timeIntervalSince(now), language: language))
+            }
+            let wait = event.start.timeIntervalSince(now)
+            if wait < 60 { return language.text("即將開始") }
+            if wait <= countdownWindow || days == 0 { return language.format("%@後", duration(wait, language: language)) }
+        }
         if days == 1 { return language.text("明天") }
         return language.format("%@ 天後", "\(days)")
     }
@@ -83,6 +94,7 @@ enum CalendarText {
     /// The reading for a one-column card: 進行中 for an event under way, whole minutes within the
     /// hour, the start time later today, and the day further out.
     static func shortHeadline(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
+        if event.isAllDay { return headline(event, now: now, language: language) }
         if event.isInProgress(at: now) { return language.text("進行中") }
         let wait = event.start.timeIntervalSince(now)
         if wait < 60 { return language.text("即將開始") }
@@ -150,9 +162,6 @@ struct NotchCalendarView: View {
                         .frame(width: 196)
                 }
             }
-        } else if hasLater {
-            // Only all-day events ahead: the list takes the whole page.
-            laterList(now: now)
         } else {
             CalendarMessage(icon: "calendar", text: language.text("一年內沒有行程"))
         }
@@ -470,7 +479,7 @@ struct HomeCalendarCard: View {
                     .accessibilityValue(focus.map { CalendarText.headline($0, now: now, language: language) } ?? text)
                 // A taller card says what and when: "明天" alone names neither.
                 if card.height >= 2, let focus {
-                    let clock = CalendarText.time(focus.start, language: language)
+                    let clock = CalendarText.clock(focus, language: language)
                     if clock != text {
                         Text(verbatim: clock)
                             .font(.system(size: 11, weight: .medium).monospacedDigit())

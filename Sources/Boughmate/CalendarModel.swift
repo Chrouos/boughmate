@@ -13,8 +13,8 @@ struct CalendarEvent: Equatable, Identifiable {
     var meeting: MeetingLink?
     /// EventKit's identifier, which Calendar uses to show the event.
     var eventIdentifier: String?
-    /// All-day events are listed under their day but never lead or count down, since they have
-    /// no start time.
+    /// All-day events have no start time, so they never count down or remind, and lead only on a
+    /// day without a timed event.
     var isAllDay = false
 
     func isInProgress(at now: Date) -> Bool { start <= now && now < end }
@@ -24,7 +24,7 @@ struct CalendarEvent: Equatable, Identifiable {
 struct CalendarAgenda: Equatable {
     /// Timed and all-day events in start order.
     let events: [CalendarEvent]
-    /// The timed events only: the ones that can lead, count down and be reminded of.
+    /// The timed events only: the ones that can count down and be reminded of.
     let timed: [CalendarEvent]
 
     /// An event this close to its start leads even over the one in progress, so a meeting is not
@@ -38,9 +38,20 @@ struct CalendarAgenda: Equatable {
 
     func remaining(at now: Date) -> [CalendarEvent] { events.filter { $0.end > now } }
 
+    /// The event on the nearest day. A timed event leads over an all-day one on the same day, and
+    /// always once it is under way or about to start, even just past midnight.
+    func focus(at now: Date, calendar: Calendar = .current) -> CalendarEvent? {
+        let timed = timedFocus(at: now)
+        guard let allDay = remaining(at: now).first(where: \.isAllDay) else { return timed }
+        guard let timed else { return allDay }
+        if timed.start.timeIntervalSince(now) <= Self.soon { return timed }
+        let day = calendar.startOfDay(for: max(allDay.start, now))
+        return calendar.startOfDay(for: timed.start) <= day ? timed : allDay
+    }
+
     /// An event starting within five minutes, else the one in progress that began last, else the
     /// next to start.
-    func focus(at now: Date) -> CalendarEvent? {
+    private func timedFocus(at now: Date) -> CalendarEvent? {
         let ahead = timed.filter { $0.end > now }
         let upcoming = ahead.filter { $0.start > now }
         if let next = upcoming.first, next.start.timeIntervalSince(now) <= Self.soon { return next }
