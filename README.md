@@ -88,7 +88,5 @@ The original core is [MIT](LICENSE). The lyrics implementation is excluded while
 If Boughmate is good company, you can buy me a boba.
 
 <p align="center">
-  <a href="https://chrouos.bobaboba.me"><img src="docs/images/boba-card.png" width="420" alt="Chrouos's BobaMe page, chrouos.bobaboba.me"></a>
-  <br><br>
   <a href="https://chrouos.bobaboba.me"><img src="docs/images/boba.png" width="164" alt="Give me a Boba!"></a>
 </p>

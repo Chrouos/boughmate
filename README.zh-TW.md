@@ -86,7 +86,5 @@ bash Tests/run.sh --headless
 喜歡 Boughmate 的話，可以請我喝杯珍奶。
 
 <p align="center">
-  <a href="https://chrouos.bobaboba.me"><img src="docs/images/boba-card.png" width="420" alt="Chrouos 的 BobaMe 頁面，chrouos.bobaboba.me"></a>
-  <br><br>
   <a href="https://chrouos.bobaboba.me"><img src="docs/images/boba.png" width="164" alt="請我喝珍奶"></a>
 </p>
