@@ -220,7 +220,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let minimumCompactMusicSideWidth: CGFloat = 100
     static let defaultCompactStatusHeight: CGFloat = 30
     static let compactStatusHeightRange: ClosedRange<CGFloat> = 16...88
-    private static let compactStatusIconsOnlyKey = "notch.compactStatusIconsOnly"
     private static let compactContentKey = "notch.compactContent"
     private static let compactMusicPreviewKey = "notch.compactMusicPreview"
     private static let compactLyricsPlacementKey = "notch.compactLyricsPlacement"
@@ -1566,63 +1565,35 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         settingsLanguage = defaults.string(forKey: "notch.settingsLanguage")
             .flatMap(SettingsLanguage.init(rawValue:)) ?? .traditionalChinese
         let storedContent = defaults.string(forKey: Self.compactContentKey) ?? ""
-        let legacyMusic = CompactMusicPreview(rawValue: storedContent)
-        let legacyMetric = CompactStatusMetric(rawValue: storedContent)
         let savedMetrics = defaults.stringArray(forKey: Self.compactStatusMetricsKey) ?? []
         var seenMetrics: Set<CompactStatusMetric> = []
         let validMetrics = savedMetrics.compactMap(CompactStatusMetric.init(rawValue:))
             .filter { seenMetrics.insert($0).inserted }
         let defaultMetrics: [CompactStatusMetric] = [.cpu, .memory, .battery, .thermal]
-        compactStatusMetrics = legacyMetric.map { [$0] } ?? (validMetrics.isEmpty ? defaultMetrics : validMetrics)
+        compactStatusMetrics = validMetrics.isEmpty ? defaultMetrics : validMetrics
         let storedMusic = defaults.string(forKey: Self.compactMusicPreviewKey) ?? ""
-        compactMusicPreview = legacyMusic ?? CompactMusicPreview(rawValue: storedMusic) ?? .title
+        compactMusicPreview = CompactMusicPreview(rawValue: storedMusic) ?? .title
         let storedPlacement = defaults.string(forKey: Self.compactLyricsPlacementKey) ?? ""
         compactLyricsPlacement = CompactLyricsPlacement(rawValue: storedPlacement) ?? .inNotch
-        if let content = CompactContent(rawValue: storedContent) {
-            compactContent = content
-        } else if legacyMusic != nil {
-            compactContent = .music
-        } else if legacyMetric != nil {
-            compactContent = .status
-        } else {
-            compactContent = .automatic
-        }
+        compactContent = CompactContent(rawValue: storedContent) ?? .automatic
         compactStatusWidthOffset = defaults.double(forKey: Self.compactStatusWidthOffsetKey)
         let savedStatusHeight = defaults.object(forKey: Self.compactStatusHeightKey) as? Double ??
             Self.defaultCompactStatusHeight
         let range = Self.compactStatusHeightRange
-        if defaults.bool(forKey: Self.compactStatusIconsOnlyKey) {
-            // The former icon-only style becomes the thinnest point of the shared thickness range.
-            statusHeightPreference = range.lowerBound
-            defaults.set(Double(range.lowerBound), forKey: Self.compactStatusHeightKey)
-        } else {
-            statusHeightPreference = min(range.upperBound, max(range.lowerBound, savedStatusHeight))
-        }
-        defaults.removeObject(forKey: Self.compactStatusIconsOnlyKey)
-        defaults.removeObject(forKey: "pet.noticeAlerts") // The pet now always carries new notices.
-        defaults.removeObject(forKey: "pet.size") // The pet now follows the bar's thickness.
+        statusHeightPreference = min(range.upperBound, max(range.lowerBound, savedStatusHeight))
         compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
-        let oldLyricsKeys = ["notch.browserLyricsEnabled", "notch.lyricsEnabled"]
-        let previousLyricsPreference = oldLyricsKeys.lazy.compactMap { defaults.object(forKey: $0) as? Bool }.first
-        lyricsEnabled = (defaults.object(forKey: Self.lyricsPreferenceKey) as? Bool) ?? previousLyricsPreference ?? false
+        lyricsEnabled = (defaults.object(forKey: Self.lyricsPreferenceKey) as? Bool) ?? false
         preferredDisplayID = defaults.string(forKey: "notch.preferredDisplayID")
-        let previousWidth: Double? = switch defaults.string(forKey: "notch.width") {
-        case "窄": -20 // i18n-ignore: legacy saved value
-        case "寬": 44 // i18n-ignore: legacy saved value
-        default: nil
-        }
-        let savedWidth = defaults.object(forKey: "notch.widthAdjustment") as? Double ?? previousWidth ?? 0
+        let savedWidth = defaults.object(forKey: "notch.widthAdjustment") as? Double ?? 0
         widthAdjustment = min(Self.widthRange.upperBound, max(Self.widthRange.lowerBound, savedWidth))
         let savedThickness = defaults.object(forKey: "notch.thickness") as? Double ?? 28
         thickness = min(Self.thicknessRange.upperBound, max(Self.thicknessRange.lowerBound, savedThickness))
         let savedDelay = defaults.object(forKey: "notch.hoverDelay") as? Double ?? 0.4
         hoverDelay = min(Self.hoverDelayRange.upperBound, max(Self.hoverDelayRange.lowerBound, savedDelay))
         let savedTrigger = defaults.string(forKey: "notch.trigger") ?? ""
-        let legacyTrigger: [String: NotchTrigger] = ["點擊": .click, "滑鼠停留": .hover] // i18n-ignore
-        trigger = NotchTrigger(rawValue: savedTrigger) ?? legacyTrigger[savedTrigger] ?? .click
+        trigger = NotchTrigger(rawValue: savedTrigger) ?? .click
         let savedMotion = defaults.string(forKey: "notch.motion") ?? ""
-        let legacyMotion: [String: NotchMotion] = ["標準": .standard, "平穩": .smooth, "關閉": .off] // i18n-ignore
-        motion = NotchMotion(rawValue: savedMotion) ?? legacyMotion[savedMotion] ?? .standard
+        motion = NotchMotion(rawValue: savedMotion) ?? .standard
         lyricTransition = LyricTransition(rawValue: defaults.string(forKey: "notch.lyricTransition") ?? "") ?? .rise
         backgroundTheme = defaults.string(forKey: "notch.backgroundTheme")
             .flatMap(NotchBackgroundTheme.init(rawValue:)) ?? .classic
@@ -1648,11 +1619,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         quietInMeetings = defaults.object(forKey: "notifications.quietInMeetings") as? Bool ?? true
         compactAgentsEnabled = defaults.object(forKey: "notifications.compactAgents") as? Bool ?? true
         let savedNoticeSize = defaults.object(forKey: "notifications.size") as? Double
-        let legacyNoticeSize: [String: CGFloat] = ["small": 20, "regular": 24, "large": 30]
         noticeSize = savedNoticeSize.flatMap { value in
             guard value.isFinite else { return nil }
             return min(Self.noticeSizeRange.upperBound, max(Self.noticeSizeRange.lowerBound, CGFloat(value.rounded())))
-        } ?? legacyNoticeSize[defaults.string(forKey: "notifications.badgeSize") ?? ""] ?? Self.defaultNoticeSize
+        } ?? Self.defaultNoticeSize
         noticeStyle = defaults.string(forKey: "notifications.style").flatMap(NoticeStyle.init(rawValue:)) ?? .glass
         sounds = AlertSoundPlayer(defaults: defaults)
         autoHide = defaults.object(forKey: Self.autoHideKey) as? Bool ?? false
@@ -1679,31 +1649,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         sounds.onEnabledChange = { [weak self] isEnabled in
             self?.soundsMenuItem?.state = isEnabled ? .on : .off
-        }
-
-        if legacyMusic != nil || legacyMetric != nil {
-            if let legacyMusic {
-                defaults.set(legacyMusic.rawValue, forKey: Self.compactMusicPreviewKey)
-            }
-            if let legacyMetric {
-                defaults.set([legacyMetric.rawValue], forKey: Self.compactStatusMetricsKey)
-            }
-            defaults.set(compactContent.rawValue, forKey: Self.compactContentKey)
-        }
-
-        if previousLyricsPreference != nil {
-            defaults.set(lyricsEnabled, forKey: Self.lyricsPreferenceKey)
-            oldLyricsKeys.forEach { defaults.removeObject(forKey: $0) }
-        }
-        if defaults.object(forKey: "notch.width") != nil {
-            defaults.set(widthAdjustment, forKey: "notch.widthAdjustment")
-            defaults.removeObject(forKey: "notch.width")
-        }
-        if legacyTrigger[savedTrigger] != nil {
-            defaults.set(trigger.rawValue, forKey: "notch.trigger")
-        }
-        if legacyMotion[savedMotion] != nil {
-            defaults.set(motion.rawValue, forKey: "notch.motion")
         }
     }
 

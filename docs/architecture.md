@@ -17,7 +17,7 @@
 
 ### 首頁
 
-- [HomeLayout](../Sources/Boughmate/HomeLayout.swift) 儲存卡片的格線位置與尺寸，並讀取舊版配置。
+- [HomeLayout](../Sources/Boughmate/HomeLayout.swift) 儲存卡片的格線位置與尺寸。
 - [NotchHomeView](../Sources/Boughmate/NotchHomeView.swift) 負責小工具預覽及編輯，[HomeMetricCard](../Sources/Boughmate/HomeMetricCard.swift) 依可用空間顯示指標。
 
 ### 音樂與歌詞
@@ -61,7 +61,7 @@
 
 - 一般文字用 `language.text("…")`。含數值的文字用 `language.format("上次更新 %@", 時間)`，讓各語言自行決定數值的位置，不要用 `+` 拼接。
 - 新增語言時，在 `SettingsLanguage` 加一個 case，再複製一份 `en.lproj` 改成新的語言代碼並翻譯。
-- `Tests/LocalizationCheck.swift` 會檢查每段介面文字都有各語言的翻譯、沒有留下已不使用的翻譯，以及 `%@` 的數量一致。舊版設定值等非介面文字，在該行加上 `// i18n-ignore`。
+- `Tests/LocalizationCheck.swift` 會檢查每段介面文字都有各語言的翻譯、沒有留下已不使用的翻譯，以及 `%@` 的數量一致。歌詞製作名單等非介面文字，在該行加上 `// i18n-ignore`。
 
 ## 專案與資料位置
 
@@ -125,7 +125,7 @@ Boughmate 參考 Dynamic Ledge 的瀏海視窗、同步歌詞和狀態切換行�
 
 1. **縮小中央模型。** 本機預覽版的 [IslandModel.swift](../../dynamic_ledge/Sources/NotchKit/Island/IslandModel.swift) 約 1,278 行，含視窗互動、提醒、功能導覽和服務啟停。Boughmate 讓 panel 管展開與收合，媒體、電腦狀態與行事曆各自管理資料和生命週期，跨功能的呈現規則集中在 resolver。
 2. **讓背景工作隨畫面與功能啟停。** 歌詞以播放位置對齊，在切歌時取消舊查詢，並防止過期結果蓋掉新曲目。系統狀態在卡片可見時採樣，收合時停止，除非使用者明確釘選指標。行事曆在 EventKit 資料改變、喚醒或時區變更時重新整理。
-3. **驗證 Home 版面編輯。** 用不同尺寸的卡片驗證碰撞處理、拖曳、重啟後的位置保存，以及由舊版配置升級時的版面。
+3. **驗證 Home 版面編輯。** 用不同尺寸的卡片驗證碰撞處理、拖曳，以及重啟後的位置保存。
 4. **用實測確認成本。** 結果與待量測項目記錄在[效能實測](#效能實測)。
 
 ## 開發路線

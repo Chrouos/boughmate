@@ -116,27 +116,9 @@ struct HomeLayout: Codable, Equatable {
         if let cards = try? container.decode([LossyCard].self, forKey: .cards),
            cards.contains(where: { $0.card != nil }) || cards.isEmpty {
             self.init(cards: cards.compactMap(\.card))
-            return
+        } else {
+            self.init()
         }
-
-        struct LegacyCard: Decodable {
-            let kind: Kind
-            let isWide: Bool
-        }
-        let oldCards = try container.decode([LegacyCard].self, forKey: .cards)
-        var migrated: [Card] = []
-        var column = 0
-        var row = 0
-        for card in oldCards {
-            let width = card.isWide ? Self.columns : Self.columns / 2
-            if column + width > Self.columns {
-                column = 0
-                row += 1
-            }
-            migrated.append(Card(kind: card.kind, column: column, row: row, width: width))
-            column += width
-        }
-        self.init(cards: migrated)
     }
 
     var occupiedRows: Int { cards.map { $0.row + $0.height }.max() ?? 0 }

@@ -38,7 +38,7 @@ enum LocalizationCheck {
     }
 
     /// Traditional Chinese string literals in the app sources and bundled pets. Lines marked
-    /// `i18n-ignore` hold data such as legacy saved values rather than interface text.
+    /// `i18n-ignore` hold data such as lyric credits rather than interface text.
     private static func interfaceText() throws -> Set<String> {
         let chinese = try NSRegularExpression(pattern: "[\\u3040-\\u30ff\\u4e00-\\u9fff]")
         let literal = try NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)""#)

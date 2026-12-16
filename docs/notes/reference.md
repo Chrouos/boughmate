@@ -14,7 +14,7 @@
 | 面板 | `LoginItem.swift` | 用 `SMAppService` 管登入時開啟 |
 | 設定 | `NotchSettingsView.swift` | 設定視窗 |
 | 設定 | `SettingsLanguage.swift` | 介面語言與翻譯查詢 |
-| 首頁 | `HomeLayout.swift` | 卡片的格線位置和尺寸，讀舊版配置 |
+| 首頁 | `HomeLayout.swift` | 卡片的格線位置和尺寸 |
 | 首頁 | `NotchHomeView.swift` | 首頁、小工具預覽、編輯、AI 額度卡片 |
 | 首頁 | `HomeMetricCard.swift` | 依空間顯示的指標卡片 |
 | 首頁 | `HomeGalleryWheelScroll.swift` | 小工具預覽的捲動 |

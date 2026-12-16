@@ -42,22 +42,8 @@ enum PreferencesCheck {
         savedLyricsSettings.compactLyricsPlacement = .inNotch
         savedLyricsSettings.compactMusicPreview = .title
         precondition(!NotchController(defaults: defaults).autoHide, "auto-hide is off by default")
-        defaults.set("寬", forKey: "notch.width")
-        defaults.set("滑鼠停留", forKey: "notch.trigger")
-        defaults.set("平穩", forKey: "notch.motion")
-        defaults.set(true, forKey: "notch.lyricsEnabled")
-        let migrated = NotchController(defaults: defaults)
-        precondition(migrated.playbackTheme == .mint && migrated.lyricTransition == .rise)
-        precondition(migrated.widthAdjustment == 44)
-        precondition(migrated.trigger == .hover && migrated.motion == .smooth)
-        precondition(migrated.lyricsEnabled && defaults.bool(forKey: "notch.systemLyricsEnabled"))
-        precondition(defaults.object(forKey: "notch.lyricsEnabled") == nil)
-        precondition(defaults.object(forKey: "notch.widthAdjustment") as? Double == 44)
-        precondition(defaults.object(forKey: "notch.width") == nil)
-        precondition(defaults.string(forKey: "notch.trigger") == "hover")
-        precondition(defaults.string(forKey: "notch.motion") == "smooth")
-
-        defaults.set("窄", forKey: "notch.width")
+        defaults.set("hover", forKey: "notch.trigger")
+        defaults.set("smooth", forKey: "notch.motion")
         defaults.set(900, forKey: "notch.widthAdjustment")
         defaults.set(-3, forKey: "notch.thickness")
         defaults.set(9, forKey: "notch.hoverDelay")
@@ -65,7 +51,7 @@ enum PreferencesCheck {
         precondition(reopened.widthAdjustment == 220)
         precondition(reopened.thickness == 12 && reopened.hoverDelay == 0.8)
         precondition(reopened.trigger == .hover && reopened.motion == .smooth)
-        precondition(defaults.object(forKey: "notch.width") == nil)
+        precondition(reopened.playbackTheme == .mint && reopened.lyricTransition == .rise)
 
         reopened.trigger = .click
         reopened.motion = .off
@@ -83,13 +69,7 @@ enum PreferencesCheck {
         precondition(fallback.selectedTab == .home)
         precondition(fallback.compactContent == .automatic && fallback.compactDiscEnabled)
         precondition(fallback.compactMusicPreview == .title)
-        defaults.set("lyrics", forKey: "notch.compactContent")
-        let musicPreview = NotchController(defaults: defaults)
-        precondition(musicPreview.compactContent == .music && musicPreview.compactMusicPreview == .lyrics)
-        precondition(defaults.string(forKey: "notch.compactContent") == "music")
-        defaults.set("memory", forKey: "notch.compactContent")
-        let statusPreview = NotchController(defaults: defaults)
-        precondition(statusPreview.compactContent == .status && statusPreview.compactStatusMetrics == [.memory])
+        defaults.set("lyrics", forKey: "notch.compactMusicPreview")
         precondition(fallback.compactStatusMetrics == [.cpu, .memory, .battery, .thermal])
         fallback.setCompactStatusMetric(.network, enabled: true)
         fallback.setCompactStatusMetric(.cpu, enabled: false)
@@ -278,9 +258,6 @@ enum PreferencesCheck {
         defer { try? FileManager.default.removeItem(at: petDirectory) }
         fallback.reloadPets(from: petDirectory)
         precondition(fallback.selectedPet?.id == "snowSparrow" && fallback.petEnabled && !fallback.automaticNoticeBanner)
-        defaults.set(46, forKey: "pet.size")
-        _ = NotchController(defaults: defaults)
-        precondition(defaults.object(forKey: "pet.size") == nil, "the old pet size setting is removed")
         // New built-in pets may join; the two the guide names stay, in file name order.
         let bundledPets = fallback.petCatalog.pets.map(\.id)
         precondition(Set(bundledPets).isSuperset(of: ["snowSparrow", "waddlePenguin"]) && bundledPets == bundledPets.sorted())
@@ -365,10 +342,6 @@ enum PreferencesCheck {
         let reopenedPet = NotchController(defaults: defaults)
         reopenedPet.reloadPets(from: petDirectory)
         precondition(reopenedPet.selectedPet?.id == "my-sparrow")
-        for (legacy, size) in [("small", 20), ("regular", 24), ("large", 30)] {
-            defaults.set(legacy, forKey: "notifications.badgeSize")
-            precondition(NotchController(defaults: defaults).noticeSize == CGFloat(size))
-        }
         fallback.noticeSize = 27
         fallback.noticeStyle = .fade
         let savedNoticeAppearance = NotchController(defaults: defaults)
@@ -412,13 +385,9 @@ enum PreferencesCheck {
         precondition(savedHome.cards == cards && savedHome.cards.last == battery)
         for kind in HomeLayout.Kind.allCases { fallback.homeLayout.remove(kind) }
         precondition(NotchController(defaults: defaults).homeLayout.cards.isEmpty)
-        let legacy = Data(#"{"cards":[{"kind":"cpu","isWide":false},{"kind":"battery","isWide":false},{"kind":"music","isWide":true}]}"#.utf8)
-        defaults.set(legacy, forKey: "notch.homeLayout")
-        precondition(NotchController(defaults: defaults).homeLayout.cards == [
-            HomeLayout.Card(kind: .cpu, width: 3),
-            HomeLayout.Card(kind: .battery, column: 3, width: 3),
-            HomeLayout.Card(kind: .music, row: 1, width: 6)
-        ])
+        defaults.set(Data(#"{"cards":[{"kind":"unknown"}]}"#.utf8), forKey: "notch.homeLayout")
+        precondition(NotchController(defaults: defaults).homeLayout == HomeLayout(),
+                     "a layout with no readable card falls back to the default")
         precondition(fallback.pinnedApps == [.music, .status])
         fallback.togglePinnedApp(.aiUsage)
         precondition(NotchController(defaults: defaults).pinnedApps.contains(.aiUsage))
@@ -443,12 +412,6 @@ enum PreferencesCheck {
         precondition(renamed.meetingReminderEnabled, "the meeting reminder starts on")
         renamed.meetingReminderEnabled = false
         precondition(!NotchController(defaults: defaults).meetingReminderEnabled, "turning the reminder off persists")
-        defaults.removeObject(forKey: "notch.systemLyricsEnabled")
-        defaults.set(true, forKey: "notch.lyricsEnabled")
-        defaults.set(false, forKey: "notch.browserLyricsEnabled")
-        precondition(!NotchController(defaults: defaults).lyricsEnabled)
-        precondition(defaults.object(forKey: "notch.systemLyricsEnabled") as? Bool == false)
-        precondition(defaults.object(forKey: "notch.browserLyricsEnabled") == nil)
-        print("PASS preference migration, precedence, bounds, persistence, and fallback")
+        print("PASS preference bounds, persistence, and fallback")
     }
 }
