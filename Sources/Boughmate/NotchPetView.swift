@@ -153,7 +153,7 @@ struct NotchPetBadge: View {
     /// A reading past the limit that makes the pet run. Without a sample, nothing is strained.
     static func isStrained(_ snapshot: SystemStatus.Snapshot?) -> Bool {
         guard let snapshot else { return false }
-        let memoryFraction = snapshot.memory.map { $0.total > 0 ? Double($0.used) / Double($0.total) : 0 } ?? 0
+        let memoryFraction = snapshot.memory?.usedFraction ?? 0
         return (snapshot.cpu ?? 0) >= 0.9 || memoryFraction > memoryWarningFraction ||
             StatusTone.thermal(snapshot.thermal) == .critical || StatusTone.disk(snapshot.disk) == .critical
     }

@@ -121,6 +121,9 @@ struct HomeLayout: Codable, Equatable {
         }
     }
 
+    /// The kinds not on the grid yet.
+    var availableKinds: [Kind] { Kind.allCases.filter { kind in !cards.contains { $0.kind == kind } } }
+
     var occupiedRows: Int { cards.map { $0.row + $0.height }.max() ?? 0 }
 
     /// Moves every card up by the number of empty rows above the first one, so the panel does

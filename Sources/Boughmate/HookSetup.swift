@@ -67,15 +67,13 @@ enum HookSetup {
 
     // MARK: Writing the settings files
 
-    /// Where each agent reads its hooks; Codex honours CODEX_HOME as its own CLI does.
+    /// Where each agent reads its hooks.
     static func configURL(for source: NotchNotice.Source,
                           environment: [String: String] = ProcessInfo.processInfo.environment,
                           home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         switch source {
         case .codex:
-            let codexHome = environment["CODEX_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-                ?? home.appendingPathComponent(".codex", isDirectory: true)
-            return codexHome.appendingPathComponent("hooks.json")
+            return CodexUsage.codexHome(environment: environment, home: home).appendingPathComponent("hooks.json")
         case .claude:
             return home.appendingPathComponent(".claude/settings.json")
         }

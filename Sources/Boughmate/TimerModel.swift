@@ -50,6 +50,7 @@ struct CountdownTimer: Equatable, Codable {
 
     var isActive: Bool { state != .idle }
     var isRunning: Bool { if case .running = state { true } else { false } }
+    var isPaused: Bool { if case .paused = state { true } else { false } }
 
     func remaining(at date: Date) -> TimeInterval {
         switch state {

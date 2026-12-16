@@ -1874,13 +1874,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             focus.target = self
             submenu.addItem(focus)
         case .running, .paused:
-            let remaining = CountdownTimer.clock(timer.remaining(at: .now))
-            let status = if let focus = timer.focus {
-                language.format(timer.isRunning ? "%@剩餘 %@" : "%@已暫停，剩餘 %@",
-                                NotchTimerView.phaseTitle(focus.kind, language: language), remaining)
-            } else {
-                language.format(timer.isRunning ? "計時器剩餘 %@" : "計時器已暫停，剩餘 %@", remaining)
-            }
+            let status = NotchTimerView.remainingTitle(timer, at: .now, language: language)
             submenu.addItem(withTitle: status, action: nil, keyEquivalent: "").isEnabled = false
             let pause = NSMenuItem(title: language.text(timer.isRunning ? "暫停" : "繼續"),
                                    action: #selector(toggleTimerFromMenu), keyEquivalent: "")
@@ -1935,7 +1929,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private var visibleGalleryKinds: [HomeLayout.Kind] {
         guard isExpanded, selectedTab == .home, isEditingHome, isShowingCardGallery else { return [] }
-        return HomeLayout.Kind.allCases.filter { kind in !homeLayout.cards.contains { $0.kind == kind } }
+        return homeLayout.availableKinds
     }
 
     private var observesPlayback: Bool {

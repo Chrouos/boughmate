@@ -47,7 +47,7 @@ struct NotchStatusView: View {
         let snapshot = status.snapshot
         let history = status.history
         let memory = snapshot?.memory
-        let memoryUsage = memory.map { Double($0.used) / Double($0.total) }
+        let memoryUsage = memory?.usedFraction
         let battery = snapshot?.battery
         let batteryTone = StatusTone.battery(battery)
         let thermal = snapshot?.thermal
@@ -66,7 +66,7 @@ struct NotchStatusView: View {
                        trend: [.init(values: cpuHistory, color: cpuTone.tint)], destination: .activityMonitor)
                 metric("記憶體", icon: "memorychip", value: Self.percent(memoryUsage), tone: memoryTone,
                        fraction: memoryUsage, detail: memory.map(Self.memoryValue),
-                       trend: [.init(values: history.compactMap { $0.memory.map { Double($0.used) / Double($0.total) } },
+                       trend: [.init(values: history.compactMap { $0.memory?.usedFraction },
                                      color: memoryTone.tint)],
                        destination: .activityMonitor)
                 // Like the battery, the bar shows what is left, so a nearly full disk is a short red bar.
@@ -571,7 +571,7 @@ struct CompactStatusSummary: View {
             let cpu = snapshot?.cpu
             metricValue(metric, value: NotchStatusView.percent(cpu), tone: cpu == nil ? .unavailable : .normal, layout: layout, fraction: cpu)
         case .memory:
-            let usage = snapshot?.memory.map { Double($0.used) / Double($0.total) }
+            let usage = snapshot?.memory?.usedFraction
             metricValue(metric, value: NotchStatusView.percent(usage), tone: usage == nil ? .unavailable : .normal, layout: layout, fraction: usage)
         case .battery:
             let battery = snapshot?.battery

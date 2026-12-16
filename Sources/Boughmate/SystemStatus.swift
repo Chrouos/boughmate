@@ -22,6 +22,8 @@ final class SystemStatus: ObservableObject {
     struct Memory: Equatable {
         let used: UInt64
         let total: UInt64
+
+        var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
     }
 
     struct Battery: Equatable {
@@ -252,9 +254,8 @@ enum StatusTone {
 
     static func disk(_ disk: SystemStatus.Disk?) -> Self {
         guard let disk else { return .unavailable }
-        let freeFraction = Double(disk.free) / Double(disk.total)
-        if freeFraction <= 0.05 { return .critical }
-        return freeFraction <= 0.10 ? .warning : .normal
+        if disk.freeFraction <= 0.05 { return .critical }
+        return disk.freeFraction <= 0.10 ? .warning : .normal
     }
 
     static func thermal(_ state: ProcessInfo.ThermalState?) -> Self {

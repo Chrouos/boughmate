@@ -10,7 +10,7 @@ enum UpdateChecker {
 
         /// The packaged app runs from a `.app` bundle; a source build runs bare from `.build/`.
         static var current: Channel {
-            Bundle.main.bundleURL.pathExtension == "app" ? .release(architecture: machineArchitecture) : .source
+            Bundle.main.isApp ? .release(architecture: machineArchitecture) : .source
         }
 
         private static var machineArchitecture: String {

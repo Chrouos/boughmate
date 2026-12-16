@@ -348,11 +348,7 @@ struct NotchHomeView: View {
         }
     }
 
-    private var availableCards: [HomeLayout.Kind] {
-        HomeLayout.Kind.allCases.filter { kind in
-            !controller.homeLayout.cards.contains(where: { $0.kind == kind })
-        }
-    }
+    private var availableCards: [HomeLayout.Kind] { controller.homeLayout.availableKinds }
 
     private static func addAreaHeight(gallery: Bool) -> CGFloat {
         gallery ? galleryHeaderHeight + 6 + galleryStripHeight : headerHeight
@@ -764,10 +760,6 @@ struct NotchHomeView: View {
     /// One service's readings on the Home AI card.
     private struct AIEntry {
         let source: NotchNotice.Source
-        let name: String
-        let shortName: String
-        let icon: String
-        let tint: Color
         let windows: [AIUsageWindow]
         /// When this service's readings last arrived.
         let updatedAt: Date?
@@ -782,14 +774,11 @@ struct NotchHomeView: View {
     private func aiEntries(now: Date) -> [AIEntry] {
         var entries: [AIEntry] = []
         if controller.homeShowsCodex {
-            entries.append(AIEntry(source: .codex, name: "Codex", shortName: "Codex", icon: "terminal", tint: NotchAIUsageView.tint,
-                                   windows: controller.codexSnapshot?.windows ?? [],
+            entries.append(AIEntry(source: .codex, windows: controller.codexSnapshot?.windows ?? [],
                                    updatedAt: controller.codexUsageUpdatedAt))
         }
         if controller.homeShowsClaude, let claude = controller.claudeUsage {
-            entries.append(AIEntry(source: .claude, name: "Claude Code", shortName: "Claude", icon: "asterisk",
-                                   tint: NotchAIUsageView.claudeTint,
-                                   windows: claude.windows.filter { !$0.isExpired(at: now) },
+            entries.append(AIEntry(source: .claude, windows: claude.windows.filter { !$0.isExpired(at: now) },
                                    updatedAt: claude.updatedAt))
         }
         return entries
@@ -805,22 +794,22 @@ struct NotchHomeView: View {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let entries = aiEntries(now: context.date)
                 let readings = entries.flatMap { entry in entry.windows.map { AIReading(entry: entry, window: $0) } }
-                let names = Set(readings.map(\.entry.name))
-                let labelsService = names.count > 1
+                let services = Set(readings.map(\.entry.source))
+                let labelsService = services.count > 1
                 // The reading a small card shows: the chosen service, unless a limit is about to run out.
                 let focused = controller.homeAIFocus.lead(readings, lastUsed: controller.aiLastUsed,
                                                           source: \.entry.source, usedPercent: \.window.usedPercent)
                 let tone = StatusTone.codex(focused?.window.usedPercent)
                 let lead = focused?.entry ?? entries.first
-                let title = names.count == 1 ? (lead?.name ?? "") : language.text("AI 額度")
+                let title = services.count == 1 ? (lead?.source.fullName ?? "") : language.text("AI 額度")
                 Group {
                     if width < Self.narrowCardWidth {
                         // One column: the focused limit's share left under the glyph, shrinking
                         // beside the edit buttons, or the icon alone when even that is too narrow.
                         if width >= HomeMetricCard.narrowReadingWidth {
                             VStack(spacing: 4) {
-                                let base = (names.count == 1 ? lead?.tint : nil) ?? NotchAIUsageView.tint
-                                Image(systemName: (names.count == 1 ? lead?.icon : nil) ?? HomeLayout.Kind.codex.icon)
+                                let base = (services.count == 1 ? lead?.source.usageTint : nil) ?? NotchAIUsageView.tint
+                                Image(systemName: (services.count == 1 ? lead?.source.usageIcon : nil) ?? HomeLayout.Kind.codex.icon)
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(tone.isAlert ? tone.tint : base)
                                     .accessibilityHidden(true)
@@ -833,23 +822,23 @@ struct NotchHomeView: View {
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            aiIcon(names.count == 1 ? lead : nil, tone: tone)
+                            aiIcon(services.count == 1 ? lead : nil, tone: tone)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     } else if readings.isEmpty {
                         HStack(spacing: 7) {
                             aiIcon(lead, tone: .unavailable)
-                            cardLabels(title: lead?.name ?? language.text("AI 額度"),
+                            cardLabels(title: lead?.source.fullName ?? language.text("AI 額度"),
                                        value: entries.isEmpty ? "—" : codexStatus, tone: .unavailable)
                         }
                     } else if height >= 105, width >= 100 {
                         VStack(alignment: .leading, spacing: height >= 160 ? 10 : 7) {
                             HStack(spacing: 7) {
-                                aiIcon(names.count == 1 ? lead : nil, tone: tone)
+                                aiIcon(services.count == 1 ? lead : nil, tone: tone)
                                 Text(verbatim: title)
                                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                                     .foregroundStyle(.white.opacity(0.72))
-                                if names == ["Codex"], width >= 180, let plan = controller.codexSnapshot?.account?.planType {
+                                if services == [.codex], width >= 180, let plan = controller.codexSnapshot?.account?.planType {
                                     Text(verbatim: format.plan(plan))
                                         .font(.system(size: 9, weight: .bold, design: .rounded))
                                         .foregroundStyle(NotchAIUsageView.tint)
@@ -913,9 +902,9 @@ struct NotchHomeView: View {
                         // A narrow column with one reading per service names only the service, so the
                         // label is not cut to "Codex…".
                         let column = (width - 30) / CGFloat(readings.count)
-                        let namesOnly = labelsService && column < 130 && readings.count == names.count
+                        let namesOnly = labelsService && column < 130 && readings.count == services.count
                         HStack(spacing: 10) {
-                            aiIcon(names.count == 1 ? lead : nil, tone: tone)
+                            aiIcon(services.count == 1 ? lead : nil, tone: tone)
                             ForEach(readings.indices, id: \.self) { index in
                                 if index > 0 {
                                     Capsule().fill(.white.opacity(0.12)).frame(width: 1, height: 26)
@@ -926,7 +915,7 @@ struct NotchHomeView: View {
                             }
                         }
                     } else {
-                        let label = focused.map { ($0.entry.shortName) + " · " + format.shortTitle($0.window) }
+                        let label = focused.map { $0.entry.source.name + " · " + format.shortTitle($0.window) }
                         let value = focused.map { format.percent(format.remaining($0.window)) } ?? "—"
                         // The roomiest form says the figure is what is left; narrower ones keep the figure alone.
                         let remainingValue = focused.map { language.format("剩餘 %@", format.percent(format.remaining($0.window))) }
@@ -955,7 +944,7 @@ struct NotchHomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(entries.isEmpty ? language.text("AI 額度") : entries.map { entry in
-                    ([entry.name] + (entry.windows.isEmpty ? [codexStatus]
+                    ([entry.source.fullName] + (entry.windows.isEmpty ? [codexStatus]
                         : entry.windows.map { format.accessibilitySummary($0, now: context.date) })).joined(separator: ", ")
                 }.joined(separator: "; "))
             }
@@ -973,9 +962,9 @@ struct NotchHomeView: View {
 
     /// The service's own icon when the card shows one service, or a shared gauge when it shows several.
     private func aiIcon(_ entry: AIEntry?, tone: StatusTone) -> some View {
-        let base = entry?.tint ?? NotchAIUsageView.tint
+        let base = entry?.source.usageTint ?? NotchAIUsageView.tint
         let tint = tone == .unavailable || !tone.isAlert ? base : tone.tint
-        return Image(systemName: entry?.icon ?? HomeLayout.Kind.codex.icon)
+        return Image(systemName: entry?.source.usageIcon ?? HomeLayout.Kind.codex.icon)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: 27, height: 27)
@@ -987,8 +976,8 @@ struct NotchHomeView: View {
                                 showsReset: Bool, now: Date, namesOnly: Bool = false) -> some View {
         let window = reading.window
         let tone = StatusTone.codex(window.usedPercent)
-        let label = namesOnly ? reading.entry.shortName
-            : (labelsService ? reading.entry.shortName + " " : "") + format.shortTitle(window)
+        let label = namesOnly ? reading.entry.source.name
+            : (labelsService ? reading.entry.source.name + " " : "") + format.shortTitle(window)
         let percent = format.percent(format.remaining(window))
         func line(_ value: String) -> some View {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -1088,7 +1077,7 @@ struct NotchHomeView: View {
         let snapshot = status.snapshot
         switch kind {
         case .cpu: return snapshot?.cpu
-        case .memory: return snapshot?.memory.map { Double($0.used) / Double($0.total) }
+        case .memory: return snapshot?.memory?.usedFraction
         case .battery: return snapshot?.battery?.fraction
         case .disk: return snapshot?.disk?.freeFraction
         case .music, .thermal, .network, .codex, .timer, .calendar, .keepAwake: return nil

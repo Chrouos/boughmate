@@ -314,13 +314,7 @@ struct HomeMetricCard: View {
     }
 
     private var thermalSteps: some View {
-        let level = switch snapshot?.thermal {
-        case .nominal: 1
-        case .fair: 2
-        case .serious: 3
-        case .critical: 4
-        default: 0
-        }
+        let level = snapshot.map { NotchStatusView.thermalLevel($0.thermal) } ?? 0
         return HStack(spacing: 3) {
             ForEach(1...4, id: \.self) { step in
                 Capsule().fill(step <= level ? tone.tint : .white.opacity(0.1))
@@ -332,7 +326,7 @@ struct HomeMetricCard: View {
         history.map { sample in
             switch kind {
             case .cpu: sample.cpu ?? 0
-            case .memory: sample.memory.map { Double($0.used) / Double($0.total) } ?? 0
+            case .memory: sample.memory?.usedFraction ?? 0
             default: 0
             }
         }

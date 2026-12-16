@@ -19,7 +19,11 @@ struct NotchNotice: Equatable {
         case codex, claude
 
         var name: String { self == .codex ? "Codex" : "Claude" }
+        /// The product's name, where there is room for it.
+        var fullName: String { self == .codex ? "Codex" : "Claude Code" }
         var icon: String { self == .codex ? "terminal.fill" : "asterisk" }
+        /// The lighter glyph beside a quota.
+        var usageIcon: String { self == .codex ? "terminal" : "asterisk" }
         var flag: String { "--\(rawValue)-notify" }
     }
 

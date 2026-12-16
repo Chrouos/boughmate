@@ -42,12 +42,17 @@ enum CodexUsage {
         case unavailable
     }
 
+    /// Codex's own folder; CODEX_HOME moves it, as it does for the CLI.
+    static func codexHome(environment: [String: String], home: URL) -> URL {
+        environment["CODEX_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? home.appendingPathComponent(".codex", isDirectory: true)
+    }
+
     @concurrent
     static func read() async throws -> Snapshot {
         let environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let codexHome = environment["CODEX_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? home.appendingPathComponent(".codex", isDirectory: true)
+        let codexHome = codexHome(environment: environment, home: home)
         let candidates = [environment["CODEX_CLI_PATH"]].compactMap { $0 }
             + searchPath(environment: environment, home: home).map { "\($0)/codex" }
             + [codexHome.appendingPathComponent("packages/standalone/current/bin/codex").path,

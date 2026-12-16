@@ -111,6 +111,12 @@ enum PreferencesCheck {
         aiSummary.countdown.pause()
         precondition(NotchController(defaults: defaults).countdown.timer == aiSummary.countdown.timer, "so does a paused one")
         aiSummary.countdown.reset()
+        let moment = Date.now
+        let runningTimer = CountdownTimer(duration: 600, state: .running(end: moment + 65))
+        let pausedFocus = CountdownTimer(duration: 600, state: .paused(remaining: 65), focus: .first)
+        precondition(NotchTimerView.remainingTitle(runningTimer, at: moment, language: .traditionalChinese) == "計時器剩餘 1:05" &&
+                     NotchTimerView.remainingTitle(pausedFocus, at: moment, language: .traditionalChinese) == "專注已暫停，剩餘 1:05",
+                     "the menu and VoiceOver say what is counting and whether it is paused")
         // Holding −/+: a minute at a time at first, then whole five minutes, always within range.
         precondition(CountdownTimer.adjusted(25 * 60, by: 1, heldFor: 0) == 26 * 60)
         precondition(CountdownTimer.repeatInterval(heldFor: 1) < CountdownTimer.repeatInterval(heldFor: CountdownTimer.fastHold) &&

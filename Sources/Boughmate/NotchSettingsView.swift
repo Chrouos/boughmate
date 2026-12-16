@@ -895,11 +895,11 @@ private struct AgentSourceRow: View {
                 })) { EmptyView() }
                     .labelsHidden()
                     .toggleStyle(.switch)
-                    .accessibilityLabel(Text(verbatim: source == .codex ? "Codex" : "Claude Code"))
+                    .accessibilityLabel(Text(verbatim: source.fullName))
             }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: source == .codex ? "Codex" : "Claude Code")
+                Text(verbatim: source.fullName)
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     Text(caption(now: context.date))
                         .font(.caption)

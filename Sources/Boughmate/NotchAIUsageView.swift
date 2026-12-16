@@ -70,8 +70,7 @@ struct NotchAIUsageView: View {
     /// readings do not fit beside the name, they wrap below it inside the same card.
     private func codexRow(now: Date) -> some View {
         let windows = snapshot?.windows ?? []
-        let identity = identity(symbol: "terminal", tint: Self.tint, name: "Codex",
-                                badge: snapshot?.account?.planType.map(format.plan),
+        let identity = identity(.codex, badge: snapshot?.account?.planType.map(format.plan),
                                 subtitle: codexSubtitle(now: now), help: snapshot.map(accountLabel))
         return serviceCard(windows: windows, now: now, marksExpiredReadings: false) {
             ViewThatFits(in: .horizontal) {
@@ -105,8 +104,7 @@ struct NotchAIUsageView: View {
     private func claudeRow(now: Date) -> some View {
         let snapshot = controller.claudeUsage
         let windows = snapshot?.windows ?? []
-        let identity = identity(symbol: "asterisk", tint: Self.claudeTint, name: "Claude Code", badge: nil,
-                                subtitle: snapshot.map { updated($0.updatedAt, now: now) },
+        let identity = identity(.claude, badge: nil, subtitle: snapshot.map { updated($0.updatedAt, now: now) },
                                 help: snapshot.map { format.date($0.updatedAt) })
         return serviceCard(windows: windows, now: now, marksExpiredReadings: true) {
             if windows.isEmpty {
@@ -167,7 +165,7 @@ struct NotchAIUsageView: View {
 
     private func sessionRow(_ session: AgentSession, now: Date) -> some View {
         let asking = session.state == .askedForApproval
-        let tint = session.source == .codex ? Self.tint : Self.claudeTint
+        let tint = session.source.usageTint
         let name = session.project ?? session.source.name
         // No event says when an approval was answered, so the row reports the last event, not a live state.
         let state = language.text(asking ? "要求批准" : "工作中")
@@ -217,10 +215,11 @@ struct NotchAIUsageView: View {
 
     // MARK: Pieces
 
-    private func identity(symbol: String, tint: Color, name: String, badge: String?,
+    private func identity(_ source: NotchNotice.Source, badge: String?,
                           subtitle: String?, help: String?) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
+        let tint = source.usageTint
+        return HStack(spacing: 10) {
+            Image(systemName: source.usageIcon)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 30, height: 30)
@@ -228,7 +227,7 @@ struct NotchAIUsageView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(verbatim: name)
+                    Text(verbatim: source.fullName)
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                     if let badge {
                         Text(verbatim: badge)
@@ -590,7 +589,7 @@ struct CompactAgentButton: View {
         if asking { return StatusTone.warning.tint }
         let sources = Set(sessions.map(\.source))
         guard sources.count == 1, let source = sources.first else { return .white }
-        return source == .codex ? NotchAIUsageView.tint : NotchAIUsageView.claudeTint
+        return source.usageTint
     }
 
     private var badge: some View {
@@ -631,4 +630,9 @@ struct CompactAgentButton: View {
             : language.format("%d 個工作階段進行中", sessions.count)
         return language.format("%@，展開 AI 額度", summary)
     }
+}
+
+extension NotchNotice.Source {
+    /// The service's colour on quotas and sessions; notices have their own.
+    var usageTint: Color { self == .codex ? NotchAIUsageView.tint : NotchAIUsageView.claudeTint }
 }

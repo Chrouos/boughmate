@@ -14,10 +14,8 @@ enum LoginItem {
         case needsApproval
     }
 
-    static var isAvailable: Bool { Bundle.main.bundleURL.pathExtension == "app" }
-
     static var state: State {
-        guard isAvailable else { return .unavailable }
+        guard Bundle.main.isApp else { return .unavailable }
         return switch SMAppService.mainApp.status {
         case .enabled: .on
         case .requiresApproval: .needsApproval
@@ -27,7 +25,7 @@ enum LoginItem {
     }
 
     static func setEnabled(_ enabled: Bool) throws {
-        guard isAvailable else { return }
+        guard Bundle.main.isApp else { return }
         if enabled {
             try SMAppService.mainApp.register()
         } else {
@@ -38,4 +36,9 @@ enum LoginItem {
     static func openSystemSettings() {
         SMAppService.openSystemSettingsLoginItems()
     }
+}
+
+extension Bundle {
+    /// The packaged app runs from a `.app`; a source build runs bare from `.build/`.
+    var isApp: Bool { bundleURL.pathExtension == "app" }
 }

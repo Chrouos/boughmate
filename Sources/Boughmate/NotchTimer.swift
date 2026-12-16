@@ -73,7 +73,7 @@ struct NotchTimerView: View {
                         .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    if case .paused = timer.state {
+                    if timer.isPaused {
                         Text(language.text("已暫停"))
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.white.opacity(0.6))
@@ -111,6 +111,20 @@ struct NotchTimerView: View {
         language.text(focus.isBreak ? "開始專注" : "開始休息")
     }
 
+    static func nextIcon(_ focus: FocusRound) -> String {
+        focus.isBreak ? "brain.head.profile" : "cup.and.saucer.fill"
+    }
+
+    /// The time left in words, for the menu and VoiceOver.
+    static func remainingTitle(_ timer: CountdownTimer, at now: Date, language: SettingsLanguage) -> String {
+        let remaining = CountdownTimer.clock(timer.remaining(at: now))
+        guard let focus = timer.focus else {
+            return language.format(timer.isPaused ? "計時器已暫停，剩餘 %@" : "計時器剩餘 %@", remaining)
+        }
+        return language.format(timer.isPaused ? "%@已暫停，剩餘 %@" : "%@剩餘 %@",
+                               phaseTitle(focus.kind, language: language), remaining)
+    }
+
     private var presets: some View {
         TimerPresetChips(countdown: countdown, language: language)
     }
@@ -146,7 +160,7 @@ struct NotchTimerView: View {
         case .finished:
             if let focus = timer.focus {
                 primaryButton(Self.nextTitle(focus, language: language),
-                              icon: focus.isBreak ? "brain.head.profile" : "cup.and.saucer.fill",
+                              icon: NotchTimerView.nextIcon(focus),
                               tint: focus.next.isBreak ? Self.breakTint : Self.tint) {
                     countdown.advance()
                 }
@@ -525,20 +539,9 @@ struct CompactTimerButton: View {
     }
 
     private func label(_ timer: CountdownTimer, at now: Date) -> String {
-        let remaining = CountdownTimer.clock(timer.remaining(at: now))
-        if let focus = timer.focus {
-            let phase = NotchTimerView.phaseTitle(focus.kind, language: language)
-            return switch timer.state {
-            case .finished: language.format("%@，展開計時器", NotchTimerView.endedTitle(timer, language: language))
-            case .paused: language.format("%@已暫停，剩餘 %@", phase, remaining)
-            default: language.format("%@剩餘 %@", phase, remaining)
-            }
-        }
-        return switch timer.state {
-        case .finished: language.text("計時器時間到，展開計時器")
-        case .paused: language.format("計時器已暫停，剩餘 %@", remaining)
-        default: language.format("計時器剩餘 %@", remaining)
-        }
+        guard timer.state == .finished else { return NotchTimerView.remainingTitle(timer, at: now, language: language) }
+        return timer.focus == nil ? language.text("計時器時間到，展開計時器")
+            : language.format("%@，展開計時器", NotchTimerView.endedTitle(timer, language: language))
     }
 }
 
@@ -550,8 +553,6 @@ struct CompactTimerBadge: View {
     let diameter: CGFloat
     /// Pulses the finished bell.
     var animates = true
-
-    private var isPaused: Bool { if case .paused = timer.state { true } else { false } }
 
     var body: some View {
         let tint = NotchTimerView.tint(for: timer)
@@ -572,10 +573,10 @@ struct CompactTimerBadge: View {
             } else {
                 Circle().fill(.white.opacity(0.08))
                 TimerSlice(fraction: timer.fractionLeft(at: now))
-                    .fill(LinearGradient(colors: [tint.opacity(isPaused ? 0.35 : 0.8),
-                                                  NotchTimerView.deepTint(for: timer).opacity(isPaused ? 0.2 : 0.55)],
+                    .fill(LinearGradient(colors: [tint.opacity(timer.isPaused ? 0.35 : 0.8),
+                                                  NotchTimerView.deepTint(for: timer).opacity(timer.isPaused ? 0.2 : 0.55)],
                                          startPoint: .top, endPoint: .bottom))
-                number(timer.remaining(at: now), opacity: isPaused ? 0.65 : 1)
+                number(timer.remaining(at: now), opacity: timer.isPaused ? 0.65 : 1)
             }
         }
         .clipShape(Circle())
@@ -775,14 +776,12 @@ struct HomeTimerCard: View {
         let text = finished ? NotchTimerView.endedTitle(timer, language: language) : CountdownTimer.clock(timer.remaining(at: now))
         return Text(verbatim: text)
             .font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit())
-            .foregroundStyle(finished ? tint : .white.opacity(isPaused ? 0.6 : 1))
+            .foregroundStyle(finished ? tint : .white.opacity(timer.isPaused ? 0.6 : 1))
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .accessibilityLabel(title)
             .accessibilityValue(text)
     }
-
-    private var isPaused: Bool { if case .paused = timer.state { true } else { false } }
 
     private var stateLabel: String {
         if let focus = timer.focus, timer.isActive {
@@ -861,7 +860,7 @@ struct HomeTimerCard: View {
             case .finished:
                 if fits(1) {
                     if let focus = timer.focus {
-                        button(focus.isBreak ? "brain.head.profile" : "cup.and.saucer.fill",
+                        button(NotchTimerView.nextIcon(focus),
                                label: NotchTimerView.nextTitle(focus, language: language), size: size, primary: true) {
                             countdown.advance()
                         }

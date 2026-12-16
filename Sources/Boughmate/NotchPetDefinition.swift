@@ -131,8 +131,7 @@ struct NotchPetCatalog {
     /// The built-in pets. A source build (`run.sh`, running from `.build/`) reads the repository's
     /// `Resources/Pets` directly, so Reload shows edits to a built-in pet without rebuilding.
     static var bundledDirectory: URL? {
-        let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
-        if !isAppBundle, let folder = Bundle.main.executableURL?.deletingLastPathComponent() {
+        if !Bundle.main.isApp, let folder = Bundle.main.executableURL?.deletingLastPathComponent() {
             let source = folder.deletingLastPathComponent().appending(path: "Resources/Pets", directoryHint: .isDirectory)
             if FileManager.default.fileExists(atPath: source.path) { return source }
         }
