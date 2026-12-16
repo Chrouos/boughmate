@@ -495,9 +495,8 @@ struct CodexUsageFormat {
         min(100, max(0, 100 - window.usedPercent))
     }
 
-    func percent(_ value: Double, symbol: Bool = true) -> String {
-        let text = (value / 100).formatted(.percent.precision(.fractionLength(0)).locale(language.locale))
-        return symbol ? text : text.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces)
+    func percent(_ value: Double) -> String {
+        (value / 100).formatted(.percent.precision(.fractionLength(0)).locale(language.locale))
     }
 
     func plan(_ raw: String) -> String {

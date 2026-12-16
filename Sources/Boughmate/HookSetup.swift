@@ -29,11 +29,6 @@ enum HookSetup {
         }
     }
 
-    /// Where the snippet goes, as shown in Settings.
-    static func configFile(for source: NotchNotice.Source) -> String {
-        source == .codex ? "~/.codex/hooks.json" : "~/.claude/settings.json"
-    }
-
     /// The handler Boughmate registers for one event. Most events are news: Codex runs them in
     /// the background and Claude Code gets a short limit. An approval waits for an answer from the
     /// notch, so the agent waits for it, a little longer than Boughmate does.

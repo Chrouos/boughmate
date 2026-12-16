@@ -3,8 +3,6 @@ import Foundation
 enum NoticeStyle: String, CaseIterable {
     case glass, fade, slide, spring, still
 
-    var usesTranslation: Bool { self == .glass || self == .slide || self == .spring }
-
     var title: String {
         switch self {
         case .glass: "玻璃反光"
@@ -67,8 +65,6 @@ struct NotchNotice: Equatable {
 
     static let agentEvent = Notification.Name("local.boughmate.codex.completed")
     static let projectNameLimit = 80
-
-    static func postCodexEvent(input: Data) { postEvent(from: .codex, input: input) }
 
     /// The last path component of the agent's working folder, or nil when there is none to show.
     static func projectName(fromWorkingDirectory path: String?) -> String? {

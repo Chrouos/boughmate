@@ -381,7 +381,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
     /// The chosen sound for each event, observed by Settings on its own.
     let sounds: AlertSoundPlayer
-    @Published private(set) var lastCodexEventDates: [NotchNotice.Kind: Date] = [:]
     /// When each source last sent any hook event, kept across launches so Settings can show
     /// whether a source's hooks are connected at all.
     @Published private(set) var lastAgentEventDates: [NotchNotice.Source: Date] = [:]
@@ -534,10 +533,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var noticeLifetimeTask: Task<Void, Never>?
     private var noticeExitTask: Task<Void, Never>?
     @Published private(set) var closingNotice: NotchNotice?
-
-    var showsCompletionNotice: Bool {
-        notices.visible.map { $0.kind != .approval } == true && !notices.isReviewing
-    }
 
     var noticeExitDuration: TimeInterval {
         guard motion != .off, noticeStyle != .still else { return 0 }
@@ -802,7 +797,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
               let kind = NotchNotice.Kind(hookEvent: rawKind) else { return }
         switch source {
         case .codex:
-            lastCodexEventDates[kind] = .now
             guard codexNoticesEnabled else { return }
         case .claude:
             guard claudeNoticesEnabled else { return }
@@ -1198,7 +1192,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if !isExpanded && showsStatusSummary { updatePanelSize() }
     }
 
-    var showsCompactPlayback: Bool { showsCompactDisc || showsCompactMusicText }
     var showsCompactText: Bool { showsStatusSummary || showsCompactMusicText }
 
     private var observesCompactMusic: Bool {

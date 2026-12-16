@@ -29,8 +29,8 @@ enum CodexUsageCheck {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
         let snapshot = try CodexUsage.read(executable: executable.path)
         precondition(snapshot.accountAvailable && snapshot.account?.planType == "plus")
-        precondition(snapshot.windows.count == 1 && snapshot.mostUsed?.usedPercent == 42)
-        precondition(snapshot.mostUsed?.windowDurationMins == 300)
+        precondition(snapshot.windows.count == 1 && snapshot.windows.first?.usedPercent == 42)
+        precondition(snapshot.windows.first?.windowDurationMins == 300)
         print("PASS Codex app-server handshake, unordered replies, and invalid quota filtering")
 
         // A launcher that needs a sibling program (like npm's `env node` script) works with Finder's short PATH.
@@ -60,7 +60,9 @@ enum CodexUsageCheck {
         let file = directory.appendingPathComponent("claude-usage.json")
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let payload = Data(#"{"rate_limits":{"five_hour":{"used_percentage":0,"resets_at":1800000300},"seven_day":{"used_percentage":42.5}},"session_id":"private"}"#.utf8)
-        try ClaudeUsage.record(payload, at: file, now: now)
+        let reported = try ClaudeUsage.parse(payload, now: now)
+        precondition(reported != nil)
+        if let reported { try ClaudeUsage.save(reported, at: file) }
         let claude = try ClaudeUsage.load(from: file)
         precondition(claude?.updatedAt == now)
         precondition(claude?.windows.map(\.usedPercent) == [0, 42.5])
@@ -68,11 +70,10 @@ enum CodexUsageCheck {
         precondition(claude?.windows.first?.resetsAt == 1_800_000_300)
         let stored = try String(contentsOf: file, encoding: .utf8)
         precondition(!stored.contains("private"))
-        try ClaudeUsage.record(Data(#"{"rate_limits":{"five_hour":{"used_percentage":-1}}}"#.utf8), at: file, now: now)
-        let retained = try ClaudeUsage.load(from: file)
-        precondition(retained?.windows.map(\.usedPercent) == [0, 42.5])
+        let missing = try ClaudeUsage.parse(Data(#"{"rate_limits":{"five_hour":{"used_percentage":-1}}}"#.utf8), now: now)
+        precondition(missing == nil, "a payload without limits gives nothing to save over the last reading")
         let malformedWindow = Data(#"{"rate_limits":{"five_hour":"invalid","seven_day":{"used_percentage":100,"resets_at":"invalid"}}}"#.utf8)
-        let nextReading = try ClaudeUsage.record(malformedWindow, at: file, now: now.addingTimeInterval(1))
+        let nextReading = try ClaudeUsage.parse(malformedWindow, now: now.addingTimeInterval(1))
         precondition(nextReading?.windows.map(\.usedPercent) == [100])
         precondition(nextReading?.windows.first?.resetsAt == nil)
         precondition(claude?.windows.first?.isExpired(at: now) == false)
@@ -92,7 +93,7 @@ enum CodexUsageCheck {
         let recovered = try ClaudeUsage.load(from: file)
         precondition(recovered?.windows.map(\.usedPercent) == [42])
         precondition(ClaudeUsage.statusLine(for: recovered, now: now) == "7d 58% remaining")
-        print("PASS Claude status line quota, sanitized cache, and retention on missing readings")
+        print("PASS Claude status line quota, sanitized cache, and nothing to save without limits")
 
         // A chained status line gets the same input, and its exit status is passed on.
         let received = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

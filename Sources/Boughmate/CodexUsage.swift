@@ -164,10 +164,6 @@ enum CodexUsage {
     }
 }
 
-extension CodexUsage.Snapshot {
-    var mostUsed: AIUsageWindow? { windows.max { $0.usedPercent < $1.usedPercent } }
-}
-
 extension StatusTone {
     static func codex(_ usedPercent: Double?) -> Self {
         guard let usedPercent else { return .unavailable }

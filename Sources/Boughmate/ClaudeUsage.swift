@@ -110,13 +110,6 @@ enum ClaudeUsage {
         try JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
     }
 
-    @discardableResult
-    static func record(_ input: Data, at file: URL = file, now: Date = .now) throws -> Snapshot? {
-        guard let snapshot = try parse(input, now: now) else { return nil }
-        try save(snapshot, at: file)
-        return snapshot
-    }
-
     /// Runs as Claude Code's status line command. With a chained status line, that command's output
     /// and exit status are Claude Code's; otherwise Boughmate always prints a line, so the status line
     /// never goes blank when a reply carries no limits or the cache cannot be written.

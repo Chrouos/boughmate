@@ -73,6 +73,4 @@ final class GlobalHotKeys {
     func unregisterAll() {
         references.keys.forEach(unregister)
     }
-
-    func isRegistered(id: UInt32) -> Bool { references[id] != nil }
 }

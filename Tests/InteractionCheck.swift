@@ -430,11 +430,11 @@ enum InteractionCheck {
         check(NotchController(defaults: defaults).preferredDisplayID == nil, "automatic selection persists")
         let beforeNotice = panel.frame
         controller.testNotice(kind: .approval)
-        check(controller.lastCodexEventDates.isEmpty && controller.lastAgentEventDates.isEmpty,
+        check(controller.lastAgentEventDates.isEmpty,
               "a built-in preview does not count as a hook event")
         controller.dismissNotice()
         controller.codexNoticesEnabled = true
-        NotchNotice.postCodexEvent(input: Data(
+        NotchNotice.postEvent(from: .codex, input: Data(
             #"{"hook_event_name":"PermissionRequest","session_id":"interaction","turn_id":"approval"}"#.utf8
         ))
         for _ in 0..<40 {
@@ -442,7 +442,7 @@ enum InteractionCheck {
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.notices.visible?.id == "interaction:approval" && controller.noticeBannerSpace == 0 &&
-              controller.noticeWidth > 0 && controller.lastCodexEventDates[.approval] != nil,
+              controller.noticeWidth > 0 && controller.lastAgentEventDates[.codex] != nil,
               "the Codex PermissionRequest event shows the notification owl")
         let approvalWidth = controller.noticeWidth
         let stopEvent = Data(#"{"hook_event_name":"Stop","session_id":"interaction","turn_id":"1"}"#.utf8)
@@ -461,15 +461,14 @@ enum InteractionCheck {
                 check(false, "the Boughmate binary accepts Stop events through stdin")
             }
         } else {
-            NotchNotice.postCodexEvent(input: stopEvent)
+            NotchNotice.postEvent(from: .codex, input: stopEvent)
         }
         for _ in 0..<40 {
             if controller.notices.visible?.kind == .reply { break }
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.notices.visible?.id == "interaction:1" &&
-              controller.notices.visible?.kind == .reply && controller.noticeWidth > 0 &&
-              controller.lastCodexEventDates[.reply] != nil,
+              controller.notices.visible?.kind == .reply && controller.noticeWidth > 0,
               "a new Codex event immediately replaces an alert from another turn")
         check(controller.lastAgentEventDates[.codex] != nil && controller.lastAgentEventDates[.claude] == nil,
               "Settings records which source sent the hook event")
@@ -487,7 +486,7 @@ enum InteractionCheck {
         }
         controller.noticeSize = NotchController.defaultNoticeSize
         controller.dismissNotice()
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Stop","session_id":"interaction","turn_id":"unread"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Stop","session_id":"interaction","turn_id":"unread"}"#.utf8))
         for _ in 0..<200 where controller.notices.visible == nil {
             try? await Task.sleep(for: .milliseconds(25))
         }
@@ -581,7 +580,7 @@ enum InteractionCheck {
               "opening a notice preserves the pet next to the detail banner")
         controller.dismissNotice()
         await checkMeetingBanner(controller, check: check)
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
         for _ in 0..<200 where controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))
         }
@@ -597,11 +596,11 @@ enum InteractionCheck {
         check(controller.activeAgentSessions.contains("codex:pet-work"), "a recent session keeps the pet active")
         controller.expireAgentSessions(now: .now.addingTimeInterval(NotchController.agentSessionTimeout))
         check(controller.activeAgentSessions.isEmpty, "a session with no end event stops pet activity after the timeout")
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
         for _ in 0..<200 where controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))
         }
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"pet-work"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Interrupt","session_id":"pet-work"}"#.utf8))
         for _ in 0..<200 where !controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))
         }
@@ -609,9 +608,9 @@ enum InteractionCheck {
 
         // An approval stays past the reply lifetime and the sessions list shows who asked.
         controller.dismissNotice()
-        NotchNotice.postCodexEvent(input: Data(
+        NotchNotice.postEvent(from: .codex, input: Data(
             #"{"hook_event_name":"UserPromptSubmit","session_id":"away","cwd":"/tmp/away-project"}"#.utf8))
-        NotchNotice.postCodexEvent(input: Data(
+        NotchNotice.postEvent(from: .codex, input: Data(
             #"{"hook_event_name":"PermissionRequest","session_id":"away","turn_id":"t1","cwd":"/tmp/away-project"}"#.utf8))
         for _ in 0..<200 where controller.notices.current?.id != "away:t1" {
             try? await Task.sleep(for: .milliseconds(25))
@@ -629,7 +628,7 @@ enum InteractionCheck {
         controller.selectedTab = .aiUsage
         if !controller.isExpanded { controller.toggle() }
         let listedHeight = controller.shapeSize.height
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"away"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Interrupt","session_id":"away"}"#.utf8))
         for _ in 0..<200 where controller.agentSessions["codex:away"] != nil {
             try? await Task.sleep(for: .milliseconds(25))
         }
@@ -679,7 +678,7 @@ enum InteractionCheck {
         await waitUntil { hook.output != nil }
         check(hook.output == AgentApproval.output(.pass) && Date().timeIntervalSince(started) < 2 &&
               controller.pendingApprovals.isEmpty, "a hook the agent does not wait for gets no card")
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"background"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Interrupt","session_id":"background"}"#.utf8))
         await waitUntil { controller.notices.current == nil }
         controller.approvalHookWaits = { _ in true }
 
@@ -734,7 +733,7 @@ enum InteractionCheck {
         await waitUntil { controller.pendingApprovals.isEmpty }
         check(hook.output == AgentApproval.output(.pass) && controller.pendingApprovals.isEmpty &&
               controller.notices.current?.id == "late:t1", "a request nobody answered goes back to the agent")
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"late"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Interrupt","session_id":"late"}"#.utf8))
         await waitUntil { controller.notices.current == nil }
 
         controller.approvesInNotch = false
@@ -745,7 +744,7 @@ enum InteractionCheck {
               controller.notices.current?.id == "off:t1" && controller.pendingApprovals.isEmpty,
               "with the switch off the agent asks at once, and the notice still arrives")
         controller.approvesInNotch = true
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Interrupt","session_id":"off"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Interrupt","session_id":"off"}"#.utf8))
         await waitUntil { controller.notices.current == nil }
         controller.automaticNoticeBanner = automatic
     }
@@ -829,7 +828,7 @@ enum InteractionCheck {
         let automatic = controller.automaticNoticeBanner
         controller.automaticNoticeBanner = true
         check(controller.isInMeeting(), "a meeting with a link in progress counts as a meeting")
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Stop","session_id":"quiet","turn_id":"q1"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Stop","session_id":"quiet","turn_id":"q1"}"#.utf8))
         for _ in 0..<200 where controller.notices.current?.id != "quiet:q1" {
             try? await Task.sleep(for: .milliseconds(25))
         }
@@ -837,7 +836,7 @@ enum InteractionCheck {
               "a notice during a meeting shows no banner of its own")
         controller.dismissNotice()
         controller.quietInMeetings = false
-        NotchNotice.postCodexEvent(input: Data(#"{"hook_event_name":"Stop","session_id":"quiet","turn_id":"q2"}"#.utf8))
+        NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Stop","session_id":"quiet","turn_id":"q2"}"#.utf8))
         for _ in 0..<200 where controller.notices.current?.id != "quiet:q2" {
             try? await Task.sleep(for: .milliseconds(25))
         }
@@ -907,5 +906,15 @@ enum InteractionCheck {
             _ = app.sendAction(action, to: off.target, from: off)
         }
         check(!controller.keepAwake.isOn && !holdsDisplayAssertion(), "turning off from the menu releases the assertion")
+    }
+}
+
+private extension NotchController {
+    /// The record or the track's text shows beside the collapsed bar.
+    var showsCompactPlayback: Bool { showsCompactDisc || (showsCompactText && !showsStatusSummary) }
+
+    /// A finished reply or quota reset shows as the badge, not as an open banner.
+    var showsCompletionNotice: Bool {
+        notices.visible.map { $0.kind != .approval } == true && !notices.isReviewing
     }
 }

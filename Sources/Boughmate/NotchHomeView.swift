@@ -1098,14 +1098,13 @@ struct NotchHomeView: View {
     private func value(for kind: HomeLayout.Kind) -> String {
         let snapshot = status.snapshot
         switch kind {
-        case .music: return controller.lyrics.track?.title ?? language.text("未播放")
         case .cpu: return NotchStatusView.percent(snapshot?.cpu)
         case .memory: return snapshot?.memory.map(NotchStatusView.memoryValue) ?? "—"
         case .battery: return NotchStatusView.percent(snapshot?.battery?.fraction)
         case .thermal:
             return snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
         case .disk: return snapshot?.disk.map { NotchStatusView.diskSpace($0.free) } ?? "—"
-        case .network, .codex, .timer, .calendar, .keepAwake: return "—"
+        case .music, .network, .codex, .timer, .calendar, .keepAwake: return "—"
         }
     }
 }
