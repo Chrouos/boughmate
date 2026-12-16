@@ -258,7 +258,12 @@
 "最近使用的服務" = "Most recently used";
 "剩最少的額度" = "Least remaining";
 "只在 AI 額度頁面、首頁卡片或收合摘要顯示時更新。" = "Updates only while AI Usage, the Home card, or the collapsed summary shows it.";
-"在左側顯示唱片" = "Show Disc on the Left";
+"左側圖示" = "Left Icons";
+"唱片" = "Disc";
+"播放音樂時顯示，點一下打開音樂頁。" = "Shows while music plays. Click it to open the Music page.";
+"工作中的助理" = "Agents at Work";
+"Codex 或 Claude Code 正在處理時顯示，等待批准時轉黃。點一下打開 AI 額度頁的工作階段列表。" = "Shows while Codex or Claude Code is working and turns yellow when it waits for approval. Click it to open the session list on the AI Usage page.";
+"保持喚醒開著時顯示咖啡杯，點一下關閉。" = "Shows a cup while Keep Awake is on. Click it to turn Keep Awake off.";
 "大小" = "Size";
 "寵物資料夾" = "Pet Folder";
 "播放音樂時顯示音樂，其餘時間顯示狀態摘要。目前：%@" = "Shows music while playing, otherwise the status summary. Now: %@";
@@ -440,8 +445,6 @@
 "點圓環設定時間，或按住圓環轉動；也可以捲動調整。一圈是 60 分鐘" = "Click the ring to set the time, or hold it and turn. You can also scroll. One turn is 60 minutes.";
 
 /* Agents at work beside the collapsed notch */
-"在瀏海左側顯示工作中的助理" = "Show agents at work left of the notch";
-"Codex 或 Claude Code 正在處理時，收合的瀏海左側出現助理的圖示，等待批准時轉黃。點一下打開 AI 額度頁的工作階段列表。" = "While Codex or Claude Code is working, its icon appears left of the collapsed notch and turns yellow when it waits for approval. Click it to see the sessions on the AI Usage page.";
 "%d 個工作階段進行中" = "%d sessions at work";
 "%@，展開 AI 額度" = "%@, open AI Usage";
 

@@ -894,6 +894,11 @@ enum InteractionCheck {
         controller.keepAwake.turnOn(for: nil)
         check(holdsDisplayAssertion() && controller.keepAwake.status(language: controller.settingsLanguage) == "保持喚醒中",
               "until turned off replaces the end and keeps the assertion")
+        controller.compactKeepAwakeEnabled = false
+        check(controller.compactDiscSpace == space && holdsDisplayAssertion(),
+              "hiding the cup gives the bar its space back and keeps the Mac awake")
+        controller.compactKeepAwakeEnabled = true
+        check(controller.compactDiscSpace > space, "showing the cup again brings it back while still on")
         controller.keepAwake.turnOn(for: 0.2)
         for _ in 0..<40 where controller.keepAwake.isOn { try? await Task.sleep(for: .milliseconds(25)) }
         check(!controller.keepAwake.isOn && !holdsDisplayAssertion() && controller.compactDiscSpace == space,

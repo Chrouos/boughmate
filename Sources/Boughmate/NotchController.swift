@@ -899,7 +899,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var showsCompactTimer: Bool { countdown.timer.isActive }
     var showsCompactAgents: Bool { compactAgentsEnabled && !agentSessions.isEmpty }
-    var showsCompactKeepAwake: Bool { keepAwake.isOn }
+    var showsCompactKeepAwake: Bool { compactKeepAwakeEnabled && keepAwake.isOn }
     var showsCompactMeeting: Bool { meetingReminder != nil }
     var showsCompactLeading: Bool { compactLeadingCount > 0 }
     private var compactLeadingCount: Int {
@@ -1230,6 +1230,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard compactDiscEnabled != oldValue else { return }
             defaults.set(compactDiscEnabled, forKey: "notch.compactDiscEnabled")
             updatePanelObservation()
+            updatePanelSize()
+        }
+    }
+    /// Shows the cup left of the collapsed bar while the Mac is kept awake.
+    @Published var compactKeepAwakeEnabled: Bool {
+        didSet {
+            guard compactKeepAwakeEnabled != oldValue else { return }
+            defaults.set(compactKeepAwakeEnabled, forKey: "notch.compactKeepAwakeEnabled")
             updatePanelSize()
         }
     }
@@ -1582,6 +1590,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let range = Self.compactStatusHeightRange
         statusHeightPreference = min(range.upperBound, max(range.lowerBound, savedStatusHeight))
         compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
+        compactKeepAwakeEnabled = (defaults.object(forKey: "notch.compactKeepAwakeEnabled") as? Bool) ?? true
         lyricsEnabled = (defaults.object(forKey: Self.lyricsPreferenceKey) as? Bool) ?? false
         preferredDisplayID = defaults.string(forKey: "notch.preferredDisplayID")
         let savedWidth = defaults.object(forKey: "notch.widthAdjustment") as? Double ?? 0

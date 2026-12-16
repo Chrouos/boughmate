@@ -67,7 +67,8 @@ enum PreferencesCheck {
         let fallback = NotchController(defaults: defaults)
         precondition(fallback.trigger == .click && fallback.motion == .standard)
         precondition(fallback.selectedTab == .home)
-        precondition(fallback.compactContent == .automatic && fallback.compactDiscEnabled)
+        precondition(fallback.compactContent == .automatic && fallback.compactDiscEnabled &&
+                     fallback.compactAgentsEnabled && fallback.compactKeepAwakeEnabled, "every icon left of the bar starts on")
         precondition(fallback.compactMusicPreview == .title)
         defaults.set("lyrics", forKey: "notch.compactMusicPreview")
         precondition(fallback.compactStatusMetrics == [.cpu, .memory, .battery, .thermal])
@@ -75,8 +76,11 @@ enum PreferencesCheck {
         fallback.setCompactStatusMetric(.cpu, enabled: false)
         fallback.compactContent = .status
         fallback.compactDiscEnabled = false
+        fallback.compactAgentsEnabled = false
+        fallback.compactKeepAwakeEnabled = false
         let compact = NotchController(defaults: defaults)
-        precondition(compact.compactContent == .status && !compact.compactDiscEnabled)
+        precondition(compact.compactContent == .status && !compact.compactDiscEnabled &&
+                     !compact.compactAgentsEnabled && !compact.compactKeepAwakeEnabled)
         precondition(compact.compactMusicPreview == .lyrics)
         precondition(compact.compactStatusMetrics == [.memory, .battery, .thermal, .network])
         precondition(compact.swapCompactStatusMetrics(.network, .memory))

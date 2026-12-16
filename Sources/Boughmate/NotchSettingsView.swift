@@ -175,15 +175,6 @@ struct NotchSettingsView: View {
                 }
             }
             .accessibilityLabel(tr("會議中保持安靜"))
-            Toggle(isOn: $controller.compactAgentsEnabled) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("在瀏海左側顯示工作中的助理"))
-                    Text(tr("Codex 或 Claude Code 正在處理時，收合的瀏海左側出現助理的圖示，等待批准時轉黃。點一下打開 AI 額度頁的工作階段列表。"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityLabel(tr("在瀏海左側顯示工作中的助理"))
             LabeledContent(tr("大小")) {
                 HStack {
                     Slider(value: $controller.noticeSize, in: NotchController.noticeSizeRange, step: 1)
@@ -486,6 +477,15 @@ struct NotchSettingsView: View {
             }
         }
 
+        Section(tr("左側圖示")) {
+            captionedToggle(tr("唱片"), tr("播放音樂時顯示，點一下打開音樂頁。"), isOn: $controller.compactDiscEnabled)
+            captionedToggle(tr("工作中的助理"),
+                            tr("Codex 或 Claude Code 正在處理時顯示，等待批准時轉黃。點一下打開 AI 額度頁的工作階段列表。"),
+                            isOn: $controller.compactAgentsEnabled)
+            captionedToggle(tr("保持喚醒"), tr("保持喚醒開著時顯示咖啡杯，點一下關閉。"),
+                            isOn: $controller.compactKeepAwakeEnabled)
+        }
+
         Section(tr("互動")) {
             Toggle(isOn: $controller.autoHide) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -664,8 +664,6 @@ struct NotchSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Toggle(tr("在左側顯示唱片"), isOn: $controller.compactDiscEnabled)
-                .accessibilityLabel(tr("在左側顯示唱片"))
         }
 
         Section(tr("歌詞")) {
@@ -763,6 +761,18 @@ struct NotchSettingsView: View {
         .clipShape(border)
         .overlay { border.strokeBorder(.quaternary) }
         .accessibilityHidden(true)
+    }
+
+    private func captionedToggle(_ title: String, _ caption: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityLabel(title)
     }
 
     private func tr(_ text: String) -> String {
