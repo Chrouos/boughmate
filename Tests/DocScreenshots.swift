@@ -38,6 +38,7 @@ enum DocScreenshots {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "onboarding.completed")
+        for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         NSApplication.shared.setActivationPolicy(.accessory)
         let controller = NotchController(defaults: defaults, fanControl: FanControl(hasFans: true))
         controller.settingsLanguage = .english
@@ -98,7 +99,51 @@ enum DocScreenshots {
             print("wrote \(name)")
         }
         controller.toggle()
+        controller.backgroundTheme = .classic
+        try await collapsed(controller, to: output)
         exit(0)
+    }
+
+    /// The collapsed summary, then an approval card under it. Both need the real panel on a screen
+    /// with a notch, and it shows there for a few seconds.
+    @MainActor
+    private static func collapsed(_ controller: NotchController, to output: URL) async throws {
+        controller.compactContent = .status
+        controller.autoHide = false
+        // Only the sample request may show, whatever Claude is doing on this Mac.
+        controller.claudeNoticesEnabled = false
+        controller.codexNoticesEnabled = true
+        controller.approvalHookWaits = { _ in true }
+        // In place of this Mac's own calendar, whose next meeting would show in the pictures.
+        controller.calendarModel.showSample(CalendarAgenda(events: []))
+        controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        for display in controller.displayOptions where controller.cameraWidth == 0 {
+            controller.preferredDisplayID = display.id
+        }
+        guard controller.cameraWidth > 0, let panel = NSApp.windows.first(where: { $0 is NotchPanel }),
+              let content = panel.contentView else {
+            print("SKIP compact.png and notification.png: no screen with a notch")
+            return
+        }
+        controller.lyrics.consume(Data(#"""
+        {"type":"nowPlaying","title":"Night Walk","artist":"Boughmate Sessions","duration":211,"elapsed":74,"playing":true}
+        """#.utf8))
+        try await Task.sleep(for: .seconds(1.5))
+        try draw(content, to: output.appendingPathComponent("compact.png"))
+        print("wrote compact.png")
+
+        controller.receiveApproval(ApprovalServer.Incoming(
+            connection: 0,
+            info: ["kind": "PermissionRequest", "source": "codex", "id": "sample:1", "session": "sample",
+                   "project": "boughmate"],
+            request: AgentApproval.Request(tool: "Bash", summary: "bash Tests/run.sh"), wait: 60))
+        try await Task.sleep(for: .seconds(1.5))
+        guard controller.visiblePendingApproval != nil else {
+            print("FAIL the sample request did not show")
+            exit(1)
+        }
+        try draw(content, to: output.appendingPathComponent("notification.png"))
+        print("wrote notification.png")
     }
 
     /// Draws the view in an off-screen window at twice its size, as on a Retina display.
@@ -115,14 +160,19 @@ enum DocScreenshots {
         // Let tasks and timelines settle before drawing.
         try await Task.sleep(for: .seconds(1.5))
         host.layoutSubtreeIfNeeded()
-        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
-                                            pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+        try draw(host, to: file)
+        window.close()
+    }
+
+    @MainActor
+    private static func draw(_ view: NSView, to file: URL) throws {
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
+                                            pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
                                             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                             bytesPerRow: 0, bitsPerPixel: 0) else { throw CocoaError(.fileWriteUnknown) }
-        bitmap.size = size
-        host.cacheDisplay(in: host.bounds, to: bitmap)
+        bitmap.size = view.bounds.size
+        view.cacheDisplay(in: view.bounds, to: bitmap)
         guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
         try png.write(to: file)
-        window.close()
     }
 }

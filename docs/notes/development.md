@@ -44,7 +44,7 @@
 
 ## 重新產生文件截圖
 
-執行 `bash Tests/run.sh DocScreenshots`。它用範例資料產生 `docs/images/` 的首頁、系統狀態、AI 額度截圖。收合預覽和通知的截圖要用真實面板，這支程式不會更新它們。
+執行 `bash Tests/run.sh DocScreenshots`。它用範例資料產生 `docs/images/` 的首頁、系統狀態、AI 額度、收合預覽和通知截圖。後兩張要用真實面板，會在有瀏海的螢幕上出現幾秒；沒有這種螢幕時會略過。
 
 ## 在實際 App 驗證
 

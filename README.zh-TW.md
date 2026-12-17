@@ -35,13 +35,13 @@
 <p align="center">
   <img src="docs/images/status.png" width="520" alt="展開的系統狀態面板顯示六項系統指標和風扇控制">
   <br>
-  <img src="docs/images/compact.png" width="348" alt="收合的系統狀態摘要，左側顯示播放中的唱片">
+  <img src="docs/images/compact.png" width="352" alt="收合的系統狀態摘要，左側顯示播放中的唱片">
 </p>
 
 <p align="center">
   <img src="docs/images/ai-usage.png" width="488" alt="使用微雪背景的 AI 額度頁面，顯示 Codex 與 Claude Code 範例額度">
   <br>
-  <img src="docs/images/notification.png" width="348" alt="收合面板下方的 Codex 等待批准通知">
+  <img src="docs/images/notification.png" width="419" alt="收合面板下方的 Codex 等待批准通知，列出指令和允許、拒絕按鈕">
 </p>
 
 ## 開始使用

@@ -37,13 +37,13 @@ The feature guides are in Traditional Chinese.
 <p align="center">
   <img src="docs/images/status.png" width="520" alt="Boughmate Status expanded into six system metric cards above a fan speed control">
   <br>
-  <img src="docs/images/compact.png" width="348" alt="Collapsed Status summary with a separate record on its left">
+  <img src="docs/images/compact.png" width="352" alt="Collapsed Status summary with a separate record on its left">
 </p>
 
 <p align="center">
   <img src="docs/images/ai-usage.png" width="488" alt="AI Usage showing example Codex and Claude Code limits with the Light Snow background">
   <br>
-  <img src="docs/images/notification.png" width="348" alt="A Codex approval request beneath the collapsed notch">
+  <img src="docs/images/notification.png" width="419" alt="A Codex approval request beneath the collapsed notch, with the command and Allow and Deny buttons">
 </p>
 
 ## Get started
