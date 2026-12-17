@@ -584,6 +584,45 @@ struct NotchView: View {
         .environment(\.locale, language.locale)
     }
 
+    private func approvalHeader(_ notice: NotchNotice, _ pending: PendingApproval, spellsOutCountdown: Bool) -> some View {
+        let tint = sourceTint(notice.source)
+        let scale = controller.approvalCardScale
+        return HStack(spacing: 7 * scale) {
+            Image(systemName: notice.source.icon)
+                .font(.system(size: 10 * scale, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 20 * scale, height: 20 * scale)
+                .background(tint.opacity(0.18), in: Circle())
+            (Text(verbatim: notice.source.name)
+                .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
+                .foregroundStyle(tint)
+            + Text(verbatim: " " + language.text("等待批准"))
+                .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white))
+                .layoutPriority(2)
+            if let project = notice.project {
+                Text(verbatim: project)
+                    .font(.system(size: 11 * scale, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.62))
+                    .truncationMode(.middle)
+                    .help(project)
+            }
+            Spacer(minLength: 4 * scale)
+            if pending.handsOver {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let seconds = max(0, Int(pending.deadline.timeIntervalSince(context.date).rounded(.up)))
+                    let sentence = language.format("%@ 秒後交回終端機", "\(seconds)")
+                    Text(verbatim: spellsOutCountdown ? sentence : language.format("%@ 秒", "\(seconds)"))
+                        .font(.system(size: 10 * scale, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.5))
+                        .help(sentence)
+                        .accessibilityLabel(Text(verbatim: sentence))
+                }
+                .layoutPriority(1)
+            }
+        }
+    }
+
     /// A request the notch can answer: who asks, what the call will do, and Allow or Deny. The
     /// agent's app, or a plain button without one, hands the request back to the agent's window.
     private func approvalCard(_ notice: NotchNotice, _ pending: PendingApproval) -> some View {
@@ -593,36 +632,10 @@ struct NotchView: View {
         let request = pending.request
         let summary = request.summary.isEmpty ? (request.detail ?? "") : request.summary
         return VStack(alignment: .leading, spacing: 6 * scale) {
-            HStack(spacing: 7 * scale) {
-                Image(systemName: notice.source.icon)
-                    .font(.system(size: 10 * scale, weight: .bold))
-                    .foregroundStyle(tint)
-                    .frame(width: 20 * scale, height: 20 * scale)
-                    .background(tint.opacity(0.18), in: Circle())
-                (Text(verbatim: notice.source.name)
-                    .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
-                    .foregroundStyle(tint)
-                + Text(verbatim: " " + language.text("等待批准"))
-                    .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white))
-                    .layoutPriority(2)
-                if let project = notice.project {
-                    Text(verbatim: project)
-                        .font(.system(size: 11 * scale, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.62))
-                        .truncationMode(.middle)
-                        .help(project)
-                }
-                Spacer(minLength: 4 * scale)
-                if pending.handsOver {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let seconds = max(0, Int(pending.deadline.timeIntervalSince(context.date).rounded(.up)))
-                        Text(verbatim: language.format("%@ 秒後交回終端機", "\(seconds)"))
-                            .font(.system(size: 10 * scale, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    .layoutPriority(1)
-                }
+            // Which project asks matters more than the countdown's wording, so that gives way first.
+            ViewThatFits(in: .horizontal) {
+                approvalHeader(notice, pending, spellsOutCountdown: true)
+                approvalHeader(notice, pending, spellsOutCountdown: false)
             }
             .lineLimit(1)
             HStack(alignment: .firstTextBaseline, spacing: 6 * scale) {
