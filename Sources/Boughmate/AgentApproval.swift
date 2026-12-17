@@ -124,22 +124,13 @@ enum AgentApproval {
 
     // MARK: The socket
 
-    /// One per Boughmate build, so a verification copy never answers for the installed one.
-    static var socketPath: String {
-        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "Boughmate", isDirectory: true)
-        return folder?.appendingPathComponent("approval.sock").path ?? ""
-    }
+    static var socketPath: String { LocalSocket.path("approval.sock") }
 
     static let messageLimit = 65_536
 
     /// The other end runs as this user. A process that could pose as the app could already change
     /// the agents' settings, so the user is the boundary that matters.
-    static func isSameUser(_ fd: Int32) -> Bool {
-        var uid: uid_t = 0
-        var gid: gid_t = 0
-        return getpeereid(fd, &uid, &gid) == 0 && uid == getuid()
-    }
+    static func isSameUser(_ fd: Int32) -> Bool { LocalSocket.isPeer(fd, user: getuid()) }
 
     static func encodeLine(_ object: [String: Any]) -> Data? {
         guard var data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
@@ -214,22 +205,12 @@ struct HookSocket {
     private var buffer = Data()
 
     init?(path: String) {
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(path.utf8)
-        guard !bytes.isEmpty, bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
-        fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return nil }
-        var on: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes + [0]) }
-        let connected = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-        }
-        guard connected == 0, AgentApproval.isSameUser(fd) else {
+        guard let fd = LocalSocket.connect(to: path) else { return nil }
+        guard AgentApproval.isSameUser(fd) else {
             Darwin.close(fd)
             return nil
         }
+        self.fd = fd
     }
 
     func send(_ object: [String: Any]) -> Bool {
@@ -396,28 +377,7 @@ final class ApprovalServer {
     private var nextID = 1
 
     init?(path: String = AgentApproval.socketPath) {
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(path.utf8)
-        guard !bytes.isEmpty, bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
-        let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-        } catch { return nil }
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return nil }
-        // A socket left by an earlier run would refuse the bind.
-        unlink(path)
-        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes + [0]) }
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-        }
-        guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 8) == 0 else {
-            close(fd)
-            return nil
-        }
-        _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+        guard let fd = LocalSocket.listen(at: path) else { return nil }
         self.path = path
         listener = fd
         acceptSource = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
@@ -444,16 +404,7 @@ final class ApprovalServer {
     }
 
     private func acceptAll() {
-        while true {
-            let fd = accept(listener, nil, nil)
-            guard fd >= 0 else { return }
-            guard AgentApproval.isSameUser(fd) else {
-                close(fd)
-                continue
-            }
-            var on: Int32 = 1
-            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-            _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+        while let fd = LocalSocket.accept(from: listener, user: getuid()) {
             let id = nextID
             nextID += 1
             let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
