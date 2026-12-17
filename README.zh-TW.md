@@ -33,7 +33,7 @@
 - ✨ **照你的習慣** — 支援外接螢幕、點擊或停留展開、鍵盤快速鍵和四種背景主題。
 
 <p align="center">
-  <img src="docs/images/status.png" width="520" alt="展開的系統狀態面板顯示六項系統指標">
+  <img src="docs/images/status.png" width="520" alt="展開的系統狀態面板顯示六項系統指標和風扇控制">
   <br>
   <img src="docs/images/compact.png" width="348" alt="收合的系統狀態摘要，左側顯示播放中的唱片">
 </p>

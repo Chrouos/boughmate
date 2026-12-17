@@ -35,7 +35,7 @@ Boughmate puts music, Mac status, and AI usage at the top of your screen. Open i
 The feature guides are in Traditional Chinese.
 
 <p align="center">
-  <img src="docs/images/status.png" width="520" alt="Boughmate Status expanded into six system metric cards">
+  <img src="docs/images/status.png" width="520" alt="Boughmate Status expanded into six system metric cards above a fan speed control">
   <br>
   <img src="docs/images/compact.png" width="348" alt="Collapsed Status summary with a separate record on its left">
 </p>

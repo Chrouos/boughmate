@@ -45,6 +45,16 @@ enum DocScreenshots {
         controller.petEnabled = false
         controller.claudeUsageFile = claudeFile
         controller.reloadClaudeUsage()
+        // Earlier samples, so the trend charts have a shape.
+        let earlier = (0..<24).map { index in
+            let wave = sin(Double(index) / 2.4)
+            return SystemStatus.Snapshot(
+                cpu: 0.28 + 0.12 * wave + (index % 7 == 3 ? 0.15 : 0),
+                memory: .init(used: UInt64(13_000_000_000 + 400_000_000 * (1 + wave)), total: 17_179_869_184),
+                battery: nil, thermal: .nominal, disk: nil,
+                network: .init(download: 9_000 + 6_000 * wave + Double(index % 5) * 2_000,
+                               upload: 3_000 - 2_000 * wave))
+        }
         controller.systemStatus.display(SystemStatus.Snapshot(
             cpu: 0.25, memory: .init(used: 13_636_000_000, total: 17_179_869_184),
             battery: .init(fraction: 0.85, isCharging: false), thermal: .nominal,
@@ -52,7 +62,7 @@ enum DocScreenshots {
             network: .init(download: 12_400, upload: 3_100),
             fans: [Fan(speed: 2694, minimum: 1200, maximum: 5779), Fan(speed: 2909, minimum: 1200, maximum: 6241)],
             temperature: 58
-        ))
+        ), after: earlier)
         // A track is playing, so the real media helper is never started.
         controller.lyrics.consume(Data(#"""
         {"type":"nowPlaying","title":"Night Walk","artist":"Boughmate Sessions","duration":211,"elapsed":74,"playing":false}
