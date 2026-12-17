@@ -579,7 +579,7 @@ struct NotchSettingsView: View {
         cpu: 0.28, memory: .init(used: 21_582_210_662, total: 34_359_738_368),
         battery: .init(fraction: 0.86, isCharging: false), thermal: .nominal,
         disk: .init(free: 193_430_000_000, total: 494_380_000_000),
-        network: .init(download: 68_000, upload: 12_000)
+        network: .init(download: 68_000, upload: 12_000), temperature: 58
     )
 
     private static let aiSample = CompactAIReadings(

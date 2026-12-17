@@ -30,6 +30,7 @@
 | `LocalizationCheck` | 翻譯完整、沒有多餘、`%@` 數量一致 |
 | `LyricsCheck` | 歌詞解析與對時 |
 | `StatusCheck` | 系統狀態採樣與格式化 |
+| `FanCheck` | 風扇設定、輔助程序的連線、過熱與失敗時交回系統 |
 | `CalendarCheck` | 行程排序、整天活動、會議連結、提醒時機 |
 | `NotificationCheck` | hook 事件、排隊、hook 寫入 |
 | `FullScreenCheck` | 全螢幕偵測 |

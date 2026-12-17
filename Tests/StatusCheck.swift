@@ -77,6 +77,13 @@ enum StatusCheck {
         precondition(StatusTone.thermal(.nominal) == .normal)
         precondition(StatusTone.thermal(.critical) == .critical)
         precondition(StatusTone.thermal(nil) == .unavailable)
+        func thermalValue(_ temperature: Double?) -> String {
+            NotchStatusView.thermalValue(.init(cpu: nil, memory: nil, battery: nil, thermal: .fair, disk: nil, network: nil,
+                                               temperature: temperature), language: .english)
+        }
+        precondition(thermalValue(72) == "72°C" && thermalValue(nil) == "Warm",
+                     "a Mac whose sensors cannot be read still says how hot it is")
+        precondition(NotchStatusView.thermalValue(nil, language: .english) == "—")
         precondition(CompactStatusDetail(width: 24, height: 52) == .icon)
         precondition(CompactStatusDetail(width: 80, height: 12) == .icon)
         precondition(CompactStatusDetail(width: 80, height: 20) == .inline)
@@ -120,6 +127,13 @@ enum StatusCheck {
         precondition(status.snapshot?.network != nil)
         status.setActive(true)
         precondition(status.snapshot?.disk == nil && status.snapshot?.network == nil)
+        precondition(status.snapshot?.temperature == nil, "the sensors are left alone until something shows them")
+        status.setActive(true, includesTemperature: true)
+        // A Mac whose sensors have other names has no reading, which is fine; a wrong one is not.
+        if let temperature = status.snapshot?.temperature {
+            precondition((10...130).contains(temperature) && temperature == temperature.rounded())
+            print("this Mac's processor: \(Int(temperature))°C")
+        }
         status.setActive(false)
         print("PASS system status CPU and network deltas, disk capacity, live sampling, and lifecycle")
 

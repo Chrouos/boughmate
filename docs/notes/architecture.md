@@ -2,15 +2,16 @@
 
 這份說明 Boughmate 的程式怎麼分工，以及背後的取捨。查確切的檔案位置和數值，看[參考資料](reference.md)。
 
-## 一個執行檔，三種身分
+## 一個執行檔，四種身分
 
 `Sources/Boughmate/Boughmate.swift` 的 `main()` 先看命令列參數：
 
 - `--claude-usage`：當作 Claude Code 的狀態列命令。讀標準輸入的 JSON，存下額度後結束。
 - `--codex-notify` 或 `--claude-notify`：當作 hook 命令。讀標準輸入的事件，轉成 macOS 分散式通知送給執行中的 App，印出 `{}` 後結束。
+- `--fan-helper <socket>`：以 root 身分執行的風扇輔助程序，由 App 在輸入管理員密碼後啟動。App 結束時它跟著結束，並把風扇交回系統。
 - 沒有參數：啟動 App 本身，建立 `NotchController`，以 `.accessory` 身分執行，不出現在 Dock。
 
-同一個執行檔兼任這三種身分，所以使用者只要一個路徑就能設定 hook 和狀態列。hook 程序和 App 程序之間只靠分散式通知溝通。App 沒開時，hook 照樣成功結束，不會卡住助理。
+同一個執行檔兼任這些身分，所以使用者只要一個路徑就能設定 hook 和狀態列。hook 程序和 App 程序之間只靠分散式通知溝通。App 沒開時，hook 照樣成功結束，不會卡住助理。
 
 ## AppKit 管視窗，SwiftUI 畫內容
 

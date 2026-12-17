@@ -464,3 +464,15 @@
 "交回終端機" = "Answer in Terminal";
 "拒絕" = "Deny";
 "允許" = "Allow";
+"風扇" = "Fans";
+"風扇轉速" = "Fan speed";
+"由系統自動調整" = "Set by macOS";
+"固定在 %@" = "Held at %@";
+"固定在全速" = "Held at full speed";
+"讓系統決定風扇轉速" = "Let macOS set the fan speed";
+"等待輸入管理員密碼⋯" = "Waiting for password…";
+"這台 Mac 沒有接受風扇設定" = "This Mac refused it";
+"溫度過高，已交回系統調整" = "Too hot, now automatic";
+"Boughmate 需要管理員權限才能調整風扇轉速。結束 App 後，風扇會交回系統控制。" = "Boughmate needs administrator access to set the fan speed. macOS takes the fans back when you quit the app.";
+"沒有取得管理員權限" = "No admin access";
+"已中斷，按「自動」交回" = "Stopped. Click Automatic";

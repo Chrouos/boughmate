@@ -35,13 +35,18 @@ struct NotchStatusView: View {
     static let tint = Color(red: 0.51, green: 0.79, blue: 1)
 
     @ObservedObject var status: SystemStatus
+    let fanControl: FanControl
     var language: SettingsLanguage = .traditionalChinese
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let cardHeight: CGFloat = 104
     private static let spacing: CGFloat = 10
     private static let bottomInset: CGFloat = 16
-    static let contentHeight = cardHeight * 2 + spacing + bottomInset
+
+    /// A Mac with fans gets a row for them under the cards.
+    static func contentHeight(showsFans: Bool) -> CGFloat {
+        cardHeight * 2 + spacing + bottomInset + (showsFans ? spacing + FanRow.height : 0)
+    }
 
     var body: some View {
         let snapshot = status.snapshot
@@ -85,9 +90,12 @@ struct NotchStatusView: View {
                            battery.map { Self.powerLabel($0, language: language) },
                        destination: .battery)
                 metric("散熱", icon: "thermometer.medium",
-                       value: thermal.map { language.text(Self.thermalLabel($0)) } ?? "—", tone: .thermal(thermal),
+                       value: Self.thermalValue(snapshot, language: language), tone: .thermal(thermal),
                        detail: thermal.map { language.text(Self.thermalDetail($0)) },
                        steps: thermal.map(Self.thermalLevel), destination: .activityMonitor)
+            }
+            if fanControl.hasFans {
+                FanRow(control: fanControl, fans: snapshot?.fans ?? [], language: language)
             }
         }
         .padding(.horizontal, 16)
@@ -222,6 +230,12 @@ struct NotchStatusView: View {
     static func powerLabel(_ battery: SystemStatus.Battery, language: SettingsLanguage) -> String {
         if battery.isCharging { return language.text("充電中") }
         return language.text(battery.isPluggedIn ? "已接上電源" : "使用電池")
+    }
+
+    /// The processor's temperature, or in words where this Mac's cannot be read.
+    static func thermalValue(_ snapshot: SystemStatus.Snapshot?, language: SettingsLanguage) -> String {
+        guard let snapshot else { return "—" }
+        return snapshot.temperature.map { "\(Int($0))°C" } ?? language.text(thermalLabel(snapshot.thermal))
     }
 
     static func thermalLabel(_ state: ProcessInfo.ThermalState) -> String {
@@ -578,7 +592,7 @@ struct CompactStatusSummary: View {
             metricValue(metric, value: NotchStatusView.percent(battery?.fraction), tone: .battery(battery),
                         layout: layout, fraction: battery?.fraction, icon: battery?.isCharging == true ? "bolt.fill" : nil)
         case .thermal:
-            metricValue(metric, value: snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—",
+            metricValue(metric, value: NotchStatusView.thermalValue(snapshot, language: language),
                         tone: .thermal(snapshot?.thermal), layout: layout)
         case .disk:
             metricValue(metric, value: snapshot?.disk.map { NotchStatusView.diskSpace($0.free) } ?? "—",

@@ -1249,6 +1249,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     let lyrics = LyricsPlayback()
     let systemStatus = SystemStatus()
+    let fanControl: FanControl
     /// The first-launch checklist, login item and updates, observed by Settings on its own.
     let setup: AppSetup
     private let defaults: UserDefaults
@@ -1262,7 +1263,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var toggleTransition: Task<Void, Never>?
     private var dismissalMonitors: [Any] = []
 
-    init(defaults: UserDefaults = .standard, buildRevision: String? = nil) {
+    init(defaults: UserDefaults = .standard, buildRevision: String? = nil, fanControl: FanControl? = nil) {
+        self.fanControl = fanControl ?? FanControl()
         setup = AppSetup(defaults: defaults, buildRevision: buildRevision)
         let savedApps = defaults.stringArray(forKey: Self.pinnedAppsKey)
         pinnedApps = savedApps.map { names in NotchTab.apps.filter { names.contains($0.rawValue) } }
@@ -1460,6 +1462,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         DistributedNotificationCenter.default().removeObserver(self)
         // Waiting hooks hand their requests back to the agents' own windows.
         approvalServer?.stop()
+        fanControl.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         agentSessionExpiry?.cancel()
         quotaResetTask?.cancel()
@@ -1483,9 +1486,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         isExpanded && selectedTab == .home ? homeLayout.cards : []
     }
 
+    /// The cards Home can still add; a Mac without fans is not offered theirs.
+    var availableHomeKinds: [HomeLayout.Kind] {
+        homeLayout.availableKinds.filter { $0 != .fans || fanControl.hasFans }
+    }
+
     private var visibleGalleryKinds: [HomeLayout.Kind] {
         guard isExpanded, selectedTab == .home, isEditingHome, isShowingCardGallery else { return [] }
-        return homeLayout.availableKinds
+        return availableHomeKinds
     }
 
     private var observesPlayback: Bool {
@@ -1526,7 +1534,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                includesStorageAndNetwork: statusIsVisible || compactShowsDetails || homeShowsDetails,
                                showsTrends: statusIsVisible || homeCards.contains { card in
                                    card.width >= 3 && [.cpu, .memory, .network].contains(card.kind)
-                               })
+                               }, includesFans: statusIsVisible || homeKinds.contains(.fans),
+                               includesTemperature: statusIsVisible || homeKinds.contains(.thermal) ||
+                                   (!isExpanded && showsStatusSummary && displayedCompactMetrics.contains(.thermal)))
         lyrics.setLyricsEnabled(lyricsEnabled)
         if observesPlayback {
             if lyrics.connection == .off { lyrics.start() }
@@ -1861,7 +1871,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         switch selectedTab {
         case .home:
             pageWidth = 488
-            pageHeight = NotchHomeView.contentHeight(homeLayout, editing: isEditingHome, gallery: isShowingCardGallery)
+            pageHeight = NotchHomeView.contentHeight(homeLayout, editing: isEditingHome,
+                                                     gallery: isShowingCardGallery && !availableHomeKinds.isEmpty)
         case .appManager:
             pageWidth = NotchView.appManagerWidth
             pageHeight = NotchView.appManagerHeight
@@ -1882,7 +1893,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                                       claude: claudeUsage, now: .now))
         case .status:
             pageWidth = 520
-            pageHeight = NotchStatusView.contentHeight
+            pageHeight = NotchStatusView.contentHeight(showsFans: fanControl.hasFans)
         case .music:
             pageWidth = 440
             pageHeight = lyrics.track == nil

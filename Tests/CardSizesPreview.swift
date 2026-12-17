@@ -19,7 +19,7 @@ enum CardSizesPreview {
         let controller = NotchController(defaults: defaults)
         controller.motion = .off
         let status = SystemStatus()
-        status.setActive(true, includesStorageAndNetwork: true)
+        status.setActive(true, includesStorageAndNetwork: true, includesFans: true, includesTemperature: true)
         defer { status.setActive(false) }
         try await Task.sleep(for: .seconds(12))
         await controller.refreshCodexUsage()

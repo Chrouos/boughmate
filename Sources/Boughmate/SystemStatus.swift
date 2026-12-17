@@ -87,6 +87,10 @@ final class SystemStatus: ObservableObject {
         let thermal: ProcessInfo.ThermalState
         let disk: Disk?
         let network: NetworkRate?
+        /// Empty on a Mac without fans, and while nothing on screen shows them.
+        var fans: [Fan] = []
+        /// The processor's, in whole degrees Celsius; nil where it cannot be read or is not shown.
+        var temperature: Double? = nil
     }
 
     @Published private(set) var snapshot: Snapshot?
@@ -99,18 +103,25 @@ final class SystemStatus: ObservableObject {
     private var previousNetwork: NetworkSample?
     private var includesStorageAndNetwork = false
     private var showsTrends = false
+    private var includesFans = false
+    private var includesTemperature = false
+    private lazy var smc = SMC()
 
     deinit { sampling?.cancel() }
 
-    func setActive(_ active: Bool, includesStorageAndNetwork: Bool = false, showsTrends: Bool = false) {
+    func setActive(_ active: Bool, includesStorageAndNetwork: Bool = false, showsTrends: Bool = false,
+                   includesFans: Bool = false, includesTemperature: Bool = false) {
         guard fixedReading == nil else { return }
         self.showsTrends = showsTrends
+        let sensorsAppeared = (includesFans && !self.includesFans) || (includesTemperature && !self.includesTemperature)
+        self.includesFans = includesFans
+        self.includesTemperature = includesTemperature
         let includesDetails = active && includesStorageAndNetwork
         let detailsChanged = includesDetails != self.includesStorageAndNetwork
         self.includesStorageAndNetwork = includesDetails
         if detailsChanged { previousNetwork = nil }
         guard active != (sampling != nil) else {
-            if active && detailsChanged { sample() }
+            if active && (detailsChanged || sensorsAppeared) { sample() }
             return
         }
         if active {
@@ -156,7 +167,9 @@ final class SystemStatus: ObservableObject {
         previousNetwork = networkSample
         let next = Snapshot(cpu: lastCPUUsage, memory: Self.readMemory(from: host),
                             battery: Self.readBattery(), thermal: ProcessInfo.processInfo.thermalState,
-                            disk: includesStorageAndNetwork ? Self.readDisk() : nil, network: network)
+                            disk: includesStorageAndNetwork ? Self.readDisk() : nil, network: network,
+                            fans: includesFans ? smc?.fans() ?? [] : [],
+                            temperature: includesTemperature ? smc?.processorTemperature()?.rounded() : nil)
         if history.count == Self.historyLimit { history.removeFirst() }
         history.append(next)
         if snapshot != next || showsTrends { snapshot = next }

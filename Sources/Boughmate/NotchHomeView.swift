@@ -348,15 +348,14 @@ struct NotchHomeView: View {
         }
     }
 
-    private var availableCards: [HomeLayout.Kind] { controller.homeLayout.availableKinds }
+    private var availableCards: [HomeLayout.Kind] { controller.availableHomeKinds }
 
     private static func addAreaHeight(gallery: Bool) -> CGFloat {
         gallery ? galleryHeaderHeight + 6 + galleryStripHeight : headerHeight
     }
 
     static func contentHeight(_ layout: HomeLayout, editing: Bool, gallery: Bool = false) -> CGFloat {
-        let showsGallery = gallery && layout.cards.count < HomeLayout.Kind.allCases.count
-        let addControlsHeight = editing ? addAreaHeight(gallery: showsGallery) + gap : 0
+        let addControlsHeight = editing ? addAreaHeight(gallery: gallery) + gap : 0
         return addControlsHeight + gridHeight(layout, editing: editing) + bottomInset
     }
 
@@ -576,6 +575,9 @@ struct NotchHomeView: View {
                 HomeTimerCard(controller: controller, card: card, interactive: !isEditing && !preview)
             } else if card.kind == .calendar {
                 HomeCalendarCard(controller: controller, card: card, interactive: !isEditing && !preview)
+            } else if card.kind == .fans {
+                HomeFanCard(control: controller.fanControl, fans: status.snapshot?.fans ?? [], card: card, language: language)
+                    .allowsHitTesting(interactive)
             } else if card.kind == .keepAwake {
                 HomeKeepAwakeCard(keepAwake: controller.keepAwake, card: card, language: language)
                     .allowsHitTesting(interactive)
@@ -617,7 +619,7 @@ struct NotchHomeView: View {
             guard interactive else { return }
             if let page { controller.open(page) } else { HomeKeepAwakeCard.toggle(controller.keepAwake) }
         }
-        .accessibilityAddTraits(interactive && (card.kind.isSystem || card.kind == .codex || page == nil) ? .isButton : [])
+        .accessibilityAddTraits(interactive && ((card.kind.isSystem && card.kind != .fans) || card.kind == .codex || page == nil) ? .isButton : [])
         .accessibilityActions {
             if let page, navigable {
                 Button(language.text(page.title)) { controller.open(page) }
@@ -637,7 +639,7 @@ struct NotchHomeView: View {
         case .codex: .aiUsage
         case .timer: .timer
         case .calendar: .calendar
-        case .cpu, .memory, .battery, .thermal, .disk, .network: .status
+        case .cpu, .memory, .battery, .thermal, .disk, .network, .fans: .status
         }
     }
 
@@ -1040,6 +1042,7 @@ struct NotchHomeView: View {
         case .thermal: return .thermal(snapshot?.thermal)
         case .disk: return .disk(snapshot?.disk)
         case .network: return snapshot?.network == nil ? .unavailable : .normal
+        case .fans: return snapshot?.fans.isEmpty == false ? .normal : .unavailable
         case .codex:
             let codex = controller.homeShowsCodex ? controller.codexSnapshot?.windows ?? [] : []
             let claude = controller.homeShowsClaude ? controller.claudeUsage?.windows.filter { !$0.isExpired(at: .now) } ?? [] : []
@@ -1055,7 +1058,7 @@ struct NotchHomeView: View {
         case .memory: return snapshot?.memory?.usedFraction
         case .battery: return snapshot?.battery?.fraction
         case .disk: return snapshot?.disk?.freeFraction
-        case .music, .thermal, .network, .codex, .timer, .calendar, .keepAwake: return nil
+        case .music, .thermal, .network, .fans, .codex, .timer, .calendar, .keepAwake: return nil
         }
     }
 
@@ -1066,9 +1069,9 @@ struct NotchHomeView: View {
         case .memory: return snapshot?.memory.map(NotchStatusView.memoryValue) ?? "—"
         case .battery: return NotchStatusView.percent(snapshot?.battery?.fraction)
         case .thermal:
-            return snapshot.map { language.text(NotchStatusView.thermalLabel($0.thermal)) } ?? "—"
+            return NotchStatusView.thermalValue(snapshot, language: language)
         case .disk: return snapshot?.disk.map { NotchStatusView.diskSpace($0.free) } ?? "—"
-        case .music, .network, .codex, .timer, .calendar, .keepAwake: return "—"
+        case .music, .network, .fans, .codex, .timer, .calendar, .keepAwake: return "—"
         }
     }
 }

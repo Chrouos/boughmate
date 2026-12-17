@@ -54,7 +54,9 @@ enum PagePreview {
             cpu: 0.25, memory: .init(used: 13_636_000_000, total: 17_179_869_184),
             battery: .init(fraction: 0.85, isCharging: false), thermal: .fair,
             disk: .init(free: 168_460_000_000, total: 494_380_000_000),
-            network: .init(download: 1_240_000, upload: 31_000)
+            network: .init(download: 1_240_000, upload: 31_000),
+            fans: [Fan(speed: 2694, minimum: 1200, maximum: 5779), Fan(speed: 2909, minimum: 1200, maximum: 6241)],
+            temperature: 88
         ), after: samples)
         controller.lyrics.consume(Data(#"""
         {"type":"nowPlaying","title":"Night Walk","artist":"Boughmate Sessions","duration":211,"elapsed":74,"playing":false}
@@ -181,7 +183,8 @@ enum PagePreview {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(true, forKey: "onboarding.completed")
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
-        let controller = NotchController(defaults: defaults)
+        // Fans whatever Mac draws this, set by a stand-in so no password is asked for.
+        let controller = NotchController(defaults: defaults, fanControl: FanControl(hasFans: true, launch: { _, _ in .failed }))
         controller.motion = .off
         controller.petEnabled = false
         controller.autoHide = false
@@ -244,7 +247,7 @@ enum PagePreview {
         case .calendar: NotchCalendarView.contentHeight
         case .keepAwake: NotchKeepAwakeView.contentHeight
         case .aiUsage: NotchAIUsageView.contentHeight
-        case .status: NotchStatusView.contentHeight
+        case .status: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans)
         case .music: NotchView.playbackHeight(showsLyrics: false)
         }
     }

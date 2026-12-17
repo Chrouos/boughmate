@@ -267,7 +267,7 @@ struct HomeMetricCard: View {
             }
         case .thermal:
             VStack { Spacer(minLength: 0); thermalSteps.frame(height: 6) }
-        case .music, .codex, .timer, .calendar, .keepAwake:
+        case .music, .fans, .codex, .timer, .calendar, .keepAwake:
             EmptyView()
         }
     }
@@ -315,10 +315,11 @@ struct HomeMetricCard: View {
         case .disk:
             return snapshot?.disk.map { language.format("共 %@", NotchStatusView.diskSpace($0.total)) }
         case .thermal:
-            return snapshot.map { _ in language.text("系統散熱狀態") }
+            // The state in words, unless the reading already is that.
+            return snapshot.map { language.text($0.temperature == nil ? "系統散熱狀態" : NotchStatusView.thermalLabel($0.thermal)) }
         case .network:
             return language.text("即時速率")
-        case .music, .codex, .timer, .calendar, .keepAwake:
+        case .music, .fans, .codex, .timer, .calendar, .keepAwake:
             return nil
         }
     }

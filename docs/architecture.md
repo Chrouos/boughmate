@@ -32,6 +32,8 @@
 ### 系統狀態
 
 - [SystemStatus](../Sources/Boughmate/SystemStatus.swift) 依可見的系統狀態頁或首頁指標啟停採樣，螢幕睡眠或切換到其他使用者時也會暫停。
+- [Fans](../Sources/Boughmate/Fans.swift) 透過 SMC 讀寫風扇，讀取不需權限，寫入只有 root 可以。轉速和處理器溫度只在畫面有顯示時讀取。溫度是 `Tp` 開頭感測器的平均，沒有這組感測器的機型退回文字狀態。
+- [FanControl](../Sources/Boughmate/FanControl.swift) 在第一次調整風扇時，以系統的密碼視窗用管理員身分啟動同一個執行檔（`--fan-helper`）。輔助程序連回 App 的 Unix socket，App 只接受 root 的連線；它只收「自動」或 0 到 1 的速度，連線一斷就把風扇交回系統並結束。模式寫入後約 0.2 秒才讀得到新值（M1 Pro 實測），所以要等它生效才判斷成敗。不安裝常駐服務，也不輪詢：過熱與喚醒都靠系統通知。以 root 執行的是 App 自己的執行檔，所以能改寫它的程式也能在輸入密碼時取得 root；目前的發行版沒有開發者簽章可供核對。
 - 收合摘要的版面在 [CompactStatusSummary](../Sources/Boughmate/NotchStatusView.swift)，系統狀態指標與 AI 額度共用。
 - 只需定時更新的畫面改用 [SteadySchedule](../Sources/Boughmate/SteadySchedule.swift)，不隨螢幕更新率喚醒。
 

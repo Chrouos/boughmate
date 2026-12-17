@@ -5,6 +5,10 @@ enum Boughmate {
     @MainActor
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments.count == 2, arguments[0] == FanHelper.flag {
+            FanHelper.run(socketPath: arguments[1])
+            return
+        }
         if arguments == [ClaudeUsage.flag] ||
             (arguments.count == 3 && arguments[0] == ClaudeUsage.flag && arguments[1] == ClaudeUsage.chainFlag) {
             ClaudeUsage.runStatusLine(input: FileHandle.standardInput.readDataToEndOfFile(),

@@ -27,6 +27,9 @@
 | 音樂 | `Sources/SystemMedia/SystemMedia.m` | 獨立程序，讀 Now Playing |
 | 系統狀態 | `SystemStatus.swift` | 採樣與格式化，`StatusTone` |
 | 系統狀態 | `NotchStatusView.swift` | 系統狀態頁、收合摘要 `CompactStatusSummary` |
+| 系統狀態 | `Fans.swift` | 透過 SMC 讀寫風扇、讀取處理器溫度 |
+| 系統狀態 | `FanControl.swift` | 風扇設定、以 root 執行的輔助程序 |
+| 系統狀態 | `FanViews.swift` | 系統狀態頁的風扇列、首頁的風扇卡片 |
 | 系統狀態 | `SteadySchedule.swift` | 不跟螢幕更新率的定時更新 |
 | AI 額度 | `CodexUsage.swift` | 透過 `codex app-server` 讀額度，`AIUsageFocus` |
 | AI 額度 | `ClaudeUsage.swift` | 接收 Claude Code 狀態列回報、本機快取 |
@@ -53,6 +56,7 @@
 | `--claude-usage --chain <命令>` | 存下額度後，把同一份輸入交給使用者原本的狀態列命令，輸出和結束碼都用它的 | Claude Code 的 `statusLine`，使用者原本就有狀態列時 |
 | `--claude-notify` | 讀標準輸入的 hook 事件，送給 App | Claude Code 的 hook |
 | `--codex-notify` | 同上 | Codex 的 hook |
+| `--fan-helper <socket>` | 以 root 身分設定風扇，連線中斷就交回系統 | App，輸入管理員密碼後 |
 
 執行檔路徑：
 

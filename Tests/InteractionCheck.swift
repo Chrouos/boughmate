@@ -169,6 +169,12 @@ enum InteractionCheck {
         controller.homeLayout.remove(.cpu)
         controller.homeLayout.remove(.memory)
         check(controller.systemStatus.snapshot == nil, "removing the last status card stops sampling")
+        if controller.fanControl.hasFans {
+            controller.homeLayout.add(.fans)
+            check(controller.systemStatus.snapshot?.fans.isEmpty == false, "the fans card reads the fans")
+            controller.homeLayout.remove(.fans)
+            check(controller.systemStatus.snapshot == nil, "removing the fans card stops reading them")
+        }
         controller.selectedTab = .status
         check(controller.systemStatus.snapshot != nil && controller.lyrics.connection == .off,
               "Status starts sampling and releases the music helper")

@@ -810,7 +810,7 @@ struct NotchView: View {
         case .appManager:
             appManager
         case .status:
-            NotchStatusView(status: controller.systemStatus, language: controller.settingsLanguage)
+            NotchStatusView(status: controller.systemStatus, fanControl: controller.fanControl, language: controller.settingsLanguage)
         case .aiUsage:
             NotchAIUsageView(controller: controller)
         case .timer:

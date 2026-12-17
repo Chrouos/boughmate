@@ -39,7 +39,7 @@ enum DocScreenshots {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "onboarding.completed")
         NSApplication.shared.setActivationPolicy(.accessory)
-        let controller = NotchController(defaults: defaults)
+        let controller = NotchController(defaults: defaults, fanControl: FanControl(hasFans: true))
         controller.settingsLanguage = .english
         controller.motion = .off
         controller.petEnabled = false
@@ -49,7 +49,9 @@ enum DocScreenshots {
             cpu: 0.25, memory: .init(used: 13_636_000_000, total: 17_179_869_184),
             battery: .init(fraction: 0.85, isCharging: false), thermal: .nominal,
             disk: .init(free: 168_460_000_000, total: 494_380_000_000),
-            network: .init(download: 12_400, upload: 3_100)
+            network: .init(download: 12_400, upload: 3_100),
+            fans: [Fan(speed: 2694, minimum: 1200, maximum: 5779), Fan(speed: 2909, minimum: 1200, maximum: 6241)],
+            temperature: 58
         ))
         // A track is playing, so the real media helper is never started.
         controller.lyrics.consume(Data(#"""
@@ -71,7 +73,7 @@ enum DocScreenshots {
 
         let pages: [(NotchTab, NotchBackgroundTheme, CGFloat, CGFloat, String)] = [
             (.home, .classic, 488, NotchHomeView.contentHeight(controller.homeLayout, editing: false), "home.png"),
-            (.status, .classic, 520, NotchStatusView.contentHeight, "status.png"),
+            (.status, .classic, 520, NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans), "status.png"),
             (.aiUsage, .snow, 488, NotchAIUsageView.contentHeight(
                 sessionCount: 0,
                 paceCards: NotchAIUsageView.paceCards(codex: controller.codexSnapshot?.windows ?? [],
