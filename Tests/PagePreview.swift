@@ -102,6 +102,14 @@ enum PagePreview {
         controller.keepAwake.turnOn(for: 3600)
         try await page(.keepAwake, "keep-awake-on.png")
         controller.keepAwake.turnOff()
+        try await page(.shelf, "shelf-empty.png")
+        let shelfFiles = try sampleShelfFiles(in: scratch)
+        controller.shelf.add(shelfFiles)
+        try await page(.shelf, "shelf.png")
+        controller.shelf.removeAll()
+        controller.shelf.add(Array(shelfFiles.prefix(1)))
+        try await page(.shelf, "shelf-one.png")
+        controller.shelf.removeAll()
 
         controller.settingsLanguage = .english
         try await page(.status, "status-en.png")
@@ -110,6 +118,13 @@ enum PagePreview {
         try await page(.timer, "timer-idle-en.png")
         try await page(.keepAwake, "keep-awake-en.png")
         try await page(.appManager, "app-manager-en.png")
+        try await page(.shelf, "shelf-empty-en.png")
+        controller.shelf.add(shelfFiles)
+        try await page(.shelf, "shelf-en.png")
+        controller.shelf.removeAll()
+        controller.settingsLanguage = .japanese
+        try await page(.appManager, "app-manager-ja.png")
+        try await page(.shelf, "shelf-empty-ja.png")
         controller.settingsLanguage = .traditionalChinese
 
         controller.claudeUsageFile = scratch.appendingPathComponent("missing.json")
@@ -125,14 +140,28 @@ enum PagePreview {
                         to: output.appendingPathComponent("settings-calendar.png"))
         print("wrote settings-calendar.png")
 
-        try await collapsedBar(output: output)
+        try await collapsedBar(output: output, scratch: scratch)
         exit(0)
+    }
+
+    /// A picture, a document with a long name, a folder and others, more than fit across the page.
+    private static func sampleShelfFiles(in scratch: URL) throws -> [URL] {
+        let folder = scratch.appendingPathComponent("shelf", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("素材", isDirectory: true),
+                                                withIntermediateDirectories: true)
+        let picture = folder.appendingPathComponent("設計稿-final-v3-最終版.png")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "Resources/AppIcon-transparent.png"), to: picture)
+        let names = ["季度報告.pdf", "notes.txt", "Boughmate-0.4.0-macOS-arm64.zip", "會議記錄 2026-12-18.md",
+                     "budget.xlsx", "demo.mov"]
+        for name in names { try Data(name.utf8).write(to: folder.appendingPathComponent(name)) }
+        return [picture] + names.prefix(2).map { folder.appendingPathComponent($0) }
+            + [folder.appendingPathComponent("素材")] + names.dropFirst(2).map { folder.appendingPathComponent($0) }
     }
 
     /// The collapsed bar needs the real panel, which reads the notch from the screen it is on, so
     /// only the screens attached to this Mac can be shown.
     @MainActor
-    private static func collapsedBar(output: URL) async throws {
+    private static func collapsedBar(output: URL, scratch: URL) async throws {
         let (controller, cleanUp) = makeController()
         defer { cleanUp() }
         controller.compactContent = .status
@@ -174,6 +203,14 @@ enum PagePreview {
         }
         try await shoot("collapsed-meeting-timer-record-\(display).png")
         controller.countdown.reset()
+        controller.shelf.add(try sampleShelfFiles(in: scratch.appendingPathComponent("collapsed")))
+        guard controller.showsCompactShelf else { print("FAIL tray missing"); exit(1) }
+        try await shoot("collapsed-shelf-\(display).png")
+        controller.compactContent = .none
+        controller.thickness = 12
+        try await shoot("collapsed-shelf-thin-\(display).png")
+        controller.thickness = 72
+        try await shoot("collapsed-shelf-thick-\(display).png")
         print("collapsed bar rendered on the \(display) display only; no other screen is attached")
     }
 
@@ -233,6 +270,7 @@ enum PagePreview {
         switch tab {
         case .appManager: NotchView.appManagerWidth
         case .timer, .music, .keepAwake: 440
+        case .shelf: NotchShelfView.width
         case .status: 520
         case .home, .aiUsage, .calendar: 488
         }
@@ -246,6 +284,7 @@ enum PagePreview {
         case .timer: NotchTimerView.contentHeight
         case .calendar: NotchCalendarView.contentHeight
         case .keepAwake: NotchKeepAwakeView.contentHeight
+        case .shelf: NotchShelfView.contentHeight
         case .aiUsage: NotchAIUsageView.contentHeight
         case .status: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans)
         case .music: NotchView.playbackHeight(showsLyrics: false)

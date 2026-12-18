@@ -490,6 +490,8 @@ struct NotchSettingsView: View {
                             isOn: $controller.compactAgentsEnabled)
             captionedToggle(tr("保持喚醒"), tr("保持喚醒開著時顯示咖啡杯，點一下關閉。"),
                             isOn: $controller.compactKeepAwakeEnabled)
+            captionedToggle(tr("檔案暫存"), tr("暫存區有檔案時顯示托盤，點一下打開，拖曳可一次拿走全部。"),
+                            isOn: $controller.compactShelfEnabled)
         }
 
         Section(tr("互動")) {
@@ -519,7 +521,7 @@ struct NotchSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("鍵盤快速鍵"))
                     Text(tr(controller.panelShortcutFailed ? "這組快速鍵無法使用，請換一組。"
-                            : "在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘8 可切換分頁，Esc 可收合。"))
+                            : "在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘8 依序切換分頁，⌘9 切到最後一頁，Esc 可收合。"))
                         .font(.caption)
                         .foregroundStyle(controller.panelShortcutFailed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 }

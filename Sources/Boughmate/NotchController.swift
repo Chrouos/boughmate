@@ -694,9 +694,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var showsCompactAgents: Bool { compactAgentsEnabled && !agentSessions.isEmpty }
     var showsCompactKeepAwake: Bool { compactKeepAwakeEnabled && keepAwake.isOn }
     var showsCompactMeeting: Bool { meetingReminder != nil }
+    var showsCompactShelf: Bool { compactShelfEnabled && !shelf.items.isEmpty }
     var showsCompactLeading: Bool { compactLeadingCount > 0 }
     private var compactLeadingCount: Int {
-        (showsCompactKeepAwake ? 1 : 0) + (showsCompactMeeting ? 1 : 0) + (showsCompactAgents ? 1 : 0)
+        (showsCompactShelf ? 1 : 0) + (showsCompactKeepAwake ? 1 : 0) + (showsCompactMeeting ? 1 : 0) + (showsCompactAgents ? 1 : 0)
             + (showsCompactTimer ? 1 : 0)
             + (showsCompactDisc ? 1 : 0)
     }
@@ -707,6 +708,125 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     let countdown: TimerModel
     /// Keeps the Mac awake for a while, from the menu bar.
     let keepAwake = KeepAwake()
+
+    // MARK: File shelf
+
+    /// Files dropped on the notch to pick up again later.
+    let shelf: FileShelf
+    /// A drag with files is over the panel.
+    @Published private(set) var isFileDragOver = false
+    /// The tab to return to when the panel opened only to take a drop, which closes it again.
+    private var tabBeforeFileDrag: NotchTab?
+    private var fileDragTask: Task<Void, Never>?
+    /// Long enough to ride out the panel resizing under the pointer as it opens.
+    static let fileDragExitDelay: TimeInterval = 0.4
+    /// Long enough to see the files land before a panel opened by the drag closes again.
+    static let fileDropLinger: TimeInterval = 1.2
+
+    /// How far below the top of the screen a file drag opens the shelf. A drag held at the very
+    /// top opens Mission Control's Spaces instead, so the shelf opens on the way up and the files
+    /// are dropped on the open page, clear of the edge.
+    static let fileDragApproachDepth: CGFloat = 160
+    private var fileDragMonitors: [Any] = []
+    /// The drag pasteboard as the mouse button went down: a different count while dragging means
+    /// something is being dragged, which is read once per drag to see whether it holds files.
+    private var dragPasteboardCount = 0
+    private var dragCarriesFiles: Bool?
+
+    /// A drag with files entered or left the panel. Entering opens the shelf, so the files can be
+    /// seen landing; when the panel opened only for the drag, leaving without a drop closes it.
+    func fileDragChanged(_ isOver: Bool) {
+        isFileDragOver = isOver
+        if isOver {
+            openForFileDrag()
+        } else if tabBeforeFileDrag != nil, fileDragTask == nil {
+            // A drop's longer wait, set as the button came up, is not cut short.
+            closeAfterFileDrag(in: Self.fileDragExitDelay)
+        }
+    }
+
+    private func openForFileDrag() {
+        fileDragTask?.cancel()
+        fileDragTask = nil
+        guard selectedTab != .shelf || !isExpanded else { return }
+        if !isExpanded { tabBeforeFileDrag = selectedTab }
+        open(.shelf)
+    }
+
+    /// The area under the notch where a file drag opens the shelf: as wide as the open page and
+    /// reaching `fileDragApproachDepth` down from the top of the screen.
+    private var fileDragApproachZone: NSRect? {
+        guard let panel, let screen = panel.screen else { return nil }
+        let width = max(panel.frame.width, NotchShelfView.width) + 80
+        return NSRect(x: panel.frame.midX - width / 2, y: screen.frame.maxY - Self.fileDragApproachDepth,
+                      width: width, height: Self.fileDragApproachDepth)
+    }
+
+    /// Watches the mouse only while a button is held, so nothing runs between drags. Mouse events
+    /// from other apps need no permission.
+    private func startWatchingFileDrags() {
+        let press = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+            guard let self else { return }
+            self.dragPasteboardCount = NSPasteboard(name: .drag).changeCount
+            self.dragCarriesFiles = nil
+        }
+        let drag = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] _ in
+            self?.followFileDrag(to: NSEvent.mouseLocation)
+        }
+        let release = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+            guard let self else { return }
+            self.dragCarriesFiles = nil
+            if self.tabBeforeFileDrag != nil { self.closeAfterFileDrag(in: Self.fileDropLinger) }
+        }
+        fileDragMonitors = [press, drag, release].compactMap { $0 }
+    }
+
+    private func followFileDrag(to pointer: NSPoint) {
+        if dragCarriesFiles == nil {
+            let pasteboard = NSPasteboard(name: .drag)
+            guard pasteboard.changeCount != dragPasteboardCount else { return }
+            dragCarriesFiles = pasteboard.canReadObject(forClasses: [NSURL.self],
+                                                        options: [.urlReadingFileURLsOnly: true])
+        }
+        guard dragCarriesFiles == true, let zone = fileDragApproachZone else { return }
+        if zone.contains(pointer) {
+            openForFileDrag()
+        } else if tabBeforeFileDrag != nil, fileDragTask == nil, panel?.frame.contains(pointer) != true {
+            closeAfterFileDrag(in: Self.fileDragExitDelay)
+        }
+    }
+
+    /// Puts dropped files on the shelf, and closes a panel the drag opened once they have landed.
+    func receiveDroppedFiles(_ urls: [URL]) {
+        isFileDragOver = false
+        shelf.add(urls)
+        if tabBeforeFileDrag != nil { closeAfterFileDrag(in: Self.fileDropLinger) }
+    }
+
+    private func closeAfterFileDrag(in delay: TimeInterval) {
+        fileDragTask?.cancel()
+        fileDragTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self, !self.isFileDragOver, let tab = self.tabBeforeFileDrag else { return }
+            self.fileDragTask = nil
+            // The pointer stayed on the panel, perhaps to use the files: it closes once it leaves.
+            // A drag still under way near the notch keeps it open too.
+            let pointer = NSEvent.mouseLocation
+            if self.panel?.frame.contains(pointer) == true { return }
+            if NSEvent.pressedMouseButtons & 1 != 0, self.fileDragApproachZone?.contains(pointer) == true { return }
+            self.tabBeforeFileDrag = nil
+            guard self.isExpanded else { return }
+            self.setExpanded(false)
+            self.selectedTab = tab
+        }
+    }
+
+    /// Opening or closing the panel some other way leaves it as the person set it.
+    private func forgetFileDrag() {
+        fileDragTask?.cancel()
+        fileDragTask = nil
+        tabBeforeFileDrag = nil
+    }
 
     /// The coming events, read once a calendar view appears, or at launch for the reminder.
     let calendarModel = CalendarModel()
@@ -1016,6 +1136,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             updatePanelSize()
         }
     }
+    /// Shows a tray left of the collapsed bar while files are on the shelf.
+    @Published var compactShelfEnabled: Bool {
+        didSet {
+            guard compactShelfEnabled != oldValue else { return }
+            defaults.set(compactShelfEnabled, forKey: "notch.compactShelfEnabled")
+            updatePanelSize()
+        }
+    }
     /// Shows the cup left of the collapsed bar while the Mac is kept awake.
     @Published var compactKeepAwakeEnabled: Bool {
         didSet {
@@ -1182,7 +1310,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
     }
 
-    /// Opens and closes the panel from any app. When it opens the panel, Esc and ⌘1–⌘8 work in the
+    /// Opens and closes the panel from any app. When it opens the panel, Esc and ⌘1–⌘9 work in the
     /// panel too; opening it by pointer leaves those keys to the frontmost app.
     @Published var panelShortcut: PanelShortcut {
         didSet {
@@ -1196,9 +1324,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var hotKeys: GlobalHotKeys?
     private static let toggleHotKeyID: UInt32 = 1
     private static let escapeHotKeyID: UInt32 = 2
-    /// Home, every app pinned, and App Manager: one key per tab the selector can show.
-    private static let tabKeyCodes = Array([kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6,
-                                            kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9].prefix(NotchTab.apps.count + 2))
+    /// ⌘1–⌘8 reach the tabs in order and ⌘9 the last one, App Manager, as in a browser: with every
+    /// app pinned the selector holds more tabs than there are digits.
+    private static let tabKeyCodes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6,
+                                      kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
     private static let tabHotKeyIDs = tabKeyCodes.indices.map { UInt32(11 + $0) }
 
     /// The tabs in the expanded panel's selector, in order.
@@ -1227,8 +1356,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hotKeys.register(id: Self.escapeHotKeyID, code: kVK_Escape, modifiers: 0) { [weak self] in self?.handleEscape() }
         for (index, id) in Self.tabHotKeyIDs.enumerated() {
             hotKeys.register(id: id, code: Self.tabKeyCodes[index], modifiers: cmdKey) { [weak self] in
-                guard let self, index < self.selectorTabs.count else { return }
-                self.selectedTab = self.selectorTabs[index]
+                guard let self else { return }
+                let tabs = self.selectorTabs
+                if index == Self.tabKeyCodes.count - 1, let last = tabs.last {
+                    self.selectedTab = last
+                } else if index < tabs.count {
+                    self.selectedTab = tabs[index]
+                }
             }
         }
     }
@@ -1271,6 +1405,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             ?? NotchTab.defaultPinnedApps
         homeShowsCodex = defaults.object(forKey: "home.ai.codex") as? Bool ?? true
         countdown = TimerModel(defaults: defaults)
+        shelf = FileShelf(defaults: defaults)
         homeShowsClaude = defaults.object(forKey: "home.ai.claude") as? Bool ?? true
         homeAIFocus = AIUsageFocus(rawValue: defaults.string(forKey: "home.ai.focus") ?? "") ?? .recent
         meetingReminderEnabled = defaults.object(forKey: Self.meetingReminderKey) as? Bool ?? true
@@ -1305,6 +1440,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         statusHeightPreference = CGFloat(savedStatusHeight).clamped(to: Self.compactStatusHeightRange)
         compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
         compactKeepAwakeEnabled = (defaults.object(forKey: "notch.compactKeepAwakeEnabled") as? Bool) ?? true
+        compactShelfEnabled = (defaults.object(forKey: "notch.compactShelfEnabled") as? Bool) ?? true
         lyricsEnabled = (defaults.object(forKey: Self.lyricsPreferenceKey) as? Bool) ?? false
         preferredDisplayID = defaults.string(forKey: "notch.preferredDisplayID")
         let savedWidth = defaults.object(forKey: "notch.widthAdjustment") as? Double ?? 0
@@ -1359,6 +1495,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         calendarModel.onChange = { [weak self] in self?.updateMeetingReminder() }
         keepAwake.onChange = { [weak self] in
+            guard let self else { return }
+            self.objectWillChange.send()
+            if !self.isExpanded { self.updatePanelSize() }
+        }
+        shelf.onCountChange = { [weak self] in
             guard let self else { return }
             self.objectWillChange.send()
             if !self.isExpanded { self.updatePanelSize() }
@@ -1440,6 +1581,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if meetingReminderEnabled && CalendarModel.currentAccess() == .granted { calendarModel.activate() }
         hotKeys = GlobalHotKeys()
         registerPanelShortcut()
+        startWatchingFileDrags()
         statusMenu = StatusMenu(controller: self)
         updatePanelObservation()
         updateFullScreenState()
@@ -1464,6 +1606,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         approvalServer?.stop()
         fanControl.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        fileDragMonitors.forEach(NSEvent.removeMonitor)
         agentSessionExpiry?.cancel()
         quotaResetTask?.cancel()
         meetingReminderTask?.cancel()
@@ -1558,6 +1701,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func toggle() {
         hoverTask?.cancel()
+        forgetFileDrag()
         setExpanded(!isExpanded)
     }
 
@@ -1594,6 +1738,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if !expanded {
             isEditingHome = false
             releasePanelKeys()
+            forgetFileDrag()
         }
         updatePanelObservation()
         if expanded {
@@ -1754,6 +1899,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hoverTask?.cancel()
         hoverTask = nil
         updateAutoHide(pointer: NSEvent.mouseLocation)
+        if !isInside, tabBeforeFileDrag != nil, fileDragTask == nil, !isFileDragOver {
+            closeAfterFileDrag(in: Self.fileDragExitDelay)
+        }
         guard isInside else {
             if showsSupplementalStatus { setSupplementalStatus(false) }
             return
@@ -1885,6 +2033,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         case .keepAwake:
             pageWidth = 440
             pageHeight = NotchKeepAwakeView.contentHeight
+        case .shelf:
+            pageWidth = NotchShelfView.width
+            pageHeight = NotchShelfView.contentHeight
         case .aiUsage:
             pageWidth = 488
             pageHeight = NotchAIUsageView.contentHeight(

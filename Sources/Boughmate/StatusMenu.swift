@@ -86,7 +86,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 }
 
 /// A menu item that runs a closure.
-private final class ActionItem: NSMenuItem {
+final class ActionItem: NSMenuItem {
     private let run: () -> Void
 
     init(_ title: String, key: String = "", isOn: Bool = false, run: @escaping () -> Void) {

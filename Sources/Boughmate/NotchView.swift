@@ -176,11 +176,12 @@ struct NotchView: View {
         case .timer: NotchTimerView.tint
         case .calendar: NotchCalendarView.tint
         case .keepAwake: CompactKeepAwakeButton.tint
+        case .shelf: NotchShelfView.tint
         default: NotchStatusView.tint
         }
     }
     static let headerHeight: CGFloat = 56
-    static let appManagerWidth: CGFloat = 480
+    static let appManagerWidth: CGFloat = 540
     static let appManagerHeight: CGFloat = 100
     static let idleMusicHeight: CGFloat = 56
     private static let lyricHeight: CGFloat = 41
@@ -265,6 +266,11 @@ struct NotchView: View {
                 let diameter = controller.compactDiscDiameter
                 // The record comes last so it keeps its place against the bar.
                 HStack(spacing: controller.compactDiscGap) {
+                    if controller.showsCompactShelf {
+                        CompactShelfButton(shelf: controller.shelf, language: language, diameter: diameter) {
+                            controller.open(.shelf)
+                        }
+                    }
                     if controller.showsCompactKeepAwake {
                         CompactKeepAwakeButton(keepAwake: controller.keepAwake, language: language, diameter: diameter)
                     }
@@ -375,6 +381,12 @@ struct NotchView: View {
                         .frame(width: controller.petWidth, height: max(rowHeight, controller.petDiameter), alignment: .trailing)
                 }
             }
+        }
+        // Files dropped anywhere on the panel, collapsed or open, go on the shelf.
+        .onDrop(of: FileDrop.types, isTargeted: Binding(get: { controller.isFileDragOver },
+                                                         set: controller.fileDragChanged)) { providers in
+            FileDrop.load(providers, then: controller.receiveDroppedFiles)
+            return true
         }
         .contextMenu {
             Button(language.text("設定⋯"), action: controller.showSettings)
@@ -832,6 +844,9 @@ struct NotchView: View {
             NotchCalendarView(controller: controller)
         case .keepAwake:
             NotchKeepAwakeView(keepAwake: controller.keepAwake, language: controller.settingsLanguage)
+        case .shelf:
+            NotchShelfView(shelf: controller.shelf, language: controller.settingsLanguage,
+                           isTargeted: controller.isFileDragOver)
         case .music:
             if controller.lyrics.track == nil {
                 idleMusicView
@@ -896,7 +911,7 @@ struct NotchView: View {
     }
 
     private var appManager: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             ForEach(NotchTab.apps, id: \.self) { app in
                 let pinned = controller.pinnedApps.contains(app)
                 let pinLabel = language.format(pinned ? "取消釘選%@" : "釘選%@", pinName(app))

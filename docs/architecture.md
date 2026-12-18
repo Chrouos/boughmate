@@ -13,7 +13,7 @@
 - [NotchBackground](../Sources/Boughmate/NotchBackground.swift) 在展開與收合時套用背景主題，沿用面板外形和定位。
 - 偏好保存在 `UserDefaults`，包含顯示器、收合尺寸、背景主題、首頁配置、通知與語言。[SettingsLanguage](../Sources/Boughmate/SettingsLanguage.swift) 提供面板、選單與設定共用的字串。
 - [HoverHighlight](../Sources/Boughmate/HoverHighlight.swift) 是面板控制項共用的游標回饋。面板以環境值告知是否關閉動態，關閉或開啟「減少動態」時不播放過場。
-- [GlobalHotKeys](../Sources/Boughmate/GlobalHotKeys.swift) 以 Carbon 熱鍵註冊開關面板的快速鍵，不需要輔助使用權限。Esc 與 ⌘1–⌘8 只在用快速鍵打開面板時註冊，避免攔截其他 App 的按鍵。
+- [GlobalHotKeys](../Sources/Boughmate/GlobalHotKeys.swift) 以 Carbon 熱鍵註冊開關面板的快速鍵，不需要輔助使用權限。Esc 與 ⌘1–⌘9 只在用快速鍵打開面板時註冊，避免攔截其他 App 的按鍵。
 - [FullScreenDetector](../Sources/Boughmate/FullScreenDetector.swift) 在切換 Space 或 App 時讀取視窗層級與位置，判斷全螢幕 App 是否蓋住面板所在的螢幕，不做輪詢。
 - [LoginItem](../Sources/Boughmate/LoginItem.swift) 透過 `SMAppService` 管理登入時開啟，只在打包好的 App 可用。
 
@@ -46,6 +46,12 @@
 - [AgentApproval](../Sources/Boughmate/AgentApproval.swift) 讓 `PermissionRequest` hook 透過只有使用者能連的 Unix socket 把請求交給 App，等瀏海上的允許或拒絕再印出助理要的回答；App 沒開、功能關閉、會議中或逾時都印出 `{}`，交回助理自己詢問。Claude Code 的 hook 同時追蹤工作階段紀錄，在終端機答覆後就離開。
 - [HookSetup](../Sources/Boughmate/HookSetup.swift) 把 hook 與 statusLine 合併寫入助理的設定檔：保留其他內容、取代舊的 Boughmate 項目、先備份原檔，無法解析的檔案不動；也提供可複製的設定。
 
+### 檔案暫存
+
+- [FileShelf](../Sources/Boughmate/FileShelf.swift) 保存暫存區的檔案路徑與書籤，存在 `UserDefaults` 的 `shelf.items`，不複製檔案。打開頁面時解析書籤，跟上改名或搬走的檔案，並移除已刪除或在垃圾桶裡的檔案。不監看檔案。
+- 拖出檔案用 AppKit 的 `NSDraggingSession`，因為 SwiftUI 的拖曳一次只能帶一個項目，也不回報結果。拖曳結束約 1 秒後檢查原路徑，檔案不在了就當作已移走，從暫存區移除。
+- 面板整體接受檔案拖放。拖到螢幕最上緣會叫出「指揮中心」，所以控制器另外用全域的滑鼠按下、拖曳、放開監聽：拖曳中的內容含檔案、游標進到瀏海下方 160 點內時，先展開檔案暫存頁。只有按住滑鼠時才收到事件，每次拖曳只讀一次拖曳剪貼簿。因拖曳而展開的面板在放下或離開後收合，並回到原本的分頁。
+
 ### 計時器與提示音
 
 - [CountdownTimer](../Sources/Boughmate/TimerModel.swift) 只記錄結束時間，由 `TimerModel` 的一個工作睡到時間到為止，不逐秒計算。
@@ -77,7 +83,7 @@
 | 內建寵物與翻譯 | `Resources/Pets/` 與 `Resources/Localization/`，建置時複製到 App |
 | 文件 | `docs/`，各功能說明在 `docs/module/`；自訂寵物以內建雪雀 `Resources/Pets/snowSparrow.json` 為範本 |
 | 本機編譯產物、Swift 模組快取與打包產物 | `.build/`、`.build/module-cache/` 與 `.build/releases/`，由 Git 忽略 |
-| 首頁配置、App 偏好與進行中的倒數 | macOS `UserDefaults` |
+| 首頁配置、App 偏好、進行中的倒數與檔案暫存的位置 | macOS `UserDefaults` |
 | 狀態趨勢與本次讀到的 Codex 額度 | App 程序記憶體 |
 | 最近一次 Claude Code 額度回報 | `~/Library/Application Support/Boughmate/claude-usage.json` |
 | 自訂寵物 | `~/Library/Application Support/Boughmate/Pets/` |

@@ -288,7 +288,7 @@
 "全螢幕 App 或影片蓋住這個螢幕時收到頂端。滑鼠移到上緣中央或收到通知時再出現。" = "Tucks the panel away while a full-screen app or video covers this display. It returns when the pointer reaches the top center or a notification arrives.";
 "鍵盤快速鍵" = "Keyboard Shortcut";
 "這組快速鍵無法使用，請換一組。" = "This shortcut is unavailable. Choose another.";
-"在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘8 可切換分頁，Esc 可收合。" = "Opens and closes the panel from any app. After opening it this way, press ⌘1–⌘8 to switch tabs or Esc to collapse it.";
+"在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘8 依序切換分頁，⌘9 切到最後一頁，Esc 可收合。" = "Opens and closes the panel from any app. After opening it this way, press ⌘1–⌘8 to switch tabs in order, ⌘9 for the last tab, or Esc to collapse it.";
 "Boughmate 住在螢幕頂端的瀏海。點一下展開，右鍵或選單列圖示可回到設定。" = "Boughmate lives in the notch at the top of your screen. Click it to open the panel. Right-click it or use the menu bar icon to come back to Settings.";
 "已允許" = "Allowed";
 "開啟系統設定" = "Open System Settings";
@@ -476,3 +476,16 @@
 "Boughmate 需要管理員權限才能調整風扇轉速。結束 App 後，風扇會交回系統控制。" = "Boughmate needs administrator access to set the fan speed. macOS takes the fans back when you quit the app.";
 "沒有取得管理員權限" = "No admin access";
 "已中斷，按「自動」交回" = "Stopped. Click Automatic";
+"檔案暫存" = "Shelf";
+"放開就暫放在這裡" = "Let go to keep it here";
+"把檔案拖到瀏海暫放" = "Drag files onto the notch to keep them here";
+"之後再拖到別的資料夾或 App。檔案留在原處，這裡只記住位置。" = "Drag them to another folder or app later. Files stay where they are; the shelf only remembers where.";
+"%d 個檔案" = "%d files";
+"拖曳可一次拿走全部" = "Drag to take them all at once";
+"全部清除" = "Clear All";
+"從暫存區移除" = "Remove from Shelf";
+"在 Finder 中顯示" = "Show in Finder";
+"打開" = "Open";
+"暫存區有檔案時顯示托盤，點一下打開，拖曳可一次拿走全部。" = "Shows a tray while files are on the shelf. Click it to open the shelf, or drag it to take every file.";
+"1 個檔案" = "1 file";
+"暫存 %@，按一下打開，拖曳可一次拿走全部" = "%@ on the shelf. Click to open, or drag to take them all";
