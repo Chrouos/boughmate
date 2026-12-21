@@ -38,7 +38,7 @@ final class CameraMirror: NSObject, ObservableObject {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(cameraDisconnected(_:)),
                                                name: AVCaptureDevice.wasDisconnectedNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(sessionFailed),
+        NotificationCenter.default.addObserver(self, selector: #selector(sessionFailed(_:)),
                                                name: AVCaptureSession.runtimeErrorNotification, object: nil)
     }
 
@@ -109,7 +109,11 @@ final class CameraMirror: NSObject, ObservableObject {
     }
 
     /// A camera that fails while running stops; leaving the page and coming back tries again.
-    @objc private nonisolated func sessionFailed() {
+    /// Unplugging the camera in use also reports an error, which is left to `cameraDisconnected`
+    /// so it does not stop the camera that took over.
+    @objc private nonisolated func sessionFailed(_ notification: Notification) {
+        let error = notification.userInfo?[AVCaptureSessionErrorKey] as? AVError
+        guard error?.code != .deviceWasDisconnected else { return }
         Task { @MainActor [weak self] in
             guard let self, self.wantsVideo else { return }
             self.activation += 1
