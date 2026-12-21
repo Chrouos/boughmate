@@ -29,6 +29,7 @@ Boughmate puts music, Mac status, and AI usage at the top of your screen. Open i
 - **AI Usage** — Codex and Claude Code limits as rings, plus notifications when an agent finishes, and Allow or Deny right from the notch when it needs approval. [Setup](docs/module/ai.md)
 - **Timer and Keep Awake** — countdowns, focus sessions, and keeping the Mac awake for a set time. [Timer](docs/module/timer.md)
 - **Shelf** — drop files on the notch, then drag them to another folder or app. [Shelf](docs/module/shelf.md)
+- **Mirror** — check how you look before a call. The camera runs only while the page is open. [Mirror](docs/module/mirror.md)
 - **Calendar** — the next event with a Join button, and a heads-up before it starts.
 - **Pixel pet** — sleeps, hops while agents work, and carries your notifications. [Pet](docs/module/pet.md)
 - **Your way** — built-in or external display, click or hover, keyboard shortcut, four background themes.

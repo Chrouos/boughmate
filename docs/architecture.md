@@ -52,6 +52,13 @@
 - 拖出檔案用 AppKit 的 `NSDraggingSession`，因為 SwiftUI 的拖曳一次只能帶一個項目，也不回報結果。拖曳結束約 1 秒後檢查原路徑，檔案不在了就當作已移走，從暫存區移除。
 - 面板整體接受檔案拖放。拖到螢幕最上緣會叫出「指揮中心」，所以控制器另外用全域的滑鼠按下、拖曳、放開監聽：拖曳中的內容含檔案、游標進到瀏海下方 160 點內時，先展開檔案暫存頁。只有按住滑鼠時才收到事件，每次拖曳只讀一次拖曳剪貼簿。因拖曳而展開的面板在放下或離開後收合，並回到原本的分頁。
 
+### 鏡子
+
+- [CameraMirror](../Sources/Boughmate/CameraMirror.swift) 持有一個 `AVCaptureSession`，狀態只有關閉、啟動中、畫面中、沒有權限、找不到相機五種。控制器在 `updatePanelObservation()` 依面板展開、目前分頁是鏡子、螢幕醒著三個條件決定開關，頁面本身不開關相機。
+- `startRunning` 與 `stopRunning` 會卡住呼叫的執行緒，所以 session 只在自己的序列佇列上設定、啟動和停止。每次開關都有編號，權限詢問或啟動在離開頁面後才回來時直接忽略，不會打開相機。
+- 沒有 `NSCameraUsageDescription` 的程式一碰相機就會被 macOS 結束。檢查程式沒有 Info.plist，所以這時不碰相機，直接當作找不到相機。`run.sh` 與 `package-release.sh` 的 Info.plist 都有這段說明。
+- 預覽用 `AVCaptureVideoPreviewLayer`，關掉自動鏡像並固定左右翻轉。拔掉正在用的相機時改用系統偏好的下一台；執行中出錯就停下，回到頁面時再試。
+
 ### 計時器與提示音
 
 - [CountdownTimer](../Sources/Boughmate/TimerModel.swift) 只記錄結束時間，由 `TimerModel` 的一個工作睡到時間到為止，不逐秒計算。
