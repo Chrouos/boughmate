@@ -1570,6 +1570,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(receiveClaudeUsage(_:)), name: ClaudeUsage.updated, object: nil
         )
+        for name in [Self.screenLocked, Self.screenUnlocked] {
+            DistributedNotificationCenter.default().addObserver(
+                self, selector: #selector(workspaceVisibilityChanged(_:)), name: name, object: nil
+            )
+        }
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
@@ -1647,16 +1652,25 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             (!isExpanded && observesCompactMusic)
     }
 
-    /// The displays are off, or another user has the session, so nothing on screen can show a reading.
+    /// The displays are off, the screen is locked, or another user has the session, so nothing on
+    /// screen can show a reading.
     @Published private var areScreensAsleep = false
+    @Published private var isScreenLocked = false
     @Published private var isSessionInactive = false
-    var canReadPanel: Bool { !areScreensAsleep && !isSessionInactive }
+    var canReadPanel: Bool { !areScreensAsleep && !isScreenLocked && !isSessionInactive }
 
-    @objc private func workspaceVisibilityChanged(_ notification: Notification) {
+    /// Posted by the system when the screen locks and unlocks, which neither sleeps the displays
+    /// nor resigns the session.
+    static let screenLocked = Notification.Name("com.apple.screenIsLocked")
+    static let screenUnlocked = Notification.Name("com.apple.screenIsUnlocked")
+
+    @objc func workspaceVisibilityChanged(_ notification: Notification) {
         let couldRead = canReadPanel
         switch notification.name {
         case NSWorkspace.screensDidSleepNotification: areScreensAsleep = true
         case NSWorkspace.screensDidWakeNotification: areScreensAsleep = false
+        case Self.screenLocked: isScreenLocked = true
+        case Self.screenUnlocked: isScreenLocked = false
         case NSWorkspace.sessionDidResignActiveNotification: isSessionInactive = true
         case NSWorkspace.sessionDidBecomeActiveNotification: isSessionInactive = false
         default: return

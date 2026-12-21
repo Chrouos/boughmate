@@ -69,6 +69,11 @@ enum InteractionCheck {
         check(controller.mirror.state == .off, "the mirror turns the camera off while the displays sleep")
         workspace.post(name: NSWorkspace.screensDidWakeNotification, object: NSWorkspace.shared)
         check(controller.mirror.state != .off, "and asks for it again when they wake on the open page")
+        // Posting the real lock notification would tell every app on the Mac the screen locked.
+        controller.workspaceVisibilityChanged(Notification(name: NotchController.screenLocked))
+        check(controller.mirror.state == .off, "the mirror turns the camera off while the screen is locked")
+        controller.workspaceVisibilityChanged(Notification(name: NotchController.screenUnlocked))
+        check(controller.mirror.state != .off, "and asks for it again when it unlocks on the open page")
         controller.toggle()
         controller.selectedTab = .home
         check(menuItem("同步歌詞（LRCLIB）")?.state == .off, "status menu offers lyrics with opt-in off")
