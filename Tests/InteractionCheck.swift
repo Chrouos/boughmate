@@ -195,7 +195,8 @@ enum InteractionCheck {
         check(panel.frame.height > idleFrame.height && panel.frame.maxY == idleFrame.maxY,
               "playback expands the idle music page")
         controller.selectedTab = .appManager
-        check(panel.frame.height < homeFrame.height, "app manager fits its single row")
+        check(panel.frame.height == controller.cameraInset + NotchView.headerHeight + NotchView.appManagerHeight &&
+              NotchView.appManagerHeight > 2 * 84, "app manager grows to fit every row of tiles")
         let managerFrame = panel.frame
         controller.selectedTab = .aiUsage
         check(panel.frame.height > managerFrame.height && panel.frame.maxY == managerFrame.maxY,

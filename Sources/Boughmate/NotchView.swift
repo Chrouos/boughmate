@@ -182,8 +182,16 @@ struct NotchView: View {
         }
     }
     static let headerHeight: CGFloat = 56
-    static let appManagerWidth: CGFloat = 540
-    static let appManagerHeight: CGFloat = 100
+    /// App Manager wraps its tiles into rows of this many, so each tile keeps its full size.
+    static let appManagerColumns = 4
+    private static let appTileWidth: CGFloat = 104
+    private static let appTileHeight: CGFloat = 84
+    private static let appTileSpacing: CGFloat = 10
+    private static let appManagerRows = (NotchTab.apps.count + appManagerColumns - 1) / appManagerColumns
+    static let appManagerWidth = CGFloat(appManagerColumns) * appTileWidth
+        + CGFloat(appManagerColumns - 1) * appTileSpacing + 24
+    static let appManagerHeight = CGFloat(appManagerRows) * appTileHeight
+        + CGFloat(appManagerRows - 1) * appTileSpacing + 16
     static let idleMusicHeight: CGFloat = 56
     private static let lyricHeight: CGFloat = 41
     private static let playbackSpacing: CGFloat = 10
@@ -914,7 +922,9 @@ struct NotchView: View {
     }
 
     private var appManager: some View {
-        HStack(spacing: 10) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.appTileWidth), spacing: Self.appTileSpacing),
+                                 count: Self.appManagerColumns),
+                  alignment: .leading, spacing: Self.appTileSpacing) {
             ForEach(NotchTab.apps, id: \.self) { app in
                 let pinned = controller.pinnedApps.contains(app)
                 let pinLabel = language.format(pinned ? "取消釘選%@" : "釘選%@", pinName(app))
@@ -932,8 +942,7 @@ struct NotchView: View {
                             Text(language.text(app.title))
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                         }
-                        .frame(maxWidth: 104)
-                        .frame(height: 84)
+                        .frame(width: Self.appTileWidth, height: Self.appTileHeight)
                         .hoverHighlight(tile, tint: tint, resting: 0.09, hover: 0.08)
                         .overlay { tile.strokeBorder(tint.opacity(0.18)).allowsHitTesting(false) }
                     }

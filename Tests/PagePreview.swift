@@ -98,6 +98,12 @@ enum PagePreview {
         try await page(.calendar, "calendar-quiet-week.png")
         controller.calendarModel.showSample(sampleAgenda())
         try await page(.appManager, "app-manager.png")
+        // Every app pinned fills the selector to its ten tabs, over the narrowest grid page.
+        let pinnedBefore = controller.pinnedApps
+        for app in NotchTab.apps where !controller.pinnedApps.contains(app) { controller.togglePinnedApp(app) }
+        try await page(.appManager, "app-manager-all-pinned.png")
+        try await page(.mirror, "mirror-all-pinned.png")
+        for app in NotchTab.apps where !pinnedBefore.contains(app) { controller.togglePinnedApp(app) }
         try await page(.keepAwake, "keep-awake.png")
         controller.keepAwake.turnOn(for: 3600)
         try await page(.keepAwake, "keep-awake-on.png")
