@@ -142,6 +142,8 @@ private final class CaptureSession: @unchecked Sendable {
                    let input = try? AVCaptureDeviceInput(device: camera), session.canAddInput(input) {
                     session.addInput(input)
                 }
+                // 720p is sharp enough for the small preview and costs less than the default.
+                session.sessionPreset = session.canSetSessionPreset(.hd1280x720) ? .hd1280x720 : .high
                 session.commitConfiguration()
             }
             if !session.inputs.isEmpty, !session.isRunning { session.startRunning() }
