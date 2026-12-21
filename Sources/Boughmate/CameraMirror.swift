@@ -6,13 +6,13 @@ import SwiftUI
 /// is on screen: the controller turns it on and off from what is visible, and nothing is recorded.
 @MainActor
 final class CameraMirror: NSObject, ObservableObject {
-    enum State: Equatable {
+    enum State {
         case off, starting, live, denied, noCamera
     }
 
     @Published private(set) var state: State = .off
     /// The Mirror page is on screen, so the camera should be running.
-    private(set) var wantsVideo = false
+    private var wantsVideo = false
     /// Counts each turn on and off, so an answer that arrives after the page was left is ignored.
     private var activation = 0
     /// Made the first time the camera is wanted, so a Mac that never opens the page never loads it.
