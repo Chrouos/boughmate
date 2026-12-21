@@ -128,7 +128,10 @@ private final class CaptureSession: @unchecked Sendable {
 
     func run(cameraID: String, then report: @escaping @Sendable (_ isRunning: Bool) -> Void) {
         queue.async { [self] in
-            if (session.inputs.first as? AVCaptureDeviceInput)?.device.uniqueID != cameraID {
+            // A camera unplugged and plugged back in comes back as a new device with the same ID,
+            // and the old one never reconnects.
+            let current = (session.inputs.first as? AVCaptureDeviceInput)?.device
+            if current?.uniqueID != cameraID || current?.isConnected != true {
                 session.beginConfiguration()
                 session.inputs.forEach(session.removeInput)
                 if let camera = AVCaptureDevice(uniqueID: cameraID),
