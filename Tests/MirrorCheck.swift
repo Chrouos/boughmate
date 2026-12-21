@@ -31,7 +31,11 @@ enum MirrorCheck {
         controller.selectedTab = .mirror
         precondition(mirror.state == .noCamera, "coming back asks again")
         controller.toggle()
-        precondition(mirror.state == .off, "collapsing the panel turns the camera off")
+        precondition(mirror.state == .off && controller.selectedTab == .timer,
+                     "collapsing the panel turns the camera off and returns to the page before the mirror")
+        controller.toggle()
+        precondition(mirror.state == .off, "opening the panel again leaves the camera off")
+        controller.toggle()
         controller.open(.mirror)
         precondition(mirror.state == .noCamera, "opening straight to the mirror asks for the camera")
         controller.toggle()

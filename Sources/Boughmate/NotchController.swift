@@ -1203,6 +1203,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var selectedTab: NotchTab = .home {
         didSet {
             guard selectedTab != oldValue else { return }
+            if selectedTab == .mirror { tabBeforeMirror = oldValue }
             isEditingHome = false
             updatePanelObservation()
             if isExpanded && !isResizingForToggle {
@@ -1210,6 +1211,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             }
         }
     }
+    /// The page collapsing returns to from the Mirror, so opening the panel later, even by
+    /// hovering, never turns the camera on: only choosing the Mirror does.
+    private var tabBeforeMirror: NotchTab = .home
     var tabTransitionDuration: TimeInterval {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : motion.duration(expanding: false)
     }
@@ -1754,6 +1758,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         if !expanded {
             isEditingHome = false
+            // The panel is already collapsing, so the page switch does not resize it.
+            if selectedTab == .mirror { selectedTab = tabBeforeMirror }
             releasePanelKeys()
             forgetFileDrag()
         }
