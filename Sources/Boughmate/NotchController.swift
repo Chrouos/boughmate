@@ -708,6 +708,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     let countdown: TimerModel
     /// Keeps the Mac awake for a while, from the menu bar.
     let keepAwake = KeepAwake()
+    /// The camera on the Mirror page, running only while that page is on screen.
+    let mirror = CameraMirror()
 
     // MARK: File shelf
 
@@ -1680,6 +1682,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                }, includesFans: statusIsVisible || homeKinds.contains(.fans),
                                includesTemperature: statusIsVisible || homeKinds.contains(.thermal) ||
                                    (!isExpanded && showsStatusSummary && displayedCompactMetrics.contains(.thermal)))
+        mirror.setActive(isExpanded && selectedTab == .mirror && canReadPanel)
         lyrics.setLyricsEnabled(lyricsEnabled)
         if observesPlayback {
             if lyrics.connection == .off { lyrics.start() }
@@ -2036,6 +2039,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         case .shelf:
             pageWidth = NotchShelfView.width
             pageHeight = NotchShelfView.contentHeight
+        case .mirror:
+            pageWidth = NotchMirrorView.width
+            pageHeight = NotchMirrorView.contentHeight
         case .aiUsage:
             pageWidth = 488
             pageHeight = NotchAIUsageView.contentHeight(

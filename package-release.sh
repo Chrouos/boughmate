@@ -70,6 +70,8 @@ cat > "$app/Contents/Info.plist" <<EOF
     <true/>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Boughmate shows your next event, the time left and its meeting link. Events are read on this Mac only.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Boughmate shows your camera in the notch as a mirror. Video stays on this Mac and is never recorded.</string>
 </dict>
 </plist>
 EOF

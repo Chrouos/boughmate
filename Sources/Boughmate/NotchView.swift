@@ -177,6 +177,7 @@ struct NotchView: View {
         case .calendar: NotchCalendarView.tint
         case .keepAwake: CompactKeepAwakeButton.tint
         case .shelf: NotchShelfView.tint
+        case .mirror: NotchMirrorView.tint
         default: NotchStatusView.tint
         }
     }
@@ -847,6 +848,8 @@ struct NotchView: View {
         case .shelf:
             NotchShelfView(shelf: controller.shelf, language: controller.settingsLanguage,
                            isTargeted: controller.isFileDragOver)
+        case .mirror:
+            NotchMirrorView(mirror: controller.mirror, language: controller.settingsLanguage)
         case .music:
             if controller.lyrics.track == nil {
                 idleMusicView

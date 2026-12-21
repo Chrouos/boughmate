@@ -110,6 +110,8 @@ enum PagePreview {
         controller.shelf.add(Array(shelfFiles.prefix(1)))
         try await page(.shelf, "shelf-one.png")
         controller.shelf.removeAll()
+        // The preview carries no camera usage description, so the page shows its no-camera line.
+        try await page(.mirror, "mirror-no-camera.png")
 
         controller.settingsLanguage = .english
         try await page(.status, "status-en.png")
@@ -122,9 +124,11 @@ enum PagePreview {
         controller.shelf.add(shelfFiles)
         try await page(.shelf, "shelf-en.png")
         controller.shelf.removeAll()
+        try await page(.mirror, "mirror-no-camera-en.png")
         controller.settingsLanguage = .japanese
         try await page(.appManager, "app-manager-ja.png")
         try await page(.shelf, "shelf-empty-ja.png")
+        try await page(.mirror, "mirror-no-camera-ja.png")
         controller.settingsLanguage = .traditionalChinese
 
         controller.claudeUsageFile = scratch.appendingPathComponent("missing.json")
@@ -271,6 +275,7 @@ enum PagePreview {
         case .appManager: NotchView.appManagerWidth
         case .timer, .music, .keepAwake: 440
         case .shelf: NotchShelfView.width
+        case .mirror: NotchMirrorView.width
         case .status: 520
         case .home, .aiUsage, .calendar: 488
         }
@@ -285,6 +290,7 @@ enum PagePreview {
         case .calendar: NotchCalendarView.contentHeight
         case .keepAwake: NotchKeepAwakeView.contentHeight
         case .shelf: NotchShelfView.contentHeight
+        case .mirror: NotchMirrorView.contentHeight
         case .aiUsage: NotchAIUsageView.contentHeight
         case .status: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans)
         case .music: NotchView.playbackHeight(showsLyrics: false)

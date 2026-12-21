@@ -489,3 +489,8 @@
 "暫存區有檔案時顯示托盤，點一下打開，拖曳可一次拿走全部。" = "Shows a tray while files are on the shelf. Click it to open the shelf, or drag it to take every file.";
 "1 個檔案" = "1 file";
 "暫存 %@，按一下打開，拖曳可一次拿走全部" = "%@ on the shelf. Click to open, or drag to take them all";
+"鏡子" = "Mirror";
+"相機預覽" = "Camera preview";
+"正在打開相機" = "Turning on the camera";
+"Boughmate 沒有使用相機的權限。請在系統設定的「隱私權與安全性 → 相機」允許。" = "Boughmate can't use the camera. Allow it in System Settings → Privacy & Security → Camera.";
+"找不到相機" = "No camera found";

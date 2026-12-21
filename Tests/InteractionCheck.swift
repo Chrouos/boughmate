@@ -63,6 +63,14 @@ enum InteractionCheck {
         check(openMenu().first?.title == "收合面板", "the panel item follows the panel")
         controller.toggle()
         await checkKeepAwake(controller, item: { menuItem("保持喚醒") }, choose: choose, check: check)
+        controller.open(.mirror)
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.post(name: NSWorkspace.screensDidSleepNotification, object: NSWorkspace.shared)
+        check(controller.mirror.state == .off, "the mirror turns the camera off while the displays sleep")
+        workspace.post(name: NSWorkspace.screensDidWakeNotification, object: NSWorkspace.shared)
+        check(controller.mirror.state != .off, "and asks for it again when they wake on the open page")
+        controller.toggle()
+        controller.selectedTab = .home
         check(menuItem("同步歌詞（LRCLIB）")?.state == .off, "status menu offers lyrics with opt-in off")
         choose(menuItem("同步歌詞（LRCLIB）"))
         check(controller.lyricsEnabled && menuItem("同步歌詞（LRCLIB）")?.state == .on, "lyrics menu enables lyrics")
