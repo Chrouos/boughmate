@@ -27,6 +27,18 @@ enum FullScreenCheck {
         precondition(!covers([]), "an empty desktop is not full screen")
         let panel = FullScreenDetector.Window(ownerPID: app, layer: 3, bounds: screen)
         precondition(!covers([panel]), "floating panels do not count as full-screen windows")
+
+        // The space each display shows decides, whichever app is active on the other one.
+        func display(_ id: String, type: Int) -> [String: Any] {
+            ["Display Identifier": id, "Current Space": ["type": type]]
+        }
+        let two = [display("video", type: 4), display("desk", type: 0)]
+        precondition(FullScreenDetector.showsFullScreenSpace(display: "video", in: two) &&
+                     !FullScreenDetector.showsFullScreenSpace(display: "desk", in: two),
+                     "only the display showing the full-screen space is covered")
+        precondition(FullScreenDetector.showsFullScreenSpace(display: "desk", in: [display("Main", type: 4)]),
+                     "displays sharing their spaces are covered together")
+        precondition(!FullScreenDetector.showsFullScreenSpace(display: "video", in: []), "without an answer nothing is covered")
         print("Full-screen checks passed")
     }
 }

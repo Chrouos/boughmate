@@ -1986,11 +1986,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private static let screenNumber = NSDeviceDescriptionKey("NSScreenNumber")
 
-    private func persistentID(for displayNumber: NSNumber) -> String? {
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayNumber.uint32Value)?.takeRetainedValue() else { return nil }
-        return CFUUIDCreateString(nil, uuid) as String
-    }
-
     /// The screen the panel is on.
     private var currentScreen: NSScreen? {
         guard let displayID else { return nil }
@@ -2003,7 +1998,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         displayOptionsByNumber.removeAll(keepingCapacity: true)
         let options: [DisplayOption] = screens.enumerated().compactMap { index, screen in
             guard let number = screen.deviceDescription[Self.screenNumber] as? NSNumber,
-                  let id = persistentID(for: number) else { return nil }
+                  let id = FullScreenDetector.persistentID(for: number) else { return nil }
             let name = screen.localizedName
             let title = nameCounts[name, default: []].count > 1
                 ? settingsLanguage.format("%@（螢幕 %@）", name, "\(index + 1)") : name
