@@ -20,6 +20,8 @@ enum InteractionCheck {
         defaults.set(false, forKey: "calendar.meetingReminder")
         // Checks send many notices; keep them silent.
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
+        // Agents at work on this Mac must not reach the checks, nor the checks' notices a running app.
+        NotchNotice.agentEvent = Notification.Name("Boughmate.check." + UUID().uuidString)
         let controller = NotchController(defaults: defaults)
         controller.petEnabled = false
         controller.autoHide = false

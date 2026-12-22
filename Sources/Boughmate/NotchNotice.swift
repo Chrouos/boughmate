@@ -67,7 +67,8 @@ struct NotchNotice: Equatable {
         source.rawValue + ":" + (id.split(separator: ":", maxSplits: 1).first.map(String.init) ?? id)
     }
 
-    static let agentEvent = Notification.Name("local.boughmate.codex.completed")
+    /// Every hook on this Mac posts here; the checks use a name of their own to hear only themselves.
+    static var agentEvent = Notification.Name("local.boughmate.codex.completed")
     static let projectNameLimit = 80
 
     /// The last path component of the agent's working folder, or nil when there is none to show.
