@@ -55,6 +55,7 @@ enum LyricsCheck {
         precondition(playback.connection == .helperUnavailable)
         precondition(playback.track == nil && playback.lyrics == nil)
         checkPlaybackClock()
+        checkLinesFromPieces()
         try await checkSlowMediaKeepsTrack()
         checkArtworkIsDownscaled()
         try await checkLookupLifecycle()
@@ -79,6 +80,23 @@ enum LyricsCheck {
         precondition(playback.position(at: twoSecondsLater) == 5, "Paused snapshots do not advance")
     }
 
+    /// A pipe cuts lines anywhere, including between the bytes of one character.
+    private static func checkLinesFromPieces() {
+        let text = Data("第一行\n\nsecond\nunfinished".utf8)
+        for size in 1...text.count {
+            var buffer = LineBuffer()
+            var lines: [Data] = []
+            for start in stride(from: 0, to: text.count, by: size) {
+                lines += buffer.append(text[start..<min(start + size, text.count)])
+            }
+            precondition(lines == ["第一行", "", "second"].map { Data($0.utf8) }, "Pieces of \(size) bytes")
+            precondition(buffer.append(Data("\n".utf8)) == [Data("unfinished".utf8)])
+        }
+        var buffer = LineBuffer()
+        precondition(buffer.append(Data(count: LineBuffer.limit + 1)).isEmpty)
+        precondition(buffer.append(Data("next\n".utf8)) == [Data("next".utf8)], "An oversized line is dropped")
+    }
+
     /// Large artwork is decoded once at a small size instead of keeping the full bitmap on the main thread.
     @MainActor private static func checkArtworkIsDownscaled() {
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 800, bitsPerSample: 8,
@@ -89,8 +107,10 @@ enum LyricsCheck {
             "type": "nowPlaying", "title": "Cover", "artist": "Artist", "duration": 60, "elapsed": 1,
             "artworkKey": "cover", "artwork": png.base64EncodedString()
         ])
-        let packet = LyricsPlayback.parse(line)
-        precondition(packet?.artwork.map { max($0.width, $0.height) } == LyricsPlayback.artworkPixelSize)
+        guard case .nowPlaying(_, let cover) = MediaPacket.parse(line), let image = cover.image else {
+            preconditionFailure("The cover must decode")
+        }
+        precondition(max(image.width, image.height) == MediaPacket.coverPixelSize)
         let playback = LyricsPlayback()
         playback.consume(line)
         precondition(playback.track?.title == "Cover" && playback.artwork != nil)
@@ -158,7 +178,7 @@ enum LyricsCheck {
         playback.retryLyrics()
         try await waitUntil { requests["Retry"] != nil }
         requests.removeValue(forKey: "Retry")?.resume(returning: TimedLyrics("[00:01.00]Current line"))
-        try await waitUntil { playback.status == .ready }
+        try await waitUntil { playback.lyrics != nil }
         precondition(playback.lyrics?.line(at: 3) == "Current line")
 
         try play("Disabled")

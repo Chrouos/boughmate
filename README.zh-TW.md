@@ -81,7 +81,7 @@ bash Tests/run.sh --headless
 
 ## 授權
 
-原創核心採用 [MIT 授權](LICENSE)。歌詞實作的授權仍待確認，暫不適用，詳見[開源授權說明](docs/open-source.md)。
+採用 [MIT 授權](LICENSE)。第三方素材與較早版本的範圍見[開源授權說明](docs/open-source.md)。
 
 ## 支持
 

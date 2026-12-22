@@ -20,7 +20,7 @@ Boughmate 是住在 MacBook 瀏海位置的 macOS 選單列 App。它用 AppKit 
 - 版本：Early Preview。最近一個預覽版是 `v0.2.0-preview.1`（2026-12-10），之後又有 24 個 commit 還沒發版。
 - 平台：macOS 14 以上。預覽版只提供 Apple Silicon 的 ZIP，沒有經過 Apple 公證。
 - 規模：`Sources/Boughmate/` 有 40 個 Swift 檔，約 14,300 行。最大的是 `NotchController.swift`（約 2,030 行）。
-- 授權：原創核心採 MIT。`Sources/Boughmate/Lyrics.swift` 的來源還沒確認，暫時排除在 MIT 之外。
+- 授權：原創程式碼採 MIT。歌詞程式碼在 2026-12-22 重寫後納入，細節見[開源授權](../open-source.md)。
 
 要重新計算規模，執行：
 

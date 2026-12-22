@@ -83,7 +83,7 @@ Thanks to [Dynamic Ledge](https://github.com/shandilyaswagat/dynamic_ledge) for 
 
 ## License
 
-The original core is [MIT](LICENSE). The lyrics implementation is excluded while its licensing is under review; see [licensing scope](docs/open-source.md).
+[MIT](LICENSE). See [licensing scope](docs/open-source.md) for third-party material and earlier versions.
 
 ## Support
 

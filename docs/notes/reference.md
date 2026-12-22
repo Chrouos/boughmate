@@ -22,7 +22,10 @@
 | 首頁 | `HomeMetricCard.swift` | 依空間顯示的指標卡片 |
 | 首頁 | `CardPieces.swift` | 各張卡片共用的圖示、進度條和一格寬版面 |
 | 首頁 | `HomeGalleryWheelScroll.swift` | 小工具預覽的捲動 |
-| 音樂 | `Lyrics.swift` | 媒體橋接生命週期、播放指令、歌詞查詢與對時 |
+| 音樂 | `LyricsPlayback.swift` | 目前的曲目、封面、歌詞與對時 |
+| 音樂 | `MediaBridge.swift` | 媒體橋接程序與播放指令 |
+| 音樂 | `NowPlaying.swift` | 解析橋接回報的曲目與封面 |
+| 音樂 | `Lyrics.swift` | LRC 解析與 LRCLIB 查詢 |
 | 音樂 | `SpinningDisc.swift` | Core Animation 轉動的唱片 |
 | 音樂 | `Sources/SystemMedia/SystemMedia.m` | 獨立程序，讀 Now Playing |
 | 系統狀態 | `SystemStatus.swift` | 採樣與格式化，`StatusTone` |

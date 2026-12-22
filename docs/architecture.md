@@ -25,7 +25,9 @@
 ### 音樂與歌詞
 
 - [SystemMedia](../Sources/SystemMedia/SystemMedia.m) 在獨立程序中讀取 macOS 的 Now Playing 狀態，並用 JSON 行向主程式回報。
-- [LyricsPlayback](../Sources/Boughmate/Lyrics.swift) 管理橋接生命週期、播放指令、歌詞查詢與對時。
+- [MediaBridge](../Sources/Boughmate/MediaBridge.swift) 啟動這個程序、傳送播放指令，並把收到的資料接回完整的行。[NowPlaying](../Sources/Boughmate/NowPlaying.swift) 解析每一行。
+- [Lyrics](../Sources/Boughmate/Lyrics.swift) 解析 LRC 歌詞，並向 LRCLIB 查詢。
+- [LyricsPlayback](../Sources/Boughmate/LyricsPlayback.swift) 保存目前的曲目、封面與歌詞，決定何時啟停橋接、查詢歌詞和清除曲目。
 - 媒體橋接依可見頁面、收合內容、唱片或同步歌詞的需求啟停。LRCLIB 查詢由同步歌詞開關控制。
 - 收合時的唱片由 [SpinningDisc](../Sources/Boughmate/SpinningDisc.swift) 交給 Core Animation 轉動，不逐格重繪。
 

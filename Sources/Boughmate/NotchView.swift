@@ -1006,12 +1006,12 @@ struct NotchView: View {
                 if let duration = playback.track?.duration, duration > 0 {
                     if controller.lyricsEnabled {
                         AnimatedLyricLine(
-                            line: playback.status == .ready ? line : playback.lyricsMessage.map(language.text),
-                            style: playback.status == .ready ? controller.lyricTransition : .off,
+                            line: playback.lyrics != nil ? line : playback.lyricsMessage.map(language.text),
+                            style: playback.lyrics != nil ? controller.lyricTransition : .off,
                             height: Self.lyricHeight,
                             alignment: .leading
                         )
-                        .foregroundStyle(playback.status == .ready ? .white : .secondary)
+                        .foregroundStyle(playback.lyrics != nil ? .white : .secondary)
                         .font(.system(size: 16, weight: .medium))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)

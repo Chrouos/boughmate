@@ -37,7 +37,7 @@
 
 ## 媒體橋接放在獨立程序
 
-`Sources/SystemMedia/SystemMedia.m` 是 Objective-C 程式，在獨立程序裡讀 macOS 的 Now Playing 狀態，用一行一個 JSON 回報給主程式。`Lyrics.swift` 的 `LyricsPlayback` 管這個程序的生命週期、播放指令、歌詞查詢和對時。
+`Sources/SystemMedia/SystemMedia.m` 是 Objective-C 程式，在獨立程序裡讀 macOS 的 Now Playing 狀態，用一行一個 JSON 回報給主程式。`MediaBridge.swift` 啟動這個程序並傳送播放指令，`NowPlaying.swift` 解析回報，`Lyrics.swift` 解析和查詢歌詞，`LyricsPlayback.swift` 保存目前的曲目、封面和歌詞。
 
 放在獨立程序的原因是它用到 MediaRemote 私有介面。macOS 更新可能改掉這個介面，獨立出來可以讓主程式不受影響。
 
