@@ -48,7 +48,7 @@
 
 ## 開始使用
 
-**下載：**到 [Releases](https://github.com/Chrouos/boughmate/releases) 下載 `Boughmate-…-macOS-arm64.zip`（Apple Silicon），解壓縮後把 `Boughmate.app` 拖到「應用程式」。測試版尚未經 Apple 公證，第一次開啟時 macOS 可能會警告。[Apple 支援](https://support.apple.com/zh-hk/102445)
+**下載：**到 [Releases](https://github.com/Chrouos/boughmate/releases) 下載 `Boughmate-…-macOS-arm64.zip`（Apple Silicon），解壓縮後把 `Boughmate.app` 拖到「應用程式」。測試版尚未經 Apple 公證，第一次開啟時 macOS 會阻擋：先打開一次，再到「系統設定 → 隱私權與安全性」按「強制打開」。更新後可能要再做一次。[Apple 支援](https://support.apple.com/zh-hk/102445)
 
 **從原始碼啟動**（需要 Xcode Command Line Tools）：
 
