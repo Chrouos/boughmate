@@ -25,14 +25,14 @@ Boughmate puts music, Mac status, and AI usage at the top of your screen. Open i
 
 - **Home** — drag widgets onto a grid, then move and resize them.
 - **Music** — playback controls, a spinning record, and synced lyrics. [Lyrics](docs/module/lyrics.md)
-- **Status** — CPU, memory, battery, heat, disk, and network, in full or as a collapsed summary. [Status](docs/module/status.md)
+- **Status** — CPU, memory, battery, heat, disk, and network, in full or as a collapsed summary, plus fan speed on Macs with fans. [Status](docs/module/status.md)
 - **AI Usage** — Codex and Claude Code limits as rings, plus notifications when an agent finishes, and Allow or Deny right from the notch when it needs approval. [Setup](docs/module/ai.md)
-- **Timer and Keep Awake** — countdowns, focus sessions, and keeping the Mac awake for a set time. [Timer](docs/module/timer.md)
+- **Timer and Keep Awake** — countdowns and focus sessions with a banner when time is up, and keeping the Mac awake for a set time. [Timer](docs/module/timer.md)
 - **Shelf** — drop files on the notch, then drag them to another folder or app. [Shelf](docs/module/shelf.md)
 - **Mirror** — check how you look before a call. The camera runs only while the page is open. [Mirror](docs/module/mirror.md)
-- **Calendar** — the next event with a Join button, and a heads-up before it starts.
+- **Calendar** — the next event with a Join button, and a heads-up before it starts. Choose which calendars to show.
 - **Pixel pet** — sleeps, hops while agents work, and carries your notifications. [Pet](docs/module/pet.md)
-- **Your way** — built-in or external display, click or hover, keyboard shortcut, four background themes.
+- **Your way** — built-in or external display, click or hover, keyboard shortcut, four background themes, and hiding over full-screen apps.
 
 The feature guides are in Traditional Chinese.
 
@@ -67,6 +67,10 @@ Click the panel to open it; click again or press Esc to collapse it. Open **Sett
 Everything stays on your Mac, with these exceptions and permissions:
 
 - Synced lyrics (off by default) send the track title and artist to LRCLIB.
+- Opening Settings → General asks GitHub for the latest version.
+- Codex limits are read through the Codex CLI on your Mac, which contacts OpenAI.
+- Calendar and Mirror ask for Calendar and Camera access when you first use them. Events are never uploaded, and video is never recorded.
+- Setting the fan speed asks for an administrator password.
 - Esc from another app needs Accessibility permission, unless you opened the panel with the keyboard shortcut.
 - Music info comes from the private MediaRemote interface, which can change with macOS updates.
 
