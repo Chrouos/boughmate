@@ -143,8 +143,9 @@ struct NotchNotices {
 
     @discardableResult
     mutating func receive(_ notice: NotchNotice) -> Bool {
+        // Codex names approvals by turn, so one that matches an unread approval is a later request.
         guard !completedIDs.contains(notice.turnID), visible?.badgeID != notice.badgeID,
-              unread?.badgeID != notice.badgeID, !waiting.contains(where: { $0.badgeID == notice.badgeID })
+              notice.kind == .approval || unread?.badgeID != notice.badgeID, !waiting.contains(where: { $0.badgeID == notice.badgeID })
         else { return false }
         if notice.kind != .approval {
             completedIDs.append(notice.turnID)

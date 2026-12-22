@@ -31,6 +31,13 @@ enum NotificationCheck {
         precondition(approvals.receive(second))
         precondition(approvals.unread == nil && approvals.visible == second)
         precondition(!approvals.receive(approval))
+        // Codex names an approval by its turn, so a second one in the same turn looks the same. The
+        // first was answered in the agent's own window, which no event reports.
+        var repeated = NotchNotices()
+        precondition(repeated.receive(approval) && !repeated.receive(approval), "one request is not announced twice")
+        repeated.expire()
+        precondition(repeated.receive(approval) && repeated.visible == approval && repeated.unread == nil,
+                     "a later approval in the same turn comes back on show")
         let sameIDFromClaude = NotchNotice(id: second.id, source: .claude, date: .now)
         precondition(approvals.receive(sameIDFromClaude) && approvals.visible == sameIDFromClaude)
         var claude = NotchNotices()
