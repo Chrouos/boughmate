@@ -814,7 +814,7 @@ struct NotchHomeView: View {
                         HStack(spacing: 7) {
                             aiIcon(lead, tone: .unavailable)
                             cardLabels(title: lead?.source.fullName ?? language.text("AI 額度"),
-                                       value: entries.isEmpty ? "—" : codexStatus, tone: .unavailable)
+                                       value: lead.map(statusText) ?? "—", tone: .unavailable)
                         }
                     } else if height >= 105, width >= 100 {
                         VStack(alignment: .leading, spacing: height >= 160 ? 10 : 7) {
@@ -929,7 +929,7 @@ struct NotchHomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(entries.isEmpty ? language.text("AI 額度") : entries.map { entry in
-                    ([entry.source.fullName] + (entry.windows.isEmpty ? [codexStatus]
+                    ([entry.source.fullName] + (entry.windows.isEmpty ? [statusText(entry)]
                         : entry.windows.map { format.accessibilitySummary($0, now: context.date) })).joined(separator: ", ")
                 }.joined(separator: "; "))
             }
@@ -1009,6 +1009,12 @@ struct NotchHomeView: View {
         }
         .frame(height: 5)
         .accessibilityHidden(true)
+    }
+
+    /// What to say for a service without a current reading. Claude Code is listed only once it has
+    /// reported, so an empty one means every window it reported has reset.
+    private func statusText(_ entry: AIEntry) -> String {
+        entry.source == .codex ? codexStatus : language.text("讀值已過期")
     }
 
     private var codexStatus: String {

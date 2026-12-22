@@ -1225,7 +1225,7 @@ struct PlaybackProgress: View {
         let remaining = Duration.seconds(max(0, duration - shownPosition).rounded(.up))
             .formatted(.time(pattern: .minuteSecond))
         return HStack(spacing: 9) {
-            if showsTimes { Text(elapsed).frame(width: 34, alignment: .leading) }
+            if showsTimes { Text(elapsed).fixedSize().frame(minWidth: 34, alignment: .leading) }
             GeometryReader { geometry in
                 let width = geometry.size.width
                 let fraction = min(1, max(0, shownPosition / duration))
@@ -1252,7 +1252,7 @@ struct PlaybackProgress: View {
                 }
             }
             .frame(height: trackHeight)
-            if showsTimes { Text("−" + remaining).frame(width: 36, alignment: .trailing) }
+            if showsTimes { Text("−" + remaining).fixedSize().frame(minWidth: 36, alignment: .trailing) }
         }
         .font(.system(size: 10, weight: .medium).monospacedDigit())
         .foregroundStyle(.white.opacity(0.66))
