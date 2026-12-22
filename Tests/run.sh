@@ -39,15 +39,43 @@ for source in Sources/Boughmate/*.swift; do
         app_sources+=("$source")
     fi
 done
-
+swift_checks=()
 for check in "$@"; do
-    executable="$build_dir/$check"
+    if [[ "$check" != SystemMediaCheck ]]; then
+        swift_checks+=("$check")
+    fi
+done
+
+# The app is compiled once, as a library that every check links, instead of again for each check.
+if [[ ${#swift_checks[@]} -gt 0 ]]; then
+    swiftc -target "$target" -module-cache-path .build/module-cache -parse-as-library \
+        -j "$(sysctl -n hw.ncpu)" -enable-testing -module-name BoughmateApp \
+        -emit-module -emit-module-path "$build_dir/BoughmateApp.swiftmodule" \
+        -emit-library -static -o "$build_dir/libBoughmateApp.a" "${app_sources[@]}"
+fi
+
+# Checks import the app from a copy; #sourceLocation keeps errors pointing at the file in Tests.
+compile_check() {
+    local copy="$build_dir/$1+App.swift"
+    {
+        echo '@testable import BoughmateApp'
+        echo "#sourceLocation(file: \"Tests/$1.swift\", line: 1)"
+        cat "Tests/$1.swift"
+    } > "$copy"
+    swiftc -target "$target" -module-cache-path .build/module-cache -parse-as-library \
+        -I "$build_dir" -L "$build_dir" -lBoughmateApp "$copy" -o "$build_dir/$1"
+}
+export -f compile_check
+export build_dir target
+if [[ ${#swift_checks[@]} -gt 0 ]]; then
+    printf '%s\n' "${swift_checks[@]}" | xargs -P 4 -I{} bash -c 'set -euo pipefail; compile_check "$1"' _ {}
+fi
+
+# Checks run one at a time: they share the screen, the notification centre and the preferences folder.
+for check in "$@"; do
     if [[ "$check" == SystemMediaCheck ]]; then
         xcrun clang -target "$target" -fobjc-arc -framework Foundation \
-            Tests/SystemMediaCheck.m -o "$executable"
-    else
-        swiftc -target "$target" -module-cache-path .build/module-cache -parse-as-library \
-            "${app_sources[@]}" "Tests/$check.swift" -o "$executable"
+            Tests/SystemMediaCheck.m -o "$build_dir/$check"
     fi
-    "$executable"
+    "$build_dir/$check"
 done

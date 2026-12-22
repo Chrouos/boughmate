@@ -18,9 +18,9 @@
 
 ## 跑測試
 
-測試不是 XCTest，是一組各自編譯的小程式，直接呼叫 App 的程式碼。
+測試不是 XCTest，是一組小程式，直接呼叫 App 的程式碼。`Tests/run.sh` 把 App 編譯一次成程式庫，每個檢查各自編譯後連結它，再依序執行。
 
-- 在已登入的桌面跑全部：`bash Tests/run.sh`。包含視窗互動和動畫檢查，約 10 分鐘。
+- 在已登入的桌面跑全部：`bash Tests/run.sh`。包含視窗互動和動畫檢查，約 1 分半（2026-12-22 在 M1 Pro 實測 86 秒）。
 - 只跑不需要視窗的部分（CI 跑的就是這組）：`bash Tests/run.sh --headless`。
 - 只跑某幾個：`bash Tests/run.sh CodexUsageCheck LocalizationCheck`。
 
