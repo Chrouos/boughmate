@@ -201,6 +201,17 @@ enum ApprovalCheck {
         }
         precondition(run.output == AgentApproval.output(.pass) && run.closes == [true])
 
+        // An older copy of the app quitting leaves the newer one's socket alone.
+        let sharedPath = path + ".shared"
+        let olderCopy = try require(ApprovalServer(path: sharedPath))
+        let newerCopy = try require(ApprovalServer(path: sharedPath))
+        olderCopy.stop()
+        let reached = LocalSocket.connect(to: sharedPath)
+        precondition(reached != nil, "the newer copy still answers")
+        if let reached { close(reached) }
+        newerCopy.stop()
+        precondition(!FileManager.default.fileExists(atPath: sharedPath), "the last copy cleans up its socket")
+
         // Questions and plans never wait; they arrive as news.
         run = roundTrip(.claude, input: input("AskUserQuestion", [:]), server: server, path: path) { _ in }
         precondition(run.output == AgentApproval.output(.pass) && run.requests.isEmpty && run.posted == 1)

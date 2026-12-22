@@ -372,6 +372,8 @@ final class ApprovalServer {
 
     let path: String
     private let listener: Int32
+    /// The socket file this server made. A newer copy of the app replaces it with its own.
+    private let socketFile: ino_t?
     private let acceptSource: DispatchSourceRead
     private var connections: [Int: Connection] = [:]
     private var nextID = 1
@@ -380,6 +382,7 @@ final class ApprovalServer {
         guard let fd = LocalSocket.listen(at: path) else { return nil }
         self.path = path
         listener = fd
+        socketFile = LocalSocket.fileID(at: path)
         acceptSource = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
         acceptSource.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.acceptAll() }
@@ -391,7 +394,7 @@ final class ApprovalServer {
     func stop() {
         for id in Array(connections.keys) { drop(id) }
         acceptSource.cancel()
-        unlink(path)
+        if let socketFile, LocalSocket.fileID(at: path) == socketFile { unlink(path) }
     }
 
     /// Sends the answer and lets the hook go.

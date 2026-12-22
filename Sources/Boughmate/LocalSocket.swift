@@ -34,6 +34,12 @@ enum LocalSocket {
         return fd
     }
 
+    /// Tells one socket file from another made later at the same path.
+    static func fileID(at path: String) -> ino_t? {
+        var attributes = stat()
+        return stat(path, &attributes) == 0 ? attributes.st_ino : nil
+    }
+
     static func connect(to path: String) -> Int32? {
         guard var address = address(path) else { return nil }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
