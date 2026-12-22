@@ -32,8 +32,9 @@ mkdir -p "$app/Contents/Resources/docs"
 cp LICENSE "$app/Contents/Resources/"
 cp docs/open-source.md "$app/Contents/Resources/docs/"
 cp -R "$build_dir/Pets" "$build_dir/Localization" "$app/Contents/Resources/"
-cp "$build_dir/Boughmate" "$build_dir/libBoughmateMedia.dylib" \
-    "$build_dir/AppIcon.png" "$app/Contents/MacOS/"
+cp "$build_dir/AppIcon.png" "$app/Contents/Resources/"
+# codesign treats every file in MacOS as code, so only executables and libraries go there.
+cp "$build_dir/Boughmate" "$build_dir/libBoughmateMedia.dylib" "$app/Contents/MacOS/"
 
 iconset="$staging_dir/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -77,6 +78,9 @@ cat > "$app/Contents/Info.plist" <<EOF
 EOF
 
 plutil -lint "$app/Contents/Info.plist"
+codesign --force --sign - "$app/Contents/MacOS/libBoughmateMedia.dylib"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" "$staging_dir/$artifact_name.zip"
 
 output_dir="$(mktemp -d "$release_dir/$artifact_name.XXXXXXXX")"
