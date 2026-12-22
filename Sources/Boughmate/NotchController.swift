@@ -119,7 +119,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
     /// Sessions with a turn under way, by "source:session". A session whose end event never
     /// arrives (the agent was killed, or no Interrupt hook is registered) is dropped
-    /// `agentSessionTimeout` after its turn started so the pet can rest.
+    /// `agentSessionTimeout` after its last event so the pet can rest.
     @Published private(set) var agentSessions: [String: AgentSession] = [:] {
         didSet {
             // The AI usage page lists the sessions, so its height follows their number.
@@ -431,7 +431,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Drops sessions that outlived the timeout, then waits for the next one to expire.
     func expireAgentSessions(now: Date = .now) {
-        let expired = agentSessions.values.filter { now.timeIntervalSince($0.started) >= Self.agentSessionTimeout }.map(\.id)
+        let expired = agentSessions.values.filter { now.timeIntervalSince($0.lastEvent) >= Self.agentSessionTimeout }.map(\.id)
         guard !expired.isEmpty else { return }
         for key in expired {
             agentSessions[key] = nil
@@ -443,7 +443,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func scheduleAgentSessionExpiry() {
         agentSessionExpiry?.cancel()
         agentSessionExpiry = nil
-        guard let oldest = agentSessions.values.map(\.started).min() else { return }
+        guard let oldest = agentSessions.values.map(\.lastEvent).min() else { return }
         let delay = max(1, oldest.addingTimeInterval(Self.agentSessionTimeout).timeIntervalSinceNow)
         agentSessionExpiry = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }

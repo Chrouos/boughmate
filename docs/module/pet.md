@@ -17,7 +17,7 @@
 | `walk` | 雙腳跳步 | 左右搖擺 | 四腳踏步 | Codex 或 Claude Code 有任一工作階段正在處理。`UserPromptSubmit` hook 開始，`Stop`、`SessionEnd` 或 Codex 的 `Interrupt` hook 結束。 | 直到所有工作階段都結束。 |
 | `sleep` | 閉眼縮身睡覺 | 縮身呼吸 | 蜷縮睡覺 | 以上都不符合，也就是閒置時。 | 持續到其他條件成立。 |
 
-要讓寵物跟著助理工作，需另外註冊 `UserPromptSubmit` 與 `SessionEnd` hook，設定方式見 [開啟 Codex 或 Claude Code 通知](ai.md#開啟-codex-或-claude-code-通知)。若助理被強制結束、沒送出結束事件，工作狀態會在開始 3 小時後自動清除。
+要讓寵物跟著助理工作，需另外註冊 `UserPromptSubmit` 與 `SessionEnd` hook，設定方式見 [開啟 Codex 或 Claude Code 通知](ai.md#開啟-codex-或-claude-code-通知)。若助理被強制結束、沒送出結束事件，工作狀態會在最後一個事件的 3 小時後自動清除。
 
 寵物不會自己讀取系統狀態，只看面板正在顯示的讀值，以免額外耗電。因此 `run` 與電量 10% 以下的 `sleep` 只在收合摘要顯示系統狀態，或展開的首頁、系統狀態頁顯示系統讀值時生效；磁碟空間只在畫面有顯示磁碟時判斷。螢幕睡眠時讀值暫停，寵物回到工作或閒置的動作。
 
