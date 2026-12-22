@@ -839,7 +839,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private static let remindedEventKey = "calendar.remindedEvent"
     private static let meetingReminderLeadKey = "calendar.meetingReminderLead"
     /// How long the banner under the bar stays before the badge beside it carries on alone.
-    static let meetingBannerDuration: TimeInterval = 30
+    static let eventBannerDuration: TimeInterval = 30
 
     @Published var meetingReminderEnabled: Bool {
         didSet {
@@ -911,7 +911,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         meetingBanner = event
         revealAndPosition()
         meetingBannerTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(Self.meetingBannerDuration)) } catch { return }
+            do { try await Task.sleep(for: .seconds(Self.eventBannerDuration)) } catch { return }
             self?.dismissMeetingBanner()
         }
     }
@@ -933,9 +933,48 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Clicking the countdown beside the bar opens its page; a finished one is dismissed on the way.
     func showTimer() {
-        // A finished focus stays, so the page offers the break or the next focus.
-        if countdown.timer.state == .finished, countdown.timer.focus == nil { countdown.reset() }
+        acknowledgeTimer()
         open(.timer)
+    }
+
+    // MARK: Timer banner
+
+    /// Whether the banner that says time is up is due, for the first half minute.
+    @Published private(set) var timerBannerIsDue = false
+    private var timerBannerTask: Task<Void, Never>?
+
+    /// A meeting about to start goes first, and so does a request the notch can answer, since the
+    /// agent waits only so long. The bell beside the bar shows meanwhile.
+    var showsTimerBanner: Bool { timerBannerIsDue && meetingBanner == nil && visiblePendingApproval == nil }
+
+    /// A chime alone is missed when it plays in headphones nobody wears, so the bar says it too.
+    private func showTimerBanner() {
+        timerBannerTask?.cancel()
+        timerBannerIsDue = true
+        revealAndPosition()
+        timerBannerTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(Self.eventBannerDuration)) } catch { return }
+            self?.hideTimerBanner()
+        }
+    }
+
+    private func hideTimerBanner() {
+        timerBannerTask?.cancel()
+        timerBannerTask = nil
+        guard timerBannerIsDue else { return }
+        timerBannerIsDue = false
+        revealAndPosition()
+    }
+
+    /// Clicking the banner puts it away, and the bell of a plain timer with it.
+    func dismissTimerBanner() {
+        acknowledgeTimer()
+        hideTimerBanner()
+    }
+
+    /// Clears a finished plain timer. A finished focus stays, to offer the break or the next focus.
+    private func acknowledgeTimer() {
+        if countdown.timer.state == .finished, countdown.timer.focus == nil { countdown.reset() }
     }
 
     /// Opens the panel on one page, as clicking the record or the countdown beside the bar does.
@@ -1516,8 +1555,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         countdown.onFinish = { [weak self] in
             self?.sounds.play(.timer)
-            self?.peek()
+            self?.showTimerBanner()
         }
+        countdown.onAcknowledge = { [weak self] in self?.hideTimerBanner() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -1626,6 +1666,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         quotaResetTask?.cancel()
         meetingReminderTask?.cancel()
         meetingBannerTask?.cancel()
+        timerBannerTask?.cancel()
         noticeTimeout?.cancel()
         noticeLifetimeTask?.cancel()
         cancelNoticeExit()
@@ -1862,7 +1903,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private var keepsRevealed: Bool {
-        isExpanded || notices.visible != nil || meetingBanner != nil || (!autoHide && !tucksForFullScreen)
+        isExpanded || notices.visible != nil || meetingBanner != nil || timerBannerIsDue || (!autoHide && !tucksForFullScreen)
     }
 
     /// Briefly shows a tucked notch so size adjustments are visible on the real panel.
@@ -2117,7 +2158,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         } else if let pending = visiblePendingApproval, approvalCardShown?.connection != pending.connection {
             approvalCardShown = (pending.connection, .now)
         }
-        let showsBanner = !isExpanded && (meetingBanner != nil || notices.isReviewing || closingNotice != nil ||
+        let showsBanner = !isExpanded && (meetingBanner != nil || showsTimerBanner || notices.isReviewing || closingNotice != nil ||
                                          showsApprovalCard ||
                                          (automaticNoticeBanner && notices.visible.map { !$0.isQuiet } == true))
         let baseWidth = mainWidth + compactDiscSpace

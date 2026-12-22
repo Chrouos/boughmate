@@ -329,6 +329,13 @@ struct NotchView: View {
                                          height: controller.noticeBannerHeight))
                     .id("meeting:" + meeting.id)
                     .padding(.leading, controller.compactDiscSpace)
+            } else if controller.noticeBannerSpace > 0, !controller.isResizingForToggle, controller.showsTimerBanner {
+                timerBanner(controller.countdown.timer)
+                    .modifier(NoticeDrop(style: noticeStyle, isLeaving: false,
+                                         exitDuration: controller.noticeExitDuration,
+                                         height: controller.noticeBannerHeight))
+                    .id("timer")
+                    .padding(.leading, controller.compactDiscSpace)
             } else if controller.noticeBannerSpace > 0, !controller.isResizingForToggle,
                let notice = controller.closingNotice ?? controller.notices.visible {
                 let pending = controller.closingNotice == nil ? controller.visiblePendingApproval : nil
@@ -804,28 +811,62 @@ struct NotchView: View {
                     .layoutPriority(3)
                 }
             }
-            .lineLimit(1)
-            .padding(.leading, 5 * scale)
             .padding(.trailing, (event.meeting == nil ? 10 : 4) * scale)
-            .frame(width: min(controller.noticeBannerWidth,
-                              max(0, controller.shapeSize.width - controller.compactDiscSpace)),
-                   height: controller.noticeBannerHeight)
-            .background(.black, in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(
-                    LinearGradient(colors: [event.color.opacity(0.9), tint.opacity(0.7)], startPoint: .leading, endPoint: .trailing),
-                    lineWidth: 1.2 * max(1, scale))
-            }
-            .shadow(color: tint.opacity(0.35), radius: 6 * scale, y: 1)
-            .contentShape(Capsule())
-            .onTapGesture(perform: controller.dismissMeetingBanner)
-            .help(language.text("收回通知"))
-            .accessibilityElement(children: .contain)
+            .modifier(eventCapsule(edge: event.color, tint: tint, dismiss: controller.dismissMeetingBanner))
             .accessibilityLabel(title)
             .accessibilityValue(headline)
-            .accessibilityAction(named: language.text("收回通知"), controller.dismissMeetingBanner)
         }
         .environment(\.locale, language.locale)
+    }
+
+    /// Time is up: what ended and how long it ran, with a button for what comes next.
+    private func timerBanner(_ timer: CountdownTimer) -> some View {
+        let tint = timer.focus?.isBreak == true ? NotchTimerView.breakTint : NotchTimerView.tint
+        let scale = controller.noticeBannerScale
+        let title = NotchTimerView.endedTitle(timer, language: language)
+        let length = CountdownTimer.clock(timer.duration)
+        let next = timer.focus.map { NotchTimerView.nextTitle($0, language: language) } ?? language.text("再一次")
+        return HStack(spacing: 8 * scale) {
+            Image(systemName: "bell.fill")
+                .font(.system(size: 11 * scale, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 24 * scale, height: 24 * scale)
+                .background(tint.opacity(0.18), in: Circle())
+            Text(verbatim: title)
+                .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+                .layoutPriority(2)
+            Spacer(minLength: 6 * scale)
+            Text(verbatim: length)
+                .font(.system(size: 11 * scale, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(tint)
+                .layoutPriority(1)
+            Button {
+                if timer.focus == nil { controller.countdown.start() } else { controller.countdown.advance() }
+            } label: {
+                Image(systemName: timer.focus.map(NotchTimerView.nextIcon) ?? "arrow.counterclockwise")
+                    .font(.system(size: 9 * scale, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 22 * scale, height: 22 * scale)
+                    .background(tint.gradient, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help(next)
+            .accessibilityLabel(next)
+            .layoutPriority(3)
+        }
+        .padding(.trailing, 4 * scale)
+        .modifier(eventCapsule(edge: tint, tint: tint, dismiss: controller.dismissTimerBanner))
+        .accessibilityLabel(title)
+        .accessibilityValue(length)
+    }
+
+    private func eventCapsule(edge: Color, tint: Color, dismiss: @escaping () -> Void) -> EventCapsule {
+        EventCapsule(size: CGSize(width: min(controller.noticeBannerWidth,
+                                             max(0, controller.shapeSize.width - controller.compactDiscSpace)),
+                                  height: controller.noticeBannerHeight),
+                     scale: controller.noticeBannerScale, edge: edge, tint: tint,
+                     dismissTitle: language.text("收回通知"), dismiss: dismiss)
     }
 
     private func relativeTime(_ date: Date, now: Date) -> String {
@@ -1277,5 +1318,34 @@ struct PlaybackProgress: View {
     private func scrubTime(at x: CGFloat, width: CGFloat, duration: Double) -> Double {
         guard width > 0 else { return 0 }
         return min(1, max(0, x / width)) * duration
+    }
+}
+
+/// The capsule under the bar for a meeting or a finished timer. A click outside its button puts it away.
+private struct EventCapsule: ViewModifier {
+    let size: CGSize
+    let scale: CGFloat
+    let edge: Color
+    let tint: Color
+    let dismissTitle: String
+    let dismiss: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .lineLimit(1)
+            .padding(.leading, 5 * scale)
+            .frame(width: size.width, height: size.height)
+            .background(.black, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(
+                    LinearGradient(colors: [edge.opacity(0.9), tint.opacity(0.7)], startPoint: .leading, endPoint: .trailing),
+                    lineWidth: 1.2 * max(1, scale))
+            }
+            .shadow(color: tint.opacity(0.35), radius: 6 * scale, y: 1)
+            .contentShape(Capsule())
+            .onTapGesture(perform: dismiss)
+            .help(dismissTitle)
+            .accessibilityElement(children: .contain)
+            .accessibilityAction(named: dismissTitle, dismiss)
     }
 }

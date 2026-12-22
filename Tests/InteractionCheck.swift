@@ -600,6 +600,7 @@ enum InteractionCheck {
               "opening a notice preserves the pet next to the detail banner")
         controller.dismissNotice()
         await checkMeetingBanner(controller, check: check)
+        await checkTimerBanner(controller, check: check)
         NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
         for _ in 0..<200 where controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))
@@ -767,6 +768,53 @@ enum InteractionCheck {
         NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Interrupt","session_id":"off"}"#.utf8))
         await waitUntil { controller.notices.current == nil }
         controller.automaticNoticeBanner = automatic
+    }
+
+    /// The banner below the collapsed bar once time is up. Its half-minute timeout is left out.
+    @MainActor
+    private static func checkTimerBanner(_ controller: NotchController, check: (Bool, String) -> Void) async {
+        if controller.isExpanded { controller.toggle() }
+        let countdown = controller.countdown
+        func finish() async {
+            countdown.start(at: .now - countdown.timer.duration)
+            for _ in 0..<200 where !controller.timerBannerIsDue { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        countdown.setMode(.timer)
+        countdown.setDuration(60)
+        await finish()
+        check(controller.showsTimerBanner && controller.noticeBannerSpace > 0, "a finished countdown shows its banner")
+        controller.dismissTimerBanner()
+        check(!countdown.timer.isActive && !controller.timerBannerIsDue && controller.noticeBannerSpace == 0,
+              "dismissing the banner clears a plain timer and releases the space")
+
+        await finish()
+        countdown.start()
+        check(countdown.timer.isRunning && !controller.timerBannerIsDue && controller.noticeBannerSpace == 0,
+              "starting again puts the banner away")
+        countdown.reset()
+
+        countdown.setMode(.focus)
+        await finish()
+        controller.dismissTimerBanner()
+        check(countdown.timer.state == .finished && !controller.timerBannerIsDue,
+              "a finished focus keeps its bell, to offer the break")
+        countdown.advance()
+        check(countdown.timer.isRunning && countdown.timer.focus?.isBreak == true, "the break follows")
+        countdown.setMode(.timer)
+
+        let start = Date.now + 210
+        controller.calendarModel.showSample(CalendarAgenda())
+        controller.meetingReminderEnabled = true
+        controller.calendarModel.showSample(CalendarAgenda(events: [
+            CalendarEvent(id: "timer-meeting", title: "timer-meeting", start: start, end: start + 1800)
+        ]))
+        await finish()
+        check(controller.meetingBanner != nil && !controller.showsTimerBanner, "a meeting's banner goes first")
+        controller.dismissMeetingBanner()
+        check(controller.showsTimerBanner && controller.noticeBannerSpace > 0, "the timer's banner follows it")
+        controller.calendarModel.showSample(CalendarAgenda())
+        controller.meetingReminderEnabled = false
+        controller.dismissTimerBanner()
     }
 
     /// The banner below the collapsed bar before a meeting, with sample events so EventKit is

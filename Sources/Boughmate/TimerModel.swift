@@ -196,6 +196,7 @@ final class TimerModel: ObservableObject {
                 scheduleEnd()
                 updateAlert()
             }
+            if oldValue.state == .finished, timer.state != .finished { onAcknowledge?() }
             if timer.isActive != oldValue.isActive { onActiveChange?() }
         }
     }
@@ -204,6 +205,8 @@ final class TimerModel: ObservableObject {
     var onActiveChange: (() -> Void)?
     /// Called when time is up, after the countdown has turned finished.
     var onFinish: (() -> Void)?
+    /// Called when a finished countdown is cleared, restarted or moved on.
+    var onAcknowledge: (() -> Void)?
     private var endTask: Task<Void, Never>?
     private var alertTask: Task<Void, Never>?
 
