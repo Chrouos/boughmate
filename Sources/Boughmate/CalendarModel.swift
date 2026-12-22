@@ -32,7 +32,10 @@ struct CalendarAgenda: Equatable {
     static let soon: TimeInterval = 5 * 60
 
     init(events: [CalendarEvent] = []) {
-        self.events = events.sorted { ($0.start, $0.end, $0.id) < ($1.start, $1.end, $1.id) }
+        // Of two events that start together, the one to join comes first, so it is the one reminded of.
+        self.events = events.sorted {
+            ($0.start, $0.meeting == nil ? 1 : 0, $0.end, $0.id) < ($1.start, $1.meeting == nil ? 1 : 0, $1.end, $1.id)
+        }
         timed = self.events.filter { !$0.isAllDay }
     }
 
@@ -132,10 +135,10 @@ enum MeetingReminder {
         return Int((start.timeIntervalSince(now) / 60).rounded(.up))
     }
 
-    /// The next moment the reminder can change: an event coming within the lead of its start, or
-    /// the one shown leaving. Nothing is checked in between.
+    /// The next moment the reminder can change: an event coming within the lead of its start,
+    /// starting, which lets the next one take over, or leaving. Nothing is checked in between.
     static func nextChange(in agenda: CalendarAgenda, after now: Date, lead: TimeInterval) -> Date? {
-        agenda.timed.flatMap { [window($0, lead: lead).start, window($0, lead: lead).end] }.filter { $0 > now }.min()
+        agenda.timed.flatMap { [window($0, lead: lead).start, $0.start, window($0, lead: lead).end] }.filter { $0 > now }.min()
     }
 
     /// Whether a reminder appearing now is new enough to chime and show the banner.
@@ -299,7 +302,7 @@ final class CalendarModel: ObservableObject {
         }
         let next = CalendarAgenda(events: events)
         if next != agenda { agenda = next }
-        scheduleReload(after: events.map(\.end).max())
+        scheduleReload(at: Self.reloadDate(for: events, now: now))
     }
 
     /// How far ahead to look: the next two weeks, then a month at a time up to a year from today.
@@ -314,13 +317,19 @@ final class CalendarModel: ObservableObject {
         }
     }
 
-    /// Once every event read has ended, the window moves on, so the next one appears on time.
-    private func scheduleReload(after lastEnd: Date?) {
+    /// When to look further ahead: once the last timed event read has ended, since the search
+    /// stopped at it, or without one, once every all-day event has.
+    static func reloadDate(for events: [CalendarEvent], now: Date) -> Date? {
+        let ahead = events.filter { $0.end > now }
+        return ahead.filter { !$0.isAllDay }.map(\.end).max() ?? ahead.map(\.end).max()
+    }
+
+    private func scheduleReload(at date: Date?) {
         reloadTask?.cancel()
         reloadTask = nil
-        guard let lastEnd, lastEnd > .now else { return }
+        guard let date else { return }
         reloadTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(lastEnd.timeIntervalSinceNow + 1), clock: .continuous) } catch { return }
+            do { try await Task.sleep(for: .seconds(date.timeIntervalSinceNow + 1), clock: .continuous) } catch { return }
             self?.refresh()
         }
     }

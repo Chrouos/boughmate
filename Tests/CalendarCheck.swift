@@ -161,10 +161,38 @@ enum CalendarCheck {
                      "an event that has ended leaves early")
         precondition(MeetingReminder.nextChange(in: day, after: today - 60 * 60, lead: five) == today - 5 * 60,
                      "the first wake is five minutes before the next start")
-        precondition(MeetingReminder.nextChange(in: day, after: today - 5 * 60, lead: five) == today + 5 * 60,
-                     "while shown, the next wake is when the badge leaves")
+        precondition(MeetingReminder.nextChange(in: day, after: today - 5 * 60, lead: five) == today,
+                     "while counting down, the next wake is the start, when another event can take over")
+        precondition(MeetingReminder.nextChange(in: day, after: today, lead: five) == today + 5 * 60,
+                     "once under way, the next wake is when the badge leaves")
         precondition(MeetingReminder.nextChange(in: day, after: today + 5 * 60, lead: five) == today + 25 * 60)
         precondition(MeetingReminder.nextChange(in: day, after: today + 185 * 60, lead: five) == nil, "after the last event nothing is scheduled")
+
+        // Two events at the same time: the one to join leads, though the other ends first.
+        var call10 = event("client call", 0, 60)
+        call10.meeting = MeetingLink.find(in: ["https://zoom.us/j/123456789"])
+        precondition(call10.meeting != nil)
+        let clash = CalendarAgenda(events: [event("focus block", 0, 30), call10])
+        precondition(MeetingReminder.event(in: clash, at: today - 60, lead: five)?.id == "client call" &&
+                     MeetingReminder.event(in: clash, at: today + 60, lead: five)?.id == "client call" &&
+                     clash.focus(at: today - 60)?.id == "client call",
+                     "an event with a meeting link is not hidden by one that starts with it")
+
+        // A meeting three minutes after another is still announced before it starts.
+        let close = CalendarAgenda(events: [event("first", 0, 60), event("second", 3, 60)])
+        var moment = today - 10 * 60
+        var announced: [String] = []
+        while let next = MeetingReminder.nextChange(in: close, after: moment, lead: five) {
+            moment = next
+            if let due = MeetingReminder.event(in: close, at: moment, lead: five), !announced.contains(due.id),
+               MeetingReminder.alerts(due, at: moment) { announced.append(due.id) }
+        }
+        precondition(announced == ["first", "second"], "waking only when told to, both meetings are announced")
+
+        // The next read waits for the last timed event, not for an all-day one that outlasts it.
+        precondition(CalendarModel.reloadDate(for: [standup, allDay("trip", 3)], now: today) == standup.end)
+        precondition(CalendarModel.reloadDate(for: [allDay("trip", 3)], now: today) == allDay("trip", 3).end)
+        precondition(CalendarModel.reloadDate(for: [standup], now: standup.end) == nil)
 
         // Other leads from Settings.
         precondition(MeetingReminder.event(in: day, at: today - 15 * 60, lead: 15 * 60)?.id == "standup",
