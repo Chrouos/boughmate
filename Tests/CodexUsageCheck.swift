@@ -93,6 +93,23 @@ enum CodexUsageCheck {
         let recovered = try ClaudeUsage.load(from: file)
         precondition(recovered?.windows.map(\.usedPercent) == [42])
         precondition(ClaudeUsage.statusLine(for: recovered, now: now) == "7d 58% remaining")
+        // An idle session repeats the limits of its own last reply, which may be older than another session's.
+        func reading(_ used: Double, resetsAt: Double, at date: Date) -> ClaudeUsage.Snapshot {
+            ClaudeUsage.Snapshot(updatedAt: date, windows: [AIUsageWindow(usedPercent: used, windowDurationMins: 300, resetsAt: resetsAt)])
+        }
+        let reset = now.timeIntervalSince1970 + 3600
+        let latest = reading(60, resetsAt: reset, at: now)
+        let repeated = latest.updated(with: reading(40, resetsAt: reset, at: now + 60), now: now + 60)
+        precondition(repeated.windows.map(\.usedPercent) == [60] && repeated.updatedAt == now,
+                     "an older reading of the same window neither lowers the quota nor looks fresh")
+        let lapsed = latest.updated(with: reading(90, resetsAt: now.timeIntervalSince1970 - 60, at: now + 60), now: now + 60)
+        precondition(lapsed.windows.map(\.usedPercent) == [60], "a window that has already reset does not replace a live one")
+        let used = latest.updated(with: reading(65, resetsAt: reset, at: now + 60), now: now + 60)
+        precondition(used.windows.map(\.usedPercent) == [65] && used.updatedAt == now + 60)
+        let restarted = latest.updated(with: reading(2, resetsAt: reset + 18_000, at: now + 60), now: now + 60)
+        precondition(restarted.windows.map(\.usedPercent) == [2], "a new window starts low")
+        let otherAccount = latest.updated(with: reading(5, resetsAt: reset - 600, at: now + 60), now: now + 60)
+        precondition(otherAccount.windows.map(\.usedPercent) == [5], "another account's window shows at once")
         print("PASS Claude status line quota, sanitized cache, and nothing to save without limits")
 
         // A chained status line gets the same input, and its exit status is passed on.

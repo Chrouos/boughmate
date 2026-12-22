@@ -39,6 +39,23 @@ enum ClaudeUsage {
     struct Snapshot: Codable {
         let updatedAt: Date
         let windows: [AIUsageWindow]
+
+        /// This reading brought up to date with one a session just sent. An idle session repeats
+        /// the limits of its own last reply, so a window that has already reset, or one with less
+        /// used before the same reset, is older than what is stored and is left out.
+        func updated(with fresh: Snapshot, now: Date = .now) -> Snapshot {
+            var hasNews = false
+            let merged = fresh.windows.map { window in
+                if let stored = windows.first(where: { $0.windowDurationMins == window.windowDurationMins }),
+                   !stored.isExpired(at: now), window.isExpired(at: now) ||
+                    (window.resetsAt != nil && window.resetsAt == stored.resetsAt && window.usedPercent < stored.usedPercent) {
+                    return stored
+                }
+                hasNews = true
+                return window
+            }
+            return hasNews ? Snapshot(updatedAt: fresh.updatedAt, windows: merged) : self
+        }
     }
 
     private struct StatusLine: Decodable {
@@ -114,7 +131,8 @@ enum ClaudeUsage {
     /// and exit status are Claude Code's; otherwise Boughmate always prints a line, so the status line
     /// never goes blank when a reply carries no limits or the cache cannot be written.
     static func runStatusLine(input: Data, chained: String? = nil) {
-        let fresh = try? parse(input)
+        let stored = try? load()
+        let fresh = (try? parse(input)).map { stored?.updated(with: $0) ?? $0 }
         if let fresh {
             do {
                 try save(fresh)
@@ -124,7 +142,7 @@ enum ClaudeUsage {
             }
         }
         if let chained, let status = runChained(chained, input: input) { exit(status) }
-        print(statusLine(for: fresh ?? (try? load())))
+        print(statusLine(for: fresh ?? stored))
     }
 
     /// Runs the person's own status line with the same input, in Claude Code's folder and
