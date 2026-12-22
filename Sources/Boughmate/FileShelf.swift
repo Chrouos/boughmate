@@ -69,7 +69,8 @@ final class FileShelf: ObservableObject {
         items = []
     }
 
-    /// Follows renamed and moved files, and drops those that are gone or in the Trash.
+    /// Follows renamed and moved files, and drops those that are gone or in the Trash. Files on a
+    /// disk that is not connected stay for when it comes back.
     func refresh() {
         items = items.compactMap { item in
             var item = item
@@ -81,7 +82,7 @@ final class FileShelf: ObservableObject {
                     if isStale { item.bookmark = try? url.bookmarkData() }
                 }
             }
-            guard FileManager.default.fileExists(atPath: item.url.path), !Self.isInTrash(item.url) else { return nil }
+            guard !Self.isGone(item.url), !Self.isInTrash(item.url) else { return nil }
             return item
         }
     }
@@ -96,7 +97,7 @@ final class FileShelf: ObservableObject {
         Task { [weak self] in
             try? await Task.sleep(for: Self.settleDelay)
             guard let self else { return }
-            let moved = Set(dragged.filter { !FileManager.default.fileExists(atPath: $0.url.path) }.map(\.id))
+            let moved = Set(dragged.filter { Self.isGone($0.url) }.map(\.id))
             self.items.removeAll { moved.contains($0.id) }
             self.refresh()
         }
@@ -107,6 +108,16 @@ final class FileShelf: ObservableObject {
         guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: urls) else { return }
         NSApp.activate()
         service.perform(withItems: urls)
+    }
+
+    private static func isGone(_ url: URL) -> Bool {
+        !FileManager.default.fileExists(atPath: url.path) && !isOnMissingDisk(url)
+    }
+
+    private static func isOnMissingDisk(_ url: URL) -> Bool {
+        let parts = url.pathComponents
+        return parts.count > 3 && parts[1] == "Volumes" &&
+            !FileManager.default.fileExists(atPath: "/Volumes/" + parts[2])
     }
 
     private static func isInTrash(_ url: URL) -> Bool {

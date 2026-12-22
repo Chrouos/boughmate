@@ -51,6 +51,17 @@ enum ShelfCheck {
         reopened.refresh()
         precondition(reopened.urls == [renamed.standardizedFileURL], "a deleted file leaves the shelf")
 
+        // A file on a disk that is not connected waits for the disk to come back.
+        let away = URL(fileURLWithPath: "/Volumes/Boughmate-\(UUID().uuidString)/away.txt")
+        defaults.set((defaults.array(forKey: "shelf.items") ?? []) + [["path": away.path]], forKey: "shelf.items")
+        let unplugged = FileShelf(defaults: defaults)
+        precondition(unplugged.urls.contains(away), "ejecting a disk does not take its files off the shelf")
+        unplugged.remove(unplugged.items.first { $0.url == away }!.id)
+        let lost = URL(fileURLWithPath: "/Volumes").appendingPathComponent(
+            try files.contentsOfDirectory(atPath: "/Volumes")[0]).appendingPathComponent("lost-\(UUID().uuidString).txt")
+        defaults.set((defaults.array(forKey: "shelf.items") ?? []) + [["path": lost.path]], forKey: "shelf.items")
+        precondition(!FileShelf(defaults: defaults).urls.contains(lost), "a file deleted from a connected disk leaves")
+
         // A drag out that moved the file delivers it; one that copied it leaves it on the shelf.
         FileShelf.settleDelay = .milliseconds(20)
         let copied = try file("copied.txt")
