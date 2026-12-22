@@ -831,7 +831,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     /// The coming events, read once a calendar view appears, or at launch for the reminder.
-    let calendarModel = CalendarModel()
+    let calendarModel: CalendarModel
 
     // MARK: Meeting reminder
 
@@ -1414,6 +1414,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             ?? NotchTab.defaultPinnedApps
         homeShowsCodex = defaults.object(forKey: "home.ai.codex") as? Bool ?? true
         countdown = TimerModel(defaults: defaults)
+        calendarModel = CalendarModel(defaults: defaults)
         shelf = FileShelf(defaults: defaults)
         homeShowsClaude = defaults.object(forKey: "home.ai.claude") as? Bool ?? true
         homeAIFocus = AIUsageFocus(rawValue: defaults.string(forKey: "home.ai.focus") ?? "") ?? .recent

@@ -187,6 +187,36 @@ enum CalendarAccess: Equatable {
     case granted
 }
 
+/// A calendar to show or hide in Settings, copied out of EventKit like `CalendarEvent`.
+struct CalendarSource: Equatable, Identifiable {
+    /// EventKit's calendar identifier.
+    let id: String
+    let title: String
+    /// The account it belongs to, such as iCloud, since two accounts may each have a "Work".
+    let accountID: String
+    let account: String
+    var color: Color = .white
+
+    struct Account: Equatable, Identifiable {
+        let id: String
+        let title: String
+        let calendars: [CalendarSource]
+    }
+
+    /// The calendars by account, both in the order of their names.
+    static func grouped(_ calendars: [CalendarSource]) -> [Account] {
+        func inOrder(_ a: (String, String), _ b: (String, String)) -> Bool {
+            let order = a.0.localizedStandardCompare(b.0)
+            return order == .orderedSame ? a.1 < b.1 : order == .orderedAscending
+        }
+        return Dictionary(grouping: calendars, by: \.accountID).map { id, calendars in
+            Account(id: id, title: calendars[0].account,
+                    calendars: calendars.sorted { inOrder(($0.title, $0.id), ($1.title, $1.id)) })
+        }
+        .sorted { inOrder(($0.title, $0.id), ($1.title, $1.id)) }
+    }
+}
+
 /// The coming two weeks of events from the Calendar app's accounts, or further out until a timed
 /// event turns up. Nothing is read until a view showing the calendar appears; from then
 /// on the events reload when EventKit reports a change, the Mac wakes, the day turns, the time zone
@@ -202,14 +232,28 @@ final class CalendarModel: ObservableObject {
     /// Called after the access or the events change, so the reminder can reschedule.
     var onChange: (() -> Void)?
     @Published private(set) var isRequesting = false
+    /// Every calendar that can be read, hidden or not, for the list in Settings.
+    @Published private(set) var calendars: [CalendarSource] = []
+    /// The calendars turned off in Settings. The hidden ones are kept rather than the shown ones,
+    /// so a calendar added later appears without a visit to Settings.
+    @Published private(set) var hiddenCalendars: Set<String>
 
+    /// Nothing is listed because of the choice in Settings, not because the year is free.
+    var hidesEveryCalendar: Bool {
+        !calendars.isEmpty && calendars.allSatisfy { hiddenCalendars.contains($0.id) }
+    }
+
+    private static let hiddenCalendarsKey = "calendar.hidden"
+    private let defaults: UserDefaults
     private var store: EKEventStore?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var reloadTask: Task<Void, Never>?
     /// Set by `showSample(_:)`, so screenshots keep their events instead of reading EventKit.
     private var isSample = false
 
-    init() {
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        hiddenCalendars = Set(defaults.stringArray(forKey: Self.hiddenCalendarsKey) ?? [])
         access = Self.currentAccess()
     }
 
@@ -244,6 +288,16 @@ final class CalendarModel: ObservableObject {
             isRequesting = false
             refresh()
         }
+    }
+
+    /// Hides or shows a calendar's events everywhere: the page, the Home card and the reminder.
+    func setCalendar(_ id: String, shown: Bool) {
+        var hidden = hiddenCalendars
+        if shown { hidden.remove(id) } else { hidden.insert(id) }
+        guard hidden != hiddenCalendars else { return }
+        hiddenCalendars = hidden
+        defaults.set(hidden.sorted(), forKey: Self.hiddenCalendarsKey)
+        refresh()
     }
 
     func openPrivacySettings() {
@@ -284,17 +338,24 @@ final class CalendarModel: ObservableObject {
         if access != current { access = current }
         guard current == .granted else {
             if !agenda.events.isEmpty { agenda = CalendarAgenda() }
+            if !calendars.isEmpty { calendars = [] }
             return
         }
         let store = eventStore
+        let all = store.calendars(for: .event)
+        let sources = all.map(Self.source)
+        if sources != calendars { calendars = sources }
+        let shown = all.filter { !hiddenCalendars.contains($0.calendarIdentifier) }
         let now = Date.now
         var events: [CalendarEvent] = []
         var seen: Set<String> = []
         // Stop at the first stretch with a timed event still ahead, so a quiet fortnight still
         // shows when the next one is without reading a whole year every time. All-day events read
         // on the way are kept; one spanning two stretches is read twice and kept once.
-        for window in Self.searchWindows(from: now) {
-            let predicate = store.predicateForEvents(withStart: window.start, end: window.end, calendars: nil)
+        // With every calendar hidden there is nothing to search for.
+        for window in shown.isEmpty ? [] : Self.searchWindows(from: now) {
+            let predicate = store.predicateForEvents(withStart: window.start, end: window.end,
+                                                     calendars: shown.count == all.count ? nil : shown)
             for event in store.events(matching: predicate).compactMap(Self.event) where seen.insert(event.id).inserted {
                 events.append(event)
             }
@@ -332,6 +393,12 @@ final class CalendarModel: ObservableObject {
             do { try await Task.sleep(for: .seconds(date.timeIntervalSinceNow + 1), clock: .continuous) } catch { return }
             self?.refresh()
         }
+    }
+
+    private static func source(_ calendar: EKCalendar) -> CalendarSource {
+        CalendarSource(id: calendar.calendarIdentifier, title: calendar.title,
+                       accountID: calendar.source?.sourceIdentifier ?? "", account: calendar.source?.title ?? "",
+                       color: Color(cgColor: calendar.cgColor))
     }
 
     private static func event(_ event: EKEvent) -> CalendarEvent? {

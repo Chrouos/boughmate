@@ -163,7 +163,8 @@ struct NotchCalendarView: View {
                 }
             }
         } else {
-            CalendarMessage(icon: "calendar", text: language.text("一年內沒有行程"))
+            CalendarMessage(icon: "calendar",
+                            text: language.text(calendar.hidesEveryCalendar ? "行事曆都已在設定中關閉" : "一年內沒有行程"))
         }
     }
 

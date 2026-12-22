@@ -209,6 +209,15 @@ enum CalendarCheck {
                                                               eventIdentifier: "ABC:123"))?.absoluteString
                      == "ical://ekevent/ABC:123?method=show&options=more", "an event opens in Calendar by its identifier")
 
+        // Settings lists calendars by account, and keeps two accounts of one name apart.
+        let accounts = CalendarSource.grouped([
+            CalendarSource(id: "3", title: "Work", accountID: "b", account: "iCloud"),
+            CalendarSource(id: "2", title: "Work", accountID: "a", account: "Exchange"),
+            CalendarSource(id: "1", title: "Home", accountID: "b", account: "iCloud"),
+            CalendarSource(id: "4", title: "Home", accountID: "c", account: "iCloud")
+        ])
+        precondition(accounts.map(\.id) == ["a", "b", "c"] && accounts[1].calendars.map(\.id) == ["1", "3"])
+
         print("Calendar checks passed")
     }
 }

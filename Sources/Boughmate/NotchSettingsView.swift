@@ -840,6 +840,36 @@ private struct CalendarSettings: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        if granted && !calendar.calendars.isEmpty {
+            Section(language.text("顯示的行事曆")) {
+                ForEach(CalendarSource.grouped(calendar.calendars)) { account in
+                    if !account.title.isEmpty {
+                        Text(account.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    ForEach(account.calendars) { source in
+                        Toggle(isOn: Binding(get: {
+                            !calendar.hiddenCalendars.contains(source.id)
+                        }, set: {
+                            calendar.setCalendar(source.id, shown: $0)
+                        })) {
+                            Label {
+                                Text(source.title)
+                            } icon: {
+                                Image(systemName: "circle.fill").foregroundStyle(source.color)
+                            }
+                        }
+                        .accessibilityLabel(source.title)
+                    }
+                }
+                Text(language.text("關閉的行事曆不會出現在面板和首頁，也不會提醒。這裡的選擇不影響「行事曆」App。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
         Section(language.text("提醒")) {
             Toggle(isOn: $controller.meetingReminderEnabled) {
                 VStack(alignment: .leading, spacing: 3) {

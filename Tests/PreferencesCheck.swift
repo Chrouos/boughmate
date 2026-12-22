@@ -422,6 +422,13 @@ enum PreferencesCheck {
         precondition(renamed.meetingReminderEnabled, "the meeting reminder starts on")
         renamed.meetingReminderEnabled = false
         precondition(!NotchController(defaults: defaults).meetingReminderEnabled, "turning the reminder off persists")
+        precondition(renamed.calendarModel.hiddenCalendars.isEmpty, "every calendar starts shown")
+        renamed.calendarModel.showSample(CalendarAgenda())
+        renamed.calendarModel.setCalendar("work", shown: false)
+        renamed.calendarModel.setCalendar("team", shown: false)
+        renamed.calendarModel.setCalendar("work", shown: true)
+        precondition(NotchController(defaults: defaults).calendarModel.hiddenCalendars == ["team"],
+                     "only the calendars turned off stay hidden")
 
         // Nothing samples, asks or animates for a panel no one can see.
         let watched = NotchController(defaults: defaults)

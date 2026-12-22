@@ -362,6 +362,7 @@
 "連接行事曆" = "Connect Calendar";
 "沒有存取權限" = "No Access";
 "沒有行程" = "No Events";
+"行事曆都已在設定中關閉" = "All calendars are turned off in Settings";
 "一年內沒有行程" = "No events in the next year";
 "系統狀態" = "Status";
 "%@ %@ 分鐘後開始，展開行事曆" = "%@ starts in %@ min, expand Calendar";
@@ -380,6 +381,8 @@
 "存取權限" = "Access";
 "已連接" = "Connected";
 "尚未連接" = "Not connected";
+"顯示的行事曆" = "Shown Calendars";
+"關閉的行事曆不會出現在面板和首頁，也不會提醒。這裡的選擇不影響「行事曆」App。" = "Events from calendars turned off here stay out of the panel, Home and reminders. The Calendar app is not affected.";
 "提醒" = "Reminder";
 "會議開始前提醒" = "Remind Before Meetings";
 "連接行事曆後才能提醒。" = "Connect your calendar to get reminders.";
