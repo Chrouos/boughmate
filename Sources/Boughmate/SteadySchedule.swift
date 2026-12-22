@@ -27,6 +27,40 @@ extension TimelineSchedule where Self == SteadySchedule {
     }
 }
 
+/// A `TimelineView` for quarter-second steps and shorter. SwiftUI wakes with the display for any
+/// timeline stepping that fast, about a hundred times a second however rarely it redraws; a sleep
+/// between steps wakes only for the step.
+struct SteadyTimeline<Content: View>: View {
+    private struct Pace: Equatable {
+        let interval: TimeInterval
+        let paused: Bool
+    }
+
+    private let pace: Pace
+    private let content: (Date) -> Content
+    private var date = State(wrappedValue: Date.now)
+
+    init(every interval: TimeInterval, paused: Bool, @ViewBuilder content: @escaping (Date) -> Content) {
+        pace = Pace(interval: interval, paused: paused)
+        self.content = content
+    }
+
+    var body: some View {
+        content(date.wrappedValue)
+            .task(id: pace) {
+                var step = Date.now
+                date.wrappedValue = step
+                while !pace.paused {
+                    step += pace.interval
+                    // After sleep or a clock change, carry on from now instead of catching up.
+                    if abs(step.timeIntervalSinceNow) > pace.interval { step = .now + pace.interval }
+                    do { try await Task.sleep(for: .seconds(max(0, step.timeIntervalSinceNow))) } catch { return }
+                    date.wrappedValue = step
+                }
+            }
+    }
+}
+
 /// Redraws for a countdown badge that shows whole minutes: about once per degree of the slice,
 /// on steps that divide a minute and count back from the end, so the minute changes on time;
 /// every second in the last minute, when the badge shows seconds.

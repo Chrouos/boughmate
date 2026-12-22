@@ -139,8 +139,8 @@ struct BelowNotchLyricsView: View {
     var body: some View {
         if controller.showsLyricsBelowNotch {
             let playback = controller.lyrics
-            TimelineView(.steady(every: 0.25, paused: playback.track?.playing == false)) { context in
-                AnimatedLyricLine(line: playback.lyrics?.line(at: playback.position(at: context.date)),
+            SteadyTimeline(every: 0.25, paused: playback.track?.playing == false || !controller.isPanelInSight) { date in
+                AnimatedLyricLine(line: playback.lyrics?.line(at: playback.position(at: date)),
                                   style: controller.lyricTransition, height: 26)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
@@ -207,7 +207,7 @@ struct NotchView: View {
         let outline = UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius)
         Button(action: controller.toggle) {
             NotchBackground(theme: controller.backgroundTheme, outline: outline,
-                            animateSnow: controller.motion != .off && !controller.isTucked)
+                            animateSnow: controller.motion != .off && controller.isPanelInSight)
                 .overlay {
                     // Each app page washes the panel in its own colour; the layers cross-fade on tab changes.
                     ZStack {
@@ -285,7 +285,7 @@ struct NotchView: View {
                     }
                     if let meeting = controller.meetingReminder {
                         CompactMeetingButton(event: meeting, language: language, diameter: diameter,
-                                             isVisible: controller.canReadPanel && !controller.isTucked,
+                                             isVisible: controller.isPanelInSight,
                                              action: controller.showCalendar)
                     }
                     if controller.showsCompactAgents {
@@ -297,7 +297,7 @@ struct NotchView: View {
                     if controller.showsCompactTimer {
                         CompactTimerButton(countdown: controller.countdown, language: language, diameter: diameter,
                                            allowsMotion: !reduceMotion && controller.motion != .off,
-                                           isVisible: controller.canReadPanel && !controller.isTucked,
+                                           isVisible: controller.isPanelInSight,
                                            action: controller.showTimer)
                     }
                     if controller.showsCompactDisc {
@@ -995,8 +995,8 @@ struct NotchView: View {
 
     private var lyricsContent: some View {
         let playback = controller.lyrics
-        return TimelineView(.steady(every: 0.25, paused: playback.track?.playing != true)) { context in
-            let position = playback.position(at: context.date)
+        return SteadyTimeline(every: 0.25, paused: playback.track?.playing != true || !controller.isPanelInSight) { date in
+            let position = playback.position(at: date)
             let line = playback.lyrics?.line(at: position)
             VStack(alignment: .leading, spacing: Self.playbackSpacing) {
                 trackHeader(title: playback.track?.title ?? "",
@@ -1102,8 +1102,8 @@ struct NotchView: View {
         let playback = controller.lyrics
         if controller.compactLyricsPlacement == .inNotch,
            controller.compactMusicPreview == .lyrics, let lyrics = playback.lyrics {
-            TimelineView(.steady(every: 0.25, paused: playback.track?.playing != true)) { context in
-                AnimatedLyricLine(line: lyrics.line(at: playback.position(at: context.date)) ?? playback.track?.title,
+            SteadyTimeline(every: 0.25, paused: playback.track?.playing != true || !controller.isPanelInSight) { date in
+                AnimatedLyricLine(line: lyrics.line(at: playback.position(at: date)) ?? playback.track?.title,
                                   style: controller.lyricTransition, height: 26)
                     .lineLimit(1)
             }

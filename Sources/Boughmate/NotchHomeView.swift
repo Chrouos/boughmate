@@ -54,7 +54,7 @@ struct NotchHomeView: View {
     private var showsGallery: Bool { controller.isShowingCardGallery && !availableCards.isEmpty }
     private var codexRefreshInterval: Int? {
         showsGallery || (controller.homeShowsCodex && controller.homeLayout.cards.contains { $0.kind == .codex })
-            ? controller.codexRefreshMinutes : nil
+            ? controller.visibleCodexRefreshInterval : nil
     }
     private var animatesHover: Bool { !reduceMotion && controller.motion != .off }
     private var pitch: CGFloat { (contentWidth + Self.gap) / CGFloat(HomeLayout.columns) }
@@ -699,9 +699,9 @@ struct NotchHomeView: View {
                         }
                     }
                     if (showsTransport || showsInlineTransport), let duration = track?.duration, duration > 0 {
-                        TimelineView(.steady(every: 0.25, paused: !isPlaying)) { context in
+                        SteadyTimeline(every: 0.25, paused: !isPlaying || !controller.isPanelInSight) { date in
                             PlaybackProgress(playback: playback, accent: accent,
-                                             position: playback.position(at: context.date), duration: duration,
+                                             position: playback.position(at: date), duration: duration,
                                              showsTimes: geometry.size.width >= 170,
                                              trackHeight: showsInlineTransport ? 14 : 22, language: language)
                         }

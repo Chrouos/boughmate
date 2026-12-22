@@ -49,7 +49,9 @@ struct NotchAIUsageView: View {
         }
         .scrollIndicators(.hidden)
         .foregroundStyle(.white)
-        .task(id: controller.codexRefreshMinutes) { await controller.monitorCodexUsage() }
+        .task(id: controller.visibleCodexRefreshInterval) {
+            if controller.visibleCodexRefreshInterval != nil { await controller.monitorCodexUsage() }
+        }
         .task { controller.reloadClaudeUsage() }
     }
 

@@ -52,8 +52,8 @@ struct NotchBackground<Outline: InsettableShape>: View {
                            startPoint: .topLeading, endPoint: .bottomTrailing)
                 .overlay {
                     if animateSnow && !reduceMotion {
-                        TimelineView(.steady(every: 1.0 / 15, paused: false)) { tick in
-                            snow(at: tick.date.timeIntervalSinceReferenceDate)
+                        SteadyTimeline(every: 1.0 / 15, paused: false) { date in
+                            snow(at: date.timeIntervalSinceReferenceDate)
                         }
                     } else {
                         snow(at: 0)

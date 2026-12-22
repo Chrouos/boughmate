@@ -422,6 +422,26 @@ enum PreferencesCheck {
         precondition(renamed.meetingReminderEnabled, "the meeting reminder starts on")
         renamed.meetingReminderEnabled = false
         precondition(!NotchController(defaults: defaults).meetingReminderEnabled, "turning the reminder off persists")
+
+        // Nothing samples, asks or animates for a panel no one can see.
+        let watched = NotchController(defaults: defaults)
+        watched.motion = .off
+        watched.selectedTab = .status
+        watched.compactContent = .status
+        let away = NSPoint(x: -10_000, y: -10_000)
+        watched.autoHide = true
+        watched.updateAutoHide(pointer: away, immediate: true)
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(watched.isTucked && !watched.isPanelInSight && watched.systemStatus.snapshot == nil &&
+                     watched.visibleCodexRefreshInterval == nil, "a tucked bar stops sampling")
+        watched.autoHide = false
+        precondition(!watched.isTucked && watched.systemStatus.snapshot != nil &&
+                     watched.visibleCodexRefreshInterval == watched.codexRefreshMinutes, "coming back samples at once")
+        watched.workspaceVisibilityChanged(Notification(name: NotchController.screenLocked))
+        precondition(watched.systemStatus.snapshot == nil && watched.visibleCodexRefreshInterval == nil,
+                     "a locked screen stops sampling and asking for the quota, on the pages too")
+        watched.workspaceVisibilityChanged(Notification(name: NotchController.screenUnlocked))
+        precondition(watched.systemStatus.snapshot != nil && watched.visibleCodexRefreshInterval != nil)
         print("PASS preference bounds, persistence, and fallback")
     }
 }

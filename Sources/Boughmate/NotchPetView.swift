@@ -55,13 +55,13 @@ struct NotchPetView: View {
     private func artwork(_ motion: NotchPetDefinition.Motion) -> some View {
         let interval = motion.interval(for: pose)
         let moving = animates && !reduceMotion && motion.frames.count > 1
-        return TimelineView(.steady(every: interval, paused: !moving)) { context in
+        return SteadyTimeline(every: interval, paused: !moving) { date in
             let frame: Int = if !moving {
                 startsAt == nil ? 0 : motion.frames.count * 2 / 3
             } else if let startsAt {
-                min(motion.frames.count - 1, Int(max(0, context.date.timeIntervalSince(startsAt)) / interval))
+                min(motion.frames.count - 1, Int(max(0, date.timeIntervalSince(startsAt)) / interval))
             } else {
-                abs(Int(context.date.timeIntervalSinceReferenceDate / interval) % motion.frames.count)
+                abs(Int(date.timeIntervalSinceReferenceDate / interval) % motion.frames.count)
             }
             Canvas { drawing, size in
                 // Every pose shares one scale from the union of all poses, so the pet keeps its size
@@ -185,9 +185,9 @@ struct NotchPetBadge: View {
         let selectedPose = pose
         let sprite = NotchPetView(pet: pet, pose: selectedPose, diameter: diameter,
                                   theme: theme,
-                                  animates: controller.motion != .off && !controller.isTucked &&
+                                  animates: controller.motion != .off && controller.isPanelInSight &&
                                       (selectedPose != .mail || animatedMailID.wrappedValue == mail?.badgeID),
-                                  animatesSurface: controller.motion != .off && !controller.isTucked,
+                                  animatesSurface: controller.motion != .off && controller.isPanelInSight,
                                   startsAt: selectedPose == .poke ? pokeStarted.wrappedValue : nil,
                                   highlighted: notice != nil,
                                   hovering: hovering.wrappedValue && (notice != nil || pet.motion(.poke) != nil))

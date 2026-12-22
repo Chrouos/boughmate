@@ -970,8 +970,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Codex is asked for its quota only while the collapsed summary shows it and someone can read it.
     var compactCodexRefreshInterval: Int? {
-        displayedCompactMetrics.contains(.codex) && canReadPanel && !isTucked ? codexRefreshMinutes : nil
+        displayedCompactMetrics.contains(.codex) ? visibleCodexRefreshInterval : nil
     }
+
+    /// How often anything showing Codex's quota asks for it, or nil while no one can see it.
+    var visibleCodexRefreshInterval: Int? { isPanelInSight ? codexRefreshMinutes : nil }
 
     var hasStatusPreview: Bool { compactContent != .music && compactContent != .none }
 
@@ -1662,6 +1665,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private var isScreenLocked = false
     @Published private var isSessionInactive = false
     var canReadPanel: Bool { !areScreensAsleep && !isScreenLocked && !isSessionInactive }
+    /// The panel can be read and is not tucked above the screen. Readings and animations stop otherwise.
+    var isPanelInSight: Bool { canReadPanel && !isTucked }
 
     /// Posted by the system when the screen locks and unlocks, which neither sleeps the displays
     /// nor resigns the session.
@@ -1692,8 +1697,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let compactShowsDetails = !isExpanded && showsStatusSummary &&
             (displayedCompactMetrics.contains(.disk) || displayedCompactMetrics.contains(.network))
         let homeShowsDetails = homeKinds.contains(.disk) || homeKinds.contains(.network)
-        // Sampling stops while the displays sleep: no one can read the panel, and it saves power.
-        systemStatus.setActive(displaysStatus && canReadPanel,
+        // Sampling stops while no one can see the panel, which saves power.
+        systemStatus.setActive(displaysStatus && isPanelInSight,
                                includesStorageAndNetwork: statusIsVisible || compactShowsDetails || homeShowsDetails,
                                showsTrends: statusIsVisible || homeCards.contains { card in
                                    card.width >= 3 && [.cpu, .memory, .network].contains(card.kind)
@@ -1833,16 +1838,26 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             window.title = settingsLanguage.text("Boughmate 設定")
             window.isReleasedWhenClosed = false
             window.contentMinSize = NSSize(width: 540, height: 360)
-            let content = NSHostingView(rootView: NotchSettingsView(controller: self))
-            content.sizingOptions = []
-            window.contentView = content
             window.center()
             // While settings is active, pointer movement reaches the app only through its key window.
             window.acceptsMouseMovedEvents = true
+            NotificationCenter.default.addObserver(self, selector: #selector(settingsWillClose(_:)),
+                                                   name: NSWindow.willCloseNotification, object: window)
             settingsWindow = window
+        }
+        if let window = settingsWindow, !(window.contentView is NSHostingView<NotchSettingsView>) {
+            let content = NSHostingView(rootView: NotchSettingsView(controller: self))
+            content.sizingOptions = []
+            window.contentView = content
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// A closed window keeps its views running, such as the pet previews, so Settings drops them
+    /// and draws them again when it opens. The window itself stays, with its size and place.
+    @objc private func settingsWillClose(_ notification: Notification) {
+        settingsWindow?.contentView = NSView()
     }
 
     private var keepsRevealed: Bool {
@@ -1900,6 +1915,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             ? 0
             : motion.duration(expanding: !tucked)
         positionPanel(duration: duration, timing: tucked ? .easeIn : .easeOut)
+        if tucked {
+            // The readings stay on the bar until it has slid out of sight.
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in self?.updatePanelObservation() }
+        } else {
+            updatePanelObservation()
+        }
     }
 
     private func updateRevealMonitors() {

@@ -101,6 +101,10 @@ final class SystemStatus: ObservableObject {
     private var previousCPU: CPUTicks?
     private var lastCPUUsage: Double?
     private var previousNetwork: NetworkSample?
+    /// Reading the free space takes tens of milliseconds and it is shown in whole gigabytes, so
+    /// one reading serves many samples.
+    private static let diskLifetime: Duration = .seconds(30)
+    private var lastDisk: (reading: Disk?, readAt: ContinuousClock.Instant)?
     private var includesStorageAndNetwork = false
     private var showsTrends = false
     private var includesFans = false
@@ -167,7 +171,7 @@ final class SystemStatus: ObservableObject {
         previousNetwork = networkSample
         let next = Snapshot(cpu: lastCPUUsage, memory: Self.readMemory(from: host),
                             battery: Self.readBattery(), thermal: ProcessInfo.processInfo.thermalState,
-                            disk: includesStorageAndNetwork ? Self.readDisk() : nil, network: network,
+                            disk: includesStorageAndNetwork ? currentDisk() : nil, network: network,
                             fans: includesFans ? smc?.fans() ?? [] : [],
                             temperature: includesTemperature ? smc?.processorTemperature()?.rounded() : nil)
         if history.count == Self.historyLimit { history.removeFirst() }
@@ -201,6 +205,13 @@ final class SystemStatus: ObservableObject {
         let appPages = max(0, Int64(info.internal_page_count) - Int64(info.purgeable_count))
         let usedPages = UInt64(appPages) + UInt64(info.wire_count) + UInt64(info.compressor_page_count)
         return Memory(used: min(total, usedPages * UInt64(vm_kernel_page_size)), total: total)
+    }
+
+    private func currentDisk() -> Disk? {
+        if let lastDisk, lastDisk.readAt + Self.diskLifetime > .now { return lastDisk.reading }
+        let reading = Self.readDisk()
+        lastDisk = (reading, .now)
+        return reading
     }
 
     private static func readDisk() -> Disk? {
