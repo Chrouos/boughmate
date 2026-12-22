@@ -198,6 +198,23 @@ enum NotificationCheck {
         precondition(retainedBackup == originalBackup, "reinstalling hooks preserves the original pre-install backup")
         precondition(HookSetup.waitsForApproval(source: .claude, file: settings), "the written approval hook waits")
 
+        // Settings kept in a dotfiles folder are linked, and stay linked and private.
+        let dotfile = folder.appendingPathComponent("dotfiles.json")
+        let original = Data(#"{"model":"opus"}"#.utf8)
+        try original.write(to: dotfile)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dotfile.path)
+        let linked = folder.appendingPathComponent("linked.json")
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: dotfile)
+        try HookSetup.installHooks(for: .claude, file: linked, executable: path)
+        precondition((try? FileManager.default.destinationOfSymbolicLink(atPath: linked.path)) != nil,
+                     "writing hooks keeps the link")
+        precondition(HookSetup.hookState(for: .claude, file: dotfile, executable: path) == .installed,
+                     "the hooks land in the file the link points to")
+        let mode = try FileManager.default.attributesOfItem(atPath: dotfile.path)[.posixPermissions] as? Int
+        precondition(mode == 0o600, "a private file stays private")
+        let linkedBackup = try Data(contentsOf: linked.appendingPathExtension("boughmate-backup"))
+        precondition(linkedBackup == original, "the backup holds what the file said before, not another link to it")
+
         // The card offers buttons only when the agent waits for them.
         let codexHooks = folder.appendingPathComponent(".codex/hooks.json")
         try? FileManager.default.createDirectory(at: codexHooks.deletingLastPathComponent(), withIntermediateDirectories: true)

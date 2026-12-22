@@ -303,7 +303,10 @@ enum HookSetup {
     }
 
     /// Keeps the first pre-install file beside it as `.boughmate-backup`.
+    /// A linked file, as in a dotfiles folder, is written where the link points, so the link and
+    /// the file's permissions stay.
     private static func write(_ object: [String: Any], to file: URL) throws {
+        let target = file.resolvingSymlinksInPath()
         let options: JSONSerialization.WritingOptions = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         do {
             let data = try JSONSerialization.data(withJSONObject: object, options: options)
@@ -311,10 +314,10 @@ enum HookSetup {
             if FileManager.default.fileExists(atPath: file.path) {
                 let backup = file.appendingPathExtension("boughmate-backup")
                 if !FileManager.default.fileExists(atPath: backup.path) {
-                    try FileManager.default.copyItem(at: file, to: backup)
+                    try FileManager.default.copyItem(at: target, to: backup)
                 }
             }
-            try (data + Data("\n".utf8)).write(to: file, options: .atomic)
+            try (data + Data("\n".utf8)).write(to: target, options: .atomic)
         } catch {
             throw InstallError.writeFailed
         }
