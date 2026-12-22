@@ -38,6 +38,8 @@ final class CameraMirror: NSObject, ObservableObject {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(cameraDisconnected(_:)),
                                                name: AVCaptureDevice.wasDisconnectedNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(cameraConnected(_:)),
+                                               name: AVCaptureDevice.wasConnectedNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(sessionFailed(_:)),
                                                name: AVCaptureSession.runtimeErrorNotification, object: nil)
     }
@@ -105,6 +107,15 @@ final class CameraMirror: NSObject, ObservableObject {
             guard let self, self.wantsVideo, leaving == self.cameraID else { return }
             self.activation += 1
             self.startSession()
+        }
+    }
+
+    /// Plugging in a camera while the page says there is none starts it.
+    @objc private nonisolated func cameraConnected(_ notification: Notification) {
+        Task { @MainActor [weak self] in
+            guard let self, self.wantsVideo, self.state == .noCamera, Self.canAskForCamera else { return }
+            self.activation += 1
+            self.start()
         }
     }
 
