@@ -28,6 +28,10 @@ enum StatusCheck {
                      "a saturated 10GbE link is not mistaken for a restart")
 
         let now = Date(timeIntervalSince1970: 1_000)
+        // A view redrawn between ticks still holds the last tick's time, from before the countdown began.
+        let begun = Date(timeIntervalSince1970: 1_800_000_000)
+        let skipped = CountdownTimer(duration: 300, state: .running(end: begun + 300))
+        precondition(skipped.remaining(at: begun - 0.8) == 300, "a new countdown never shows more than its length")
         var countdown = CountdownTimer(duration: 300)
         precondition(!countdown.isActive && countdown.remaining(at: now) == 300)
         countdown.start(at: now)

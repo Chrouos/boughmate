@@ -55,7 +55,8 @@ struct CountdownTimer: Equatable, Codable {
     func remaining(at date: Date) -> TimeInterval {
         switch state {
         case .idle: duration
-        case .running(let end): max(0, end.timeIntervalSince(date))
+        // A view redrawn between ticks passes the last tick's time, which can come before the start.
+        case .running(let end): min(duration, max(0, end.timeIntervalSince(date)))
         case .paused(let remaining): remaining
         case .finished: 0
         }
