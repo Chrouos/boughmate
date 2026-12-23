@@ -599,6 +599,19 @@ enum InteractionCheck {
         check(controller.petWidth == petWidth && controller.noticeBannerSpace > 0,
               "opening a notice preserves the pet next to the detail banner")
         controller.dismissNotice()
+        controller.toggle()
+        let expandedFrame = panel.frame
+        controller.testNotice()
+        check(controller.isExpanded && panel.frame == expandedFrame, "mail reaches the expanded pet without resizing the panel")
+        controller.openNotice()
+        check(controller.noticeWidth == 0 && controller.noticeBannerSpace > 0 &&
+              panel.frame.minX == expandedFrame.minX && panel.frame.width == expandedFrame.width &&
+              panel.frame.maxY == expandedFrame.maxY &&
+              panel.frame.height == expandedFrame.height + controller.noticeBannerSpace,
+              "opening mail beside the expanded panel shows the banner below it and leaves the pet in place")
+        controller.dismissNotice()
+        check(panel.frame == expandedFrame, "closing the banner restores the expanded panel")
+        controller.toggle()
         await checkMeetingBanner(controller, check: check)
         await checkTimerBanner(controller, check: check)
         NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))

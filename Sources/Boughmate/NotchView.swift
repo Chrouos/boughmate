@@ -321,7 +321,8 @@ struct NotchView: View {
         .padding(.horizontal, controller.noticeBannerInset)
         .padding(.bottom, controller.noticeBannerSpace)
         .overlay(alignment: .bottom) {
-            if controller.noticeBannerSpace > 0, !controller.isResizingForToggle,
+            // Meeting and timer banners show only while collapsed; expanded, the space is for an opened notice.
+            if controller.noticeBannerSpace > 0, !controller.isResizingForToggle, !controller.isExpanded,
                let meeting = controller.meetingBanner {
                 meetingBanner(meeting)
                     .modifier(NoticeDrop(style: noticeStyle, isLeaving: false,
@@ -329,7 +330,8 @@ struct NotchView: View {
                                          height: controller.noticeBannerHeight))
                     .id("meeting:" + meeting.id)
                     .padding(.leading, controller.compactDiscSpace)
-            } else if controller.noticeBannerSpace > 0, !controller.isResizingForToggle, controller.showsTimerBanner {
+            } else if controller.noticeBannerSpace > 0, !controller.isResizingForToggle, !controller.isExpanded,
+                      controller.showsTimerBanner {
                 timerBanner(controller.countdown.timer)
                     .modifier(NoticeDrop(style: noticeStyle, isLeaving: false,
                                          exitDuration: controller.noticeExitDuration,
@@ -357,9 +359,7 @@ struct NotchView: View {
         .padding(.trailing, controller.noticeWidth)
         .overlay(alignment: .topTrailing) {
             if controller.noticeWidth > 0, !controller.isResizingForToggle,
-               let notice = controller.closingNotice ?? controller.notices.current {
-                let isLeaving = controller.closingNotice != nil
-                let showsSummary = controller.notices.isReviewing || isLeaving
+               let notice = controller.notices.current {
                 let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
                     : (controller.showsStatusSummary ? controller.compactStatusBaseHeight
                        : controller.shapeSize.height - controller.petBottomSpace)
@@ -367,12 +367,9 @@ struct NotchView: View {
                 let gap = min(NotchController.noticeGap, max(0, controller.noticeWidth - badgeHeight))
                 let width = controller.noticeWidth - gap
                 let badgeSize = CGSize(width: width, height: min(badgeHeight, width))
-                noticeBadge(notice, showsSummary: showsSummary, size: badgeSize, rowHeight: rowHeight)
+                noticeBadge(notice, size: badgeSize, rowHeight: rowHeight)
                     .frame(width: controller.noticeWidth, alignment: .trailing)
-                    .opacity(isLeaving ? 0 : 1)
-                    .animation(.easeOut(duration: controller.noticeExitDuration), value: isLeaving)
-                    .allowsHitTesting(!isLeaving)
-                    .id(notice.badgeID + (showsSummary ? ":summary" : ""))
+                    .id(notice.badgeID)
                     .padding(.top, controller.isExpanded ? controller.cameraInset + 8 : 0)
             }
         }
@@ -392,6 +389,7 @@ struct NotchView: View {
                         .frame(width: controller.petWidth, alignment: .trailing)
                         .frame(maxHeight: .infinity)
                         .padding(.top, controller.cameraInset)
+                        .padding(.bottom, controller.noticeBannerSpace)
                 } else {
                     badge
                         .frame(width: controller.petWidth, height: max(rowHeight, controller.petDiameter), alignment: .trailing)
@@ -418,35 +416,17 @@ struct NotchView: View {
         return reduceMotion ? .fade : controller.noticeStyle
     }
 
-    private func noticeBadge(_ notice: NotchNotice, showsSummary: Bool, size: CGSize, rowHeight: CGFloat) -> some View {
+    private func noticeBadge(_ notice: NotchNotice, size: CGSize, rowHeight: CGFloat) -> some View {
         let title = noticeTitle(notice)
         return Button(action: controller.openNotice) {
-            Group {
-                if showsSummary {
-                    ViewThatFits(in: .horizontal) {
-                        TimelineView(.periodic(from: notice.date, by: 1)) { context in
-                            Text(noticeSummary(title, received: notice.date, now: context.date) + waitingSuffix)
-                                .fixedSize()
-                                .padding(.horizontal, 8)
-                        }
-                        noticeEnvelope(height: size.height)
-                    }
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: size.width, height: size.height)
-                    .background(.black, in: Capsule())
-                    .overlay { Capsule().strokeBorder(.white.opacity(0.16)).allowsHitTesting(false) }
-                } else {
-                    noticeEnvelope(height: size.height)
-                        .frame(width: size.width, height: size.height)
-                }
-            }
-            .frame(height: rowHeight)
-            .contentShape(Rectangle())
+            noticeEnvelope(height: size.height)
+                .frame(width: size.width, height: size.height)
+                .frame(height: rowHeight)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(language.text(showsSummary ? "收回通知" : "查看通知"))
-        .accessibilityHint(language.text(showsSummary ? "收回通知" : "查看摘要並標記已讀"))
+        .help(language.text("查看通知"))
+        .accessibilityHint(language.text("查看摘要並標記已讀"))
         .accessibilityLabel(controller.notices.visible == nil
                             ? language.format("查看未讀通知 · %@", title)
                             : title)
@@ -474,21 +454,9 @@ struct NotchView: View {
         [notice.title(in: language), notice.project].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private var waitingSuffix: String {
-        let count = controller.notices.waiting.count
-        return count > 0 ? " · +\(count)" : ""
-    }
-
     private var waitingDescription: String? {
         let count = controller.notices.waiting.count
         return count > 0 ? language.format("還有 %@ 則通知", "\(count)") : nil
-    }
-
-    private func noticeSummary(_ title: String, received: Date, now: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = language.locale
-        formatter.dateTimeStyle = .named
-        return title + " · " + formatter.localizedString(for: received, relativeTo: now)
     }
 
     private static func noticeStatus(_ kind: NotchNotice.Kind) -> String {

@@ -2151,16 +2151,17 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         // A meeting about to start takes the banner over an agent's notice, which waits beside the
         // bar or on the pet until the meeting's banner goes.
         // While the panel is collapsed and no meeting has the banner, a request the notch can answer
-        // shows its card whatever the banner setting.
-        let showsApprovalCard = !isExpanded && meetingBanner == nil && visiblePendingApproval != nil
+        // shows its card whatever the banner setting. Expanded, only a notice the person opens
+        // gets a banner, below the panel.
+        let showsApprovalCard = visiblePendingApproval != nil && (isExpanded ? notices.isReviewing : meetingBanner == nil)
         if !showsApprovalCard {
             approvalCardShown = nil
         } else if let pending = visiblePendingApproval, approvalCardShown?.connection != pending.connection {
             approvalCardShown = (pending.connection, .now)
         }
-        let showsBanner = !isExpanded && (meetingBanner != nil || showsTimerBanner || notices.isReviewing || closingNotice != nil ||
-                                         showsApprovalCard ||
-                                         (automaticNoticeBanner && notices.visible.map { !$0.isQuiet } == true))
+        let showsBanner = notices.isReviewing || closingNotice != nil ||
+            (!isExpanded && (meetingBanner != nil || showsTimerBanner || showsApprovalCard ||
+                             (automaticNoticeBanner && notices.visible.map { !$0.isQuiet } == true)))
         let baseWidth = mainWidth + compactDiscSpace
         let bannerSpace = showsBanner
             ? (showsApprovalCard ? approvalCardHeight : noticeBannerHeight) + Self.noticeBannerGap : 0
@@ -2186,18 +2187,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if petDiameter != diameter { petDiameter = diameter }
         if petBottomSpace != bottomSpace { petBottomSpace = bottomSpace }
         let noticeSpace: CGFloat
-        if showsBanner || (notices.visible == nil && notices.unread == nil && closingNotice == nil) ||
-            (petSpace > Self.noticeGap && !notices.isReviewing && closingNotice == nil) {
+        if showsBanner || notices.current == nil || petSpace > Self.noticeGap {
             noticeSpace = 0
         } else {
             let rowHeight = isExpanded ? expandedNoticeRowHeight : (showsStatusSummary ? compactStatusBaseHeight : compactHeight)
-            let ideal = notices.isReviewing || closingNotice != nil ? CGFloat(154)
-                : min(rowHeight, noticeSize) + 14 + Self.noticeGap
+            let ideal = min(rowHeight, noticeSize) + 14 + Self.noticeGap
             noticeSpace = min(ideal, max(0, sideSpace - petSpace))
         }
         if noticeWidth != noticeSpace { noticeWidth = noticeSpace }
         let target = CGSize(width: baseWidth + noticeSpace + petSpace + bannerInset * 2,
-                            height: isExpanded ? expandedHeight : compactBodyHeight + bottomSpace)
+                            height: isExpanded ? expandedHeight + bannerSpace : compactBodyHeight + bottomSpace)
         let top = screen.frame.maxY
         var targetFrame = NSRect(x: centerX - mainWidth / 2 - compactDiscSpace - bannerInset, y: top - target.height,
                                  width: target.width, height: target.height)
