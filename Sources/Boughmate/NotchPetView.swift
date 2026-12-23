@@ -30,12 +30,9 @@ struct NotchPetView: View {
     var highlighted = false
     var hovering = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
-
     var body: some View {
-        if let motion = pet.motion(pose) {
-            artwork(motion)
+        if pet.motion(pose) != nil {
+            PetArtwork(pet: pet, pose: pose, animates: animates, startsAt: startsAt)
                 .frame(width: diameter, height: diameter)
                 .background {
                     NotchBackground(theme: theme, outline: Circle(), animateSnow: animatesSurface, isPreview: isPreview)
@@ -50,6 +47,36 @@ struct NotchPetView: View {
                 .animation(.easeOut(duration: 0.2), value: highlighted)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+/// A pet's pixels in one colour, drawn crisp at any size.
+struct PetArtwork: View {
+    let pet: NotchPetDefinition
+    let pose: NotchPetPose
+    var animates = true
+    /// Plays the pose once from this moment instead of repeating it.
+    var startsAt: Date? = nil
+    var tint = Color.white
+    /// Rests the feet on the bottom edge instead of centring the body.
+    var standsOnFloor = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+
+    // Spelled out for the CI toolchain, like the other views with private state.
+    init(pet: NotchPetDefinition, pose: NotchPetPose, animates: Bool = true, startsAt: Date? = nil,
+         tint: Color = .white, standsOnFloor: Bool = false) {
+        self.pet = pet
+        self.pose = pose
+        self.animates = animates
+        self.startsAt = startsAt
+        self.tint = tint
+        self.standsOnFloor = standsOnFloor
+    }
+
+    var body: some View {
+        if let motion = pet.motion(pose) { artwork(motion) }
     }
 
     private func artwork(_ motion: NotchPetDefinition.Motion) -> some View {
@@ -71,7 +98,7 @@ struct NotchPetView: View {
                 guard !shared.isNull, !bounds.isNull else { return }
                 // A continuous scale keeps the sprite proportional to the badge; snapping each edge
                 // to device pixels keeps it crisp without stepping the whole sprite in half-point jumps.
-                let unit = min(size.width, size.height) * 0.8 / max(shared.width, shared.height)
+                let unit = min(size.width, size.height) * (standsOnFloor ? 1 : 0.8) / max(shared.width, shared.height)
                 guard unit > 0 else { return }
                 let scale = max(displayScale, 1)
                 func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
@@ -85,7 +112,8 @@ struct NotchPetView: View {
                 }
                 let body = motion.bodyBounds
                 let left = origin(size.width, body: body.midX, lower: bounds.minX, upper: bounds.maxX)
-                let top = origin(size.height, body: body.midY, lower: bounds.minY, upper: bounds.maxY)
+                let top = standsOnFloor ? size.height - body.maxY * unit
+                    : origin(size.height, body: body.midY, lower: bounds.minY, upper: bounds.maxY)
                 var pixels = Path()
                 for (y, row) in motion.frames[frame].enumerated() {
                     let minY = snap(top + CGFloat(y) * unit), maxY = snap(top + CGFloat(y + 1) * unit)
@@ -100,7 +128,7 @@ struct NotchPetView: View {
                         }
                     }
                 }
-                drawing.fill(pixels, with: .color(.white), style: FillStyle(antialiased: false))
+                drawing.fill(pixels, with: .color(tint), style: FillStyle(antialiased: false))
             }
         }
     }
