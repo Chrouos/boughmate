@@ -18,7 +18,7 @@
 Boughmate puts music, Mac status, and AI usage at the top of your screen. Open it to work with them; collapse it to keep the current song or your chosen metrics in view.
 
 <p align="center">
-  <img src="docs/images/home.png" width="488" alt="Boughmate Home with playback controls and CPU, memory, and AI usage widgets">
+  <img src="docs/images/approval-demo.gif" width="720" alt="Codex asks to run a command, Allow is clicked beneath the notch, and Codex replies">
 </p>
 
 ## What it does
@@ -35,6 +35,10 @@ Boughmate puts music, Mac status, and AI usage at the top of your screen. Open i
 - **Your way** — built-in or external display, click or hover, keyboard shortcut, four background themes, and hiding over full-screen apps.
 
 The feature guides are in Traditional Chinese.
+
+<p align="center">
+  <img src="docs/images/home.png" width="488" alt="Boughmate Home with playback controls and CPU, memory, and AI usage widgets">
+</p>
 
 <p align="center">
   <img src="docs/images/status.png" width="520" alt="Boughmate Status expanded into six system metric cards above a fan speed control">

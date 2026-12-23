@@ -18,7 +18,7 @@
 平常安靜地待在螢幕上方，點一下就展開：音樂、Mac 狀態和 AI 額度都在這裡。收起來時，也能繼續看著正在播的歌或挑好的指標。
 
 <p align="center">
-  <img src="docs/images/home.png" width="488" alt="Boughmate 首頁的播放控制、CPU、記憶體和 Codex 小工具">
+  <img src="docs/images/approval-demo.gif" width="720" alt="Codex 要求執行指令，在瀏海下方按允許後，Codex 回覆完成">
 </p>
 
 ## 功能
@@ -33,6 +33,10 @@
 - 📅 **行事曆** — 下一場行程和「加入」會議按鈕，開始前會提醒，也可以選擇要顯示哪些行事曆。
 - 🐤 **像素寵物** — 閒著會睡、助理工作時跳步，還會叼信送通知。[像素寵物](docs/module/pet.md)
 - ✨ **照你的習慣** — 支援外接螢幕、點擊或停留展開、鍵盤快速鍵、四種背景主題，以及全螢幕時自動隱藏。
+
+<p align="center">
+  <img src="docs/images/home.png" width="488" alt="Boughmate 首頁的播放控制、CPU、記憶體和 Codex 小工具">
+</p>
 
 <p align="center">
   <img src="docs/images/status.png" width="520" alt="展開的系統狀態面板顯示六項系統指標和風扇控制">
