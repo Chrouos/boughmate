@@ -72,6 +72,23 @@ enum PagePreview {
             print("wrote \(name)")
         }
 
+        // The office first: empty, then one, four and ten agents, with requests short and long.
+        try await page(.office, "office-empty.png")
+        controller.approvalHookWaits = { _ in true }
+        controller.claudeNoticesEnabled = true
+        controller.codexNoticesEnabled = true
+        for count in [1, 4, 5, 10] {
+            fillOffice(controller, count: count)
+            try await page(.office, "office-\(count).png")
+        }
+        controller.settingsLanguage = .english
+        try await page(.office, "office-10-en.png")
+        fillOffice(controller, count: 4, command: "rm -rf build && xcodebuild -scheme Boughmate -configuration Release archive | tee build.log")
+        try await page(.office, "office-long-request-en.png")
+        controller.settingsLanguage = .traditionalChinese
+        controller.expireAgentSessions(now: .distantFuture)
+        if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "office" { return }
+
         controller.homeLayout = HomeLayout(cards: [
             .init(kind: .music, column: 0, row: 0, width: 4, height: 3),
             .init(kind: .cpu, column: 4, row: 0, width: 2, height: 1),
@@ -98,11 +115,12 @@ enum PagePreview {
         try await page(.calendar, "calendar-quiet-week.png")
         controller.calendarModel.showSample(sampleAgenda())
         try await page(.appManager, "app-manager.png")
-        // Every app pinned fills the selector to its ten tabs, over the narrowest grid page.
+        // Every app pinned fills the selector to its eleven tabs, over the narrowest grid page.
         let pinnedBefore = controller.pinnedApps
         for app in NotchTab.apps where !controller.pinnedApps.contains(app) { controller.togglePinnedApp(app) }
         try await page(.appManager, "app-manager-all-pinned.png")
         try await page(.mirror, "mirror-all-pinned.png")
+        try await page(.home, "home-all-pinned.png")
         for app in NotchTab.apps where !pinnedBefore.contains(app) { controller.togglePinnedApp(app) }
         try await page(.keepAwake, "keep-awake.png")
         controller.keepAwake.turnOn(for: 3600)
@@ -149,6 +167,10 @@ enum PagePreview {
         try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 500),
                         to: output.appendingPathComponent("settings-calendar.png"))
         print("wrote settings-calendar.png")
+        controller.settingsCategory = .notifications
+        try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 900),
+                        to: output.appendingPathComponent("settings-notifications.png"))
+        print("wrote settings-notifications.png")
 
         try await collapsedBar(output: output, scratch: scratch)
         exit(0)
@@ -276,6 +298,40 @@ enum PagePreview {
         ])
     }
 
+    /// Agents as their hooks report them; the second one waits for an answer.
+    @MainActor
+    private static func fillOffice(_ controller: NotchController, count: Int, command: String = "npm test") {
+        controller.expireAgentSessions(now: .distantFuture)
+        let work: [(NotchNotice.Source, String, String, [String: Any], Int)] = [
+            (.claude, "boughmate", "Read", ["file_path": "/a/NotchView.swift"], 2),
+            (.codex, "invoice-api", "Bash", ["command": command], 0),
+            (.claude, "landing-page", "Edit", ["file_path": "/a/Hero.tsx"], 1),
+            (.codex, "data-pipeline", "Bash", ["command": "pytest -q"], 0),
+            (.claude, "docs", "Write", ["file_path": "/a/README.md"], 0),
+            (.claude, "mobile-app-android", "Grep", ["pattern": "LoginViewModel"], 4),
+            (.codex, "infra", "Read", ["file_path": "/a/main.tf"], 0),
+            (.claude, "blog", "Read", ["file_path": "/a/2026-12-24-a-long-post.md"], 0),
+            (.claude, "extra", "Read", ["file_path": "/a/a"], 0), (.codex, "more", "Read", ["file_path": "/a/b"], 0)
+        ]
+        for (index, (source, project, tool, input, helpers)) in work.prefix(count).enumerated() {
+            let session = "office-\(index)", key = source.rawValue + ":" + session
+            controller.receiveApproval(ApprovalServer.Incoming(
+                connection: 100 + index, info: ["kind": "UserPromptSubmit", "source": source.rawValue, "session": session, "project": project],
+                request: AgentApproval.Request(tool: tool, summary: ""), wait: 60))
+            if let activity = AgentActivity(tool: tool, input: input) {
+                controller.receiveReport(AgentReport(session: key, step: .using(activity, helper: nil)))
+            }
+            for helper in 0..<helpers {
+                controller.receiveReport(AgentReport(session: key, step: .helperStarted(id: "h\(helper)", name: "Explore")))
+            }
+            guard index == 1 else { continue }
+            controller.receiveApproval(ApprovalServer.Incoming(
+                connection: 100 + index, info: ["kind": "PermissionRequest", "source": source.rawValue, "session": session,
+                                                "project": project, "id": session + ":\(UUID().uuidString)"],
+                request: AgentApproval.Request(tool: tool, summary: input["command"] as? String ?? ""), wait: 60))
+        }
+    }
+
     private static func pageWidth(_ tab: NotchTab) -> CGFloat {
         switch tab {
         case .appManager: NotchView.appManagerWidth
@@ -283,7 +339,7 @@ enum PagePreview {
         case .shelf: NotchShelfView.width
         case .mirror: NotchMirrorView.width
         case .status: 520
-        case .home, .aiUsage, .calendar: 488
+        case .home, .aiUsage, .calendar, .office: 488
         }
     }
 
@@ -298,6 +354,7 @@ enum PagePreview {
         case .shelf: NotchShelfView.contentHeight
         case .mirror: NotchMirrorView.contentHeight
         case .aiUsage: NotchAIUsageView.contentHeight
+        case .office: NotchOfficeView.contentHeight
         case .status: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans)
         case .music: NotchView.playbackHeight(showsLyrics: false)
         }

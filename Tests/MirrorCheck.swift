@@ -17,8 +17,8 @@ enum MirrorCheck {
                      "the mirror is in App Manager and not pinned at first")
         precondition(SettingsLanguage.english.text(NotchTab.mirror.title) == "Mirror")
         for app in NotchTab.apps where !controller.pinnedApps.contains(app) { controller.togglePinnedApp(app) }
-        precondition(controller.selectorTabs.count == 10 && controller.selectorTabs.last == .appManager,
-                     "with every app pinned the selector holds ten tabs and ends with App Manager")
+        precondition(controller.selectorTabs.count == 11 && controller.selectorTabs.last == .appManager,
+                     "with every app pinned the selector holds eleven tabs and ends with App Manager")
         precondition(mirror.state == .off, "the camera starts off")
 
         controller.selectedTab = .mirror

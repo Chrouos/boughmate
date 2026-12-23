@@ -93,6 +93,16 @@ struct NotchNotice: Equatable {
         )
     }
 
+    /// The subagents Claude Code says still run in the background as a turn ends.
+    private static func backgroundHelpers(_ input: Data) -> [String] {
+        let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any]
+        return (object?["background_tasks"] as? [[String: Any]] ?? []).compactMap { task in
+            guard task["type"] as? String == "subagent", let id = task["id"] as? String,
+                  !id.isEmpty, id.utf8.count <= 256, !id.contains(",") else { return nil }
+            return id
+        }
+    }
+
     /// What the app needs from a hook event, or nil for an event it does not read. Codex
     /// identifies each turn; Claude Code only identifies the session, so each of its events is unique.
     static func eventInfo(from source: Source, input: Data, app: String?) -> [String: String]? {
@@ -110,6 +120,10 @@ struct NotchNotice: Equatable {
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
         if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
         if let app { info["app"] = app }
+        if kind == .reply {
+            let helpers = backgroundHelpers(input)
+            if !helpers.isEmpty { info["helpers"] = helpers.joined(separator: ",") }
+        }
         guard kind != nil else { return info }
         let turn: String
         switch source {
@@ -230,6 +244,20 @@ struct NotchNotices {
         guard visible != nil else {
             reopen()
             return
+        }
+        unread = nil
+        isReviewing = true
+    }
+
+    /// Brings a waiting notice from this session on show, opened, as if the person had picked it.
+    mutating func review(session: String) {
+        if current?.sessionID == session {
+            visible = current
+        } else {
+            guard let index = waiting.firstIndex(where: { $0.sessionID == session }) else { return }
+            let picked = waiting.remove(at: index)
+            if let current, !isReviewing { enqueue(current) }
+            visible = picked
         }
         unread = nil
         isReviewing = true

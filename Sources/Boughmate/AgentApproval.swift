@@ -96,13 +96,7 @@ enum AgentApproval {
         case "apply_patch":
             // Codex passes the whole patch; the files it touches say more than its first lines.
             let patch = text("command") ?? text("patch") ?? ""
-            let markers = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
-            var files: [String] = []
-            for line in patch.split(separator: "\n") {
-                guard let marker = markers.first(where: { line.hasPrefix($0) }) else { continue }
-                let file = shortPath(String(line.dropFirst(marker.count)).trimmingCharacters(in: .whitespaces))
-                if !file.isEmpty, !files.contains(file) { files.append(file) }
-            }
+            let files = patchedFiles(patch).map(shortPath)
             return files.isEmpty ? patch : files.joined(separator: ", ")
         case "Edit", "MultiEdit", "Write", "Read", "NotebookEdit":
             return (text("file_path") ?? text("notebook_path")).map(shortPath) ?? ""
@@ -116,6 +110,18 @@ enum AgentApproval {
             }
             return ""
         }
+    }
+
+    /// The files a Codex patch touches, as it names them.
+    static func patchedFiles(_ patch: String) -> [String] {
+        let markers = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
+        var files: [String] = []
+        for line in patch.split(separator: "\n") {
+            guard let marker = markers.first(where: { line.hasPrefix($0) }) else { continue }
+            let file = String(line.dropFirst(marker.count)).trimmingCharacters(in: .whitespaces)
+            if !file.isEmpty, !files.contains(file) { files.append(file) }
+        }
+        return files
     }
 
     private static func clipped(_ text: String, to limit: Int) -> String {
@@ -354,6 +360,8 @@ final class ApprovalServer {
 
     /// A request arrived.
     var onRequest: (Incoming) -> Void = { _ in }
+    /// A step inside a turn arrived. Its hook does not wait.
+    var onReport: (AgentReport) -> Void = { _ in }
     /// The hook left without an answer from the notch; `answered` when the call was answered in the agent.
     var onClose: (_ connection: Int, _ answered: Bool) -> Void = { _, _ in }
 
@@ -438,6 +446,11 @@ final class ApprovalServer {
             open.buffer.removeSubrange(open.buffer.startIndex...end)
             let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
             if !open.hasRequest {
+                if let report = object.flatMap(AgentReport.init(message:)) {
+                    drop(id)
+                    onReport(report)
+                    return
+                }
                 guard let incoming = Self.incoming(object, connection: id) else {
                     drop(id)
                     return

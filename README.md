@@ -27,6 +27,7 @@ Boughmate puts music, Mac status, and AI usage at the top of your screen. Open i
 - **Music** — playback controls, a spinning record, and synced lyrics. [Lyrics](docs/module/lyrics.md)
 - **Status** — CPU, memory, battery, heat, disk, and network, in full or as a collapsed summary, plus fan speed on Macs with fans. [Status](docs/module/status.md)
 - **AI Usage** — Codex and Claude Code limits as rings, plus notifications when an agent finishes, and Allow or Deny right from the notch when it needs approval. [Setup](docs/module/ai.md)
+- **Office** — each agent session is an animal at a desk, with its subagents beside it and what it is doing in a bubble. Answer a request there, or click to jump to its app. [Office](docs/module/ai.md#辦公室)
 - **Timer and Keep Awake** — countdowns and focus sessions with a banner when time is up, and keeping the Mac awake for a set time. [Timer](docs/module/timer.md)
 - **Shelf** — drop files on the notch, then drag them to another folder or app. [Shelf](docs/module/shelf.md)
 - **Mirror** — check how you look before a call. The camera runs only while the page is open. [Mirror](docs/module/mirror.md)

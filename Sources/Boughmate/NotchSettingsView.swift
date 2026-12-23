@@ -224,6 +224,9 @@ struct NotchSettingsView: View {
                 }
             }
             .accessibilityLabel(tr("在瀏海批准或拒絕"))
+            captionedToggle(tr("在辦公室顯示工作內容"),
+                            tr("列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。"),
+                            isOn: $controller.showsAgentActivity)
         }
     }
 
@@ -486,7 +489,7 @@ struct NotchSettingsView: View {
         Section(tr("左側圖示")) {
             captionedToggle(tr("唱片"), tr("播放音樂時顯示，點一下打開音樂頁。"), isOn: $controller.compactDiscEnabled)
             captionedToggle(tr("工作中的助理"),
-                            tr("Codex 或 Claude Code 正在處理時顯示，等待批准時轉黃。點一下打開 AI 額度頁的工作階段列表。"),
+                            tr("Codex 或 Claude Code 正在處理時顯示，等待批准時轉黃。點一下打開辦公室。"),
                             isOn: $controller.compactAgentsEnabled)
             captionedToggle(tr("保持喚醒"), tr("保持喚醒開著時顯示咖啡杯，點一下關閉。"),
                             isOn: $controller.compactKeepAwakeEnabled)

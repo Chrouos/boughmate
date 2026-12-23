@@ -21,6 +21,49 @@ struct AgentSession: Equatable, Identifiable {
     let started: Date
     /// When the last event arrived.
     var lastEvent: Date
+    /// What the agent itself is doing, until its next tool.
+    var activity: AgentActivity?
+    /// The subagents at work, in the order they were sent out.
+    var helpers: [AgentHelper] = []
+    /// The agent finished its turn while subagents it sent out still work in the background.
+    var isAwaitingHelpers = false
+
+    static let helperLimit = 32
+
+    /// Takes in a step. An approval still waits for its answer: a step may come from another call
+    /// or subagent running beside the one that asked.
+    mutating func apply(_ step: AgentReport.Step) {
+        switch step {
+        case .using(let activity, nil):
+            self.activity = activity
+            // A finished subagent wakes its agent, which goes on without a new prompt.
+            isAwaitingHelpers = false
+        case .using(let activity, let helper?):
+            guard let index = helpers.firstIndex(where: { $0.id == helper }) else { return }
+            helpers[index].activity = activity
+        case .helperStarted(let id, let name):
+            guard helpers.count < Self.helperLimit, !helpers.contains(where: { $0.id == id }) else { return }
+            helpers.append(AgentHelper(id: id, name: name))
+        case .helperStopped(let id):
+            helpers.removeAll { $0.id == id }
+            // The agent wakes to read the last result, and its next Stop ends the session.
+            if helpers.isEmpty { isAwaitingHelpers = false }
+        }
+    }
+
+    mutating func hideActivity() {
+        activity = nil
+        for index in helpers.indices { helpers[index].activity = nil }
+    }
+
+    /// The turn ended with these subagents still running in the background. The agent's own list
+    /// settles any whose start or end was missed.
+    mutating func awaitHelpers(_ ids: [String]) {
+        helpers = ids.prefix(Self.helperLimit).map { id in helpers.first { $0.id == id } ?? AgentHelper(id: id) }
+        activity = nil
+        state = .working
+        isAwaitingHelpers = true
+    }
 
     /// Sessions waiting for approval first, then the most recent.
     static func ordered(_ sessions: some Collection<AgentSession>) -> [AgentSession] {

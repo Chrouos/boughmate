@@ -171,7 +171,7 @@ enum CodexUsageCheck {
                                                 claude: ClaudeUsage.Snapshot(updatedAt: readAt, windows: [fastWindow]),
                                                 now: readAt.addingTimeInterval(4 * 3600)) == 0,
                      "an expired Claude reading shows no pace")
-        precondition(NotchAIUsageView.contentHeight(sessionCount: 0, paceCards: 2) ==
+        precondition(NotchAIUsageView.contentHeight(paceCards: 2) ==
                      NotchAIUsageView.contentHeight + 2 * NotchAIUsageView.paceLineHeight)
         print("PASS pace warns when the quota runs out before it resets, from one reading")
     }

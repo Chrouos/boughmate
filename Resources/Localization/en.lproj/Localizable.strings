@@ -262,7 +262,7 @@
 "唱片" = "Disc";
 "播放音樂時顯示，點一下打開音樂頁。" = "Shows while music plays. Click it to open the Music page.";
 "工作中的助理" = "Agents at Work";
-"Codex 或 Claude Code 正在處理時顯示，等待批准時轉黃。點一下打開 AI 額度頁的工作階段列表。" = "Shows while Codex or Claude Code is working and turns yellow when it waits for approval. Click it to open the session list on the AI Usage page.";
+"Codex 或 Claude Code 正在處理時顯示，等待批准時轉黃。點一下打開辦公室。" = "Shows while Codex or Claude Code is working and turns yellow when it waits for approval. Click it to open the office.";
 "保持喚醒開著時顯示咖啡杯，點一下關閉。" = "Shows a cup while Keep Awake is on. Click it to turn Keep Awake off.";
 "大小" = "Size";
 "寵物資料夾" = "Pet Folder";
@@ -449,7 +449,7 @@
 
 /* Agents at work beside the collapsed notch */
 "%d 個工作階段進行中" = "%d sessions at work";
-"%@，展開 AI 額度" = "%@, open AI Usage";
+"%@，打開辦公室" = "%@, open the office";
 
 /* Keep awake */
 "保持喚醒" = "Keep Awake";
@@ -497,3 +497,20 @@
 "正在打開相機" = "Turning on the camera";
 "Boughmate 沒有使用相機的權限。請在系統設定的「隱私權與安全性 → 相機」允許。" = "Boughmate can't use the camera. Allow it in System Settings → Privacy & Security → Camera.";
 "找不到相機" = "No camera found";
+"辦公室" = "Office";
+"讀取 %@" = "Reading %@";
+"修改 %@" = "Editing %@";
+"搜尋 %@" = "Searching %@";
+"執行 %@" = "Running %@";
+"查詢 %@" = "Looking up %@";
+"派出 %@" = "Sending out %@";
+"使用 %@" = "Using %@";
+"思考中" = "Thinking";
+"等待子代理" = "Waiting for subagents";
+"子代理" = "Subagent";
+"查看請求" = "View request";
+"大家都在休息" = "Everyone is resting";
+"Codex 或 Claude Code 開始工作時，牠們會回到座位。" = "They return to their desks when Codex or Claude Code starts working.";
+"連接 Codex 或 Claude Code" = "Connect Codex or Claude Code";
+"在辦公室顯示工作內容" = "Show What Agents Do in the Office";
+"列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。" = "Names the files agents read or edit, the programs they run and the text they search for. It stays on this Mac and is never saved.";

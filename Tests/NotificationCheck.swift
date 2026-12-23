@@ -134,11 +134,6 @@ enum NotificationCheck {
         precondition(AgentSession.elapsed(since: now.addingTimeInterval(-20), now: now, language: .traditionalChinese) == "剛剛")
         precondition(AgentSession.elapsed(since: now.addingTimeInterval(-720), now: now, language: .traditionalChinese) == "12 分鐘")
         precondition(AgentSession.elapsed(since: now.addingTimeInterval(-3900), now: now, language: .traditionalChinese) == "1 小時 5 分")
-        precondition(NotchAIUsageView.contentHeight(sessionCount: 0) == NotchAIUsageView.contentHeight)
-        precondition(NotchAIUsageView.contentHeight(sessionCount: 2) > NotchAIUsageView.contentHeight(sessionCount: 1))
-        precondition(NotchAIUsageView.contentHeight(sessionCount: 9) ==
-                     NotchAIUsageView.contentHeight(sessionCount: NotchAIUsageView.sessionRowLimit + 1),
-                     "past the limit the extra sessions share one row")
         var crowd = NotchNotices()
         for index in 0...NotchNotices.waitingLimit + 1 {
             crowd.receive(NotchNotice(id: "s\(index):1", source: .codex, date: .now.addingTimeInterval(Double(index))))

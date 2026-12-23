@@ -20,6 +20,9 @@ enum Boughmate {
             let input = FileHandle.standardInput.readDataToEndOfFile()
             if AgentApproval.isApprovalRequest(input) {
                 FileHandle.standardOutput.write(AgentApproval.runHook(source: source, input: input))
+            } else if let report = AgentReport(source: source, input: input) {
+                report.send()
+                print("{}")
             } else {
                 NotchNotice.postEvent(from: source, input: input)
                 print("{}")

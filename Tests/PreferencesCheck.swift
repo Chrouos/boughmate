@@ -78,9 +78,11 @@ enum PreferencesCheck {
         fallback.compactDiscEnabled = false
         fallback.compactAgentsEnabled = false
         fallback.compactKeepAwakeEnabled = false
+        precondition(fallback.showsAgentActivity, "the office says what agents do until it is turned off")
+        fallback.showsAgentActivity = false
         let compact = NotchController(defaults: defaults)
         precondition(compact.compactContent == .status && !compact.compactDiscEnabled &&
-                     !compact.compactAgentsEnabled && !compact.compactKeepAwakeEnabled)
+                     !compact.compactAgentsEnabled && !compact.compactKeepAwakeEnabled && !compact.showsAgentActivity)
         precondition(compact.compactMusicPreview == .lyrics)
         precondition(compact.compactStatusMetrics == [.memory, .battery, .thermal, .network])
         precondition(compact.swapCompactStatusMetrics(.network, .memory))

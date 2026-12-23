@@ -86,7 +86,6 @@ enum DocScreenshots {
             (.home, .classic, 488, NotchHomeView.contentHeight(controller.homeLayout, editing: false), "home.png"),
             (.status, .classic, 520, NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans), "status.png"),
             (.aiUsage, .snow, 488, NotchAIUsageView.contentHeight(
-                sessionCount: 0,
                 paceCards: NotchAIUsageView.paceCards(codex: controller.codexSnapshot?.windows ?? [],
                                                       codexReadAt: controller.codexUsageUpdatedAt,
                                                       claude: controller.claudeUsage, now: .now)), "ai-usage.png")

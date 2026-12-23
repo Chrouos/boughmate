@@ -173,6 +173,7 @@ struct NotchView: View {
         switch tab {
         case .music: accent
         case .aiUsage: NotchAIUsageView.tint
+        case .office: NotchOfficeView.tint
         case .timer: NotchTimerView.tint
         case .calendar: NotchCalendarView.tint
         case .keepAwake: CompactKeepAwakeButton.tint
@@ -183,7 +184,7 @@ struct NotchView: View {
     }
     static let headerHeight: CGFloat = 56
     /// App Manager wraps its tiles into rows of this many, so each tile keeps its full size.
-    static let appManagerColumns = 4
+    static let appManagerColumns = 5
     private static let appTileWidth: CGFloat = 104
     private static let appTileHeight: CGFloat = 84
     private static let appTileSpacing: CGFloat = 10
@@ -244,6 +245,7 @@ struct NotchView: View {
                 ViewThatFits(in: .horizontal) {
                     tabSelector(labelsSelected: true)
                     tabSelector(labelsSelected: false)
+                    tabSelector(labelsSelected: false, padding: 6)
                 }
                     .padding(.horizontal, cornerSpace)
                     .frame(maxWidth: .infinity)
@@ -291,7 +293,7 @@ struct NotchView: View {
                     if controller.showsCompactAgents {
                         CompactAgentButton(sessions: AgentSession.ordered(controller.agentSessions.values),
                                            language: language, diameter: diameter) {
-                            controller.open(.aiUsage)
+                            controller.open(.office)
                         }
                     }
                     if controller.showsCompactTimer {
@@ -856,6 +858,8 @@ struct NotchView: View {
             NotchStatusView(status: controller.systemStatus, fanControl: controller.fanControl, language: controller.settingsLanguage)
         case .aiUsage:
             NotchAIUsageView(controller: controller)
+        case .office:
+            NotchOfficeView(controller: controller)
         case .timer:
             NotchTimerView(controller: controller)
         case .calendar:
@@ -876,10 +880,11 @@ struct NotchView: View {
         }
     }
 
+    /// With every app pinned the tabs also draw closer, to stay clear of Home's corner buttons.
     /// Every tab shows its icon; only the selected tab adds its label, and only when it fits.
     /// The label never spreads to the other tabs, so the selector keeps one shape across pages.
     /// The label slot is as wide as the longest label, so switching tabs never resizes the selector.
-    private func tabSelector(labelsSelected: Bool) -> some View {
+    private func tabSelector(labelsSelected: Bool, padding: CGFloat = 8) -> some View {
         let tabs = controller.selectorTabs
         return HStack(spacing: 2) {
             ForEach(tabs, id: \.self) { tab in
@@ -904,7 +909,7 @@ struct NotchView: View {
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(selected ? .white : .white.opacity(0.68))
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, padding)
                         .frame(height: 28)
                         .hoverHighlight(Capsule(), resting: selected ? 0.15 : 0, hover: 0.08, isActive: !selected)
                 }

@@ -1,0 +1,144 @@
+import Foundation
+
+/// The office without a window: what a hook's input becomes, what crosses the socket, how a
+/// session follows its subagents, and who gets a desk.
+@main
+enum OfficeCheck {
+    static func main() throws {
+        steps()
+        sessions()
+        desks()
+        turnEnds()
+        print("Office checks passed")
+    }
+
+    private static func report(_ event: [String: Any], source: NotchNotice.Source = .claude) -> AgentReport? {
+        let input = event.merging(["session_id": "s"]) { old, _ in old }
+        return AgentReport(source: source, input: try! JSONSerialization.data(withJSONObject: input))
+    }
+
+    private static func activity(_ tool: String, _ input: [String: Any]) -> String? {
+        guard case .using(let activity, nil)? = report(["hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": input])?.step
+        else { return nil }
+        return SettingsLanguage.traditionalChinese.format(activity.kind.format, activity.object)
+    }
+
+    private static func steps() {
+        precondition(activity("Read", ["file_path": "/Users/me/app/Sources/main.swift"]) == "讀取 main.swift",
+                     "a file is named without its folder")
+        precondition(activity("Write", ["file_path": "/a/b.md", "content": "private"]) == "修改 b.md")
+        precondition(activity("NotebookEdit", ["notebook_path": "/a/c.ipynb"]) == "修改 c.ipynb")
+        precondition(activity("apply_patch", ["command": "*** Begin Patch\n*** Update File: src/a.rs\n+x"]) == "修改 a.rs")
+        precondition(activity("Grep", ["pattern": "TODO"]) == "搜尋 TODO")
+        precondition(activity("WebFetch", ["url": "https://example.com/a?token=1"]) == "查詢 example.com",
+                     "an address keeps only its site")
+        precondition(activity("Agent", ["subagent_type": "Explore", "prompt": "p"]) == "派出 Explore")
+        precondition(activity("mcp__github__create_issue", [:]) == "使用 github › create_issue")
+        precondition(activity("TodoWrite", ["todos": []]) == nil && activity("Read", [:]) == nil)
+
+        // Arguments can hold secrets, so a command is only its program and a known subcommand.
+        for (command, name) in ["npm test -- --token=abc": "npm test", "cd web && CI=1 npm run build": "npm run",
+                                "API_KEY=secret curl -H 'x: y' https://a.b": "curl", "/usr/bin/git status": "git status",
+                                "mysql -psecret": "mysql", "echo hunter2": "echo", "git -C /x log": "git", "cd /tmp": "cd"] {
+            precondition(AgentActivity.programName(command) == name, "\(command) → \(AgentActivity.programName(command))")
+        }
+        for command in ["", "$(cat secret)", "\"my tool\" x", "API_KEY=\"my secret word\" curl x", "KEY='a b c' curl",
+                        "TOKEN=$(cat my file) curl", "KEY=a\\ b curl", "cd x && KEY=\"a b c\" npm test"] { precondition(AgentActivity.programName(command).isEmpty, command) }
+
+        // What the hook sends is what the app reads.
+        let events: [[String: Any]] = [
+            ["hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": ["command": "swift build"]],
+            ["hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": ["file_path": "/a/b"], "agent_id": "h1"],
+            ["hook_event_name": "SubagentStart", "agent_id": "h1", "agent_type": "Explore"],
+            ["hook_event_name": "SubagentStop", "agent_id": "h1", "agent_type": ""]
+        ]
+        for event in events {
+            let sent = report(event, source: .codex)!
+            precondition(sent.session == "codex:s" && AgentReport(message: sent.message) == sent)
+        }
+        precondition(report(["hook_event_name": "Stop"]) == nil && report(["hook_event_name": "SubagentStart"]) == nil)
+        precondition(AgentReport(message: ["event": ["session": "s"]]) == nil, "an approval request is not a step")
+        for source in NotchNotice.Source.allCases {
+            for event in ["PreToolUse", "SubagentStart", "SubagentStop"] {
+                precondition(HookSetup.events(for: source).contains(event) &&
+                             HookSetup.handler(for: source, event: event)["async"] as? Bool == true,
+                             "\(source) never waits for \(event)")
+            }
+        }
+    }
+
+    private static func session(_ id: String, started: TimeInterval = 0, state: AgentSession.State = .working) -> AgentSession {
+        AgentSession(id: id, source: .claude, state: state, started: Date(timeIntervalSince1970: started),
+                     lastEvent: Date(timeIntervalSince1970: started))
+    }
+
+    private static func sessions() {
+        let read = AgentActivity(kind: .read, object: "a.swift")!, run = AgentActivity(kind: .run, object: "npm test")!
+        var agent = session("claude:a")
+        agent.apply(.helperStarted(id: "h1", name: "Explore"))
+        agent.apply(.helperStarted(id: "h1", name: "Explore"))
+        agent.apply(.helperStarted(id: "h2", name: "Plan"))
+        agent.apply(.using(read, helper: "h1"))
+        agent.apply(.using(run, helper: nil))
+        precondition(agent.helpers.map(\.id) == ["h1", "h2"] && agent.helpers[0].activity == read && agent.activity == run,
+                     "each step belongs to whoever took it")
+        agent.apply(.using(read, helper: "unknown"))
+        agent.apply(.helperStopped(id: "unknown"))
+        precondition(agent.helpers.count == 2 && agent.activity == run, "an unknown subagent changes nothing")
+
+        // The turn ends with one still out; h2's end was missed and h3's start was too.
+        agent.awaitHelpers(["h1", "h3"])
+        precondition(agent.isAwaitingHelpers && agent.activity == nil && agent.helpers.map(\.id) == ["h1", "h3"] &&
+                     agent.helpers[0].name == "Explore", "the agent's own list settles who is still out")
+        agent.apply(.using(run, helper: "h1"))
+        precondition(agent.isAwaitingHelpers, "a subagent's step does not wake its agent")
+        agent.apply(.helperStopped(id: "h1"))
+        precondition(agent.isAwaitingHelpers)
+        agent.apply(.helperStopped(id: "h3"))
+        precondition(!agent.isAwaitingHelpers && agent.helpers.isEmpty, "the last one back wakes the agent")
+
+        var asking = session("claude:b", state: .askedForApproval)
+        asking.apply(.using(run, helper: nil))
+        precondition(asking.state == .askedForApproval, "a step beside a request does not answer it")
+        asking.apply(.helperStarted(id: "h", name: nil))
+        asking.apply(.using(read, helper: "h"))
+        asking.hideActivity()
+        precondition(asking.activity == nil && asking.helpers.map(\.activity) == [nil])
+    }
+
+    private static func desks() {
+        let crowd = (0..<10).map { session("claude:\($0)", started: Double($0), state: $0 == 0 ? .askedForApproval : .working) }
+        let seated = NotchOfficeView.seated(crowd.shuffled()).map(\.id)
+        precondition(seated.count == NotchOfficeView.seatLimit && seated.first == "claude:0",
+                     "the oldest session keeps a desk while it waits for an answer")
+        var busy = Array(crowd.prefix(4))
+        busy[1].lastEvent = .now
+        precondition(NotchOfficeView.seated(busy).map(\.id) == busy.map(\.id), "work never moves an animal to another desk")
+        precondition([0, 1, 4, 5, 8].map { NotchOfficeView.rows(Array(crowd.prefix($0))).map(\.count) } ==
+                     [[], [1], [4], [3, 2], [4, 4]])
+    }
+
+    private static func turnEnds() {
+        func helpers(_ tasks: Any?) -> String? {
+            var event: [String: Any] = ["hook_event_name": "Stop", "session_id": "s"]
+            event["background_tasks"] = tasks
+            let info = NotchNotice.eventInfo(from: .claude, input: try! JSONSerialization.data(withJSONObject: event), app: nil)
+            precondition(info?["kind"] == "Stop", "a reply is announced whatever its task list holds")
+            return info?["helpers"]
+        }
+        precondition(helpers([["id": "h1", "type": "subagent"], ["id": "x", "type": "shell"], ["id": "h2", "type": "subagent"]]) == "h1,h2",
+                     "a dev server left running does not keep the agent at its desk")
+        precondition(helpers([]) == nil && helpers(nil) == nil && helpers("odd") == nil)
+
+        var notices = NotchNotices()
+        let first = NotchNotice(id: "a:1", source: .claude, date: .now, kind: .approval)
+        let second = NotchNotice(id: "b:1", source: .claude, date: .now, kind: .approval)
+        notices.receive(first)
+        notices.receive(second)
+        notices.review(session: "claude:a")
+        precondition(notices.visible == first && notices.isReviewing && notices.waiting == [second],
+                     "picking a desk opens its request and keeps the other waiting")
+        notices.review(session: "claude:none")
+        precondition(notices.visible == first)
+    }
+}
