@@ -659,19 +659,22 @@ enum InteractionCheck {
         var later = controller.notices
         later.forget(arrivedThrough: .now.addingTimeInterval(NotchController.noticeLifetime))
         check(later.current?.id == "away:t1", "the approval outlives the reply lifetime")
-        controller.open(.office)
-        check(controller.shapeSize.height == controller.cameraInset + NotchView.headerHeight + NotchOfficeView.contentHeight,
-              "the office opens at its own height")
-        let officeFrame = panel.frame
+        controller.readHookState = { _ in .installed }
+        controller.open(.agents)
+        let agentsHeight = { controller.cameraInset + NotchView.headerHeight + NotchAgentsView.contentHeight(controller) }
+        check(controller.shapeSize.height == agentsHeight(), "the agents page opens at its rows' height")
+        let listedHeight = controller.shapeSize.height
         NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Interrupt","session_id":"away"}"#.utf8))
         for _ in 0..<200 where controller.agentSessions["codex:away"] != nil {
             try? await Task.sleep(for: .milliseconds(25))
         }
         check(controller.agentSessions.isEmpty && controller.notices.current == nil,
               "the session's next event settles its approval and leaves the list")
-        check(panel.frame == officeFrame, "the office keeps its size as agents come and go")
+        try? await Task.sleep(for: .milliseconds(600))
+        check(controller.shapeSize.height == agentsHeight() && controller.shapeSize.height != listedHeight,
+              "the page follows its rows as agents come and go")
         controller.toggle()
-        await checkOffice(controller, check: check)
+        await checkAgents(controller, check: check)
         await checkApprovals(controller, check: check)
         controller.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
         outsideWindow.orderOut(nil)
@@ -681,7 +684,7 @@ enum InteractionCheck {
 
     /// Steps from the hooks, over the same socket the hook process uses.
     @MainActor
-    private static func checkOffice(_ controller: NotchController, check: (Bool, String) -> Void) async {
+    private static func checkAgents(_ controller: NotchController, check: (Bool, String) -> Void) async {
         func send(_ event: String) {
             let input = Data(event.utf8)
             Thread { AgentReport(source: .claude, input: input)?.send() }.start()
@@ -689,31 +692,39 @@ enum InteractionCheck {
         func waitUntil(_ done: () -> Bool) async {
             for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(25)) }
         }
-        var agent: AgentSession? { controller.agentSessions["claude:office"] }
-        send(#"{"hook_event_name":"PreToolUse","session_id":"office","tool_name":"Read","tool_input":{"file_path":"/a/b.swift"}}"#)
+        var agent: AgentSession? { controller.agentSessions["claude:agents"] }
+        send(#"{"hook_event_name":"PreToolUse","session_id":"agents","tool_name":"Read","tool_input":{"file_path":"/a/b.swift"}}"#)
         try? await Task.sleep(for: .milliseconds(300))
         check(agent == nil, "a late step does not bring back a session that ended")
-        NotchNotice.postEvent(from: .claude, input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"office"}"#.utf8))
+        NotchNotice.postEvent(from: .claude, input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"agents"}"#.utf8))
         await waitUntil { agent != nil }
-        send(#"{"hook_event_name":"SubagentStart","session_id":"office","agent_id":"h1","agent_type":"Explore"}"#)
+        send(#"{"hook_event_name":"SubagentStart","session_id":"agents","agent_id":"h1","agent_type":"Explore"}"#)
         await waitUntil { agent?.helpers.isEmpty == false }
-        send(#"{"hook_event_name":"PreToolUse","session_id":"office","tool_name":"Read","tool_input":{"file_path":"/a/b.swift"}}"#)
+        send(#"{"hook_event_name":"PreToolUse","session_id":"agents","tool_name":"Read","tool_input":{"file_path":"/a/b.swift"}}"#)
         await waitUntil { agent?.activity != nil }
         check(agent?.helpers.first?.name == "Explore" && agent?.activity?.object == "b.swift",
-              "the hook's steps reach the agent's desk")
+              "the hook's steps reach the agent's row")
         controller.showsAgentActivity = false
-        check(agent?.activity == nil && agent?.helpers.count == 1, "with details off the office shows only who is at work")
+        check(agent?.activity == nil && agent?.helpers.count == 1, "with details off the page shows only who is at work")
         controller.showsAgentActivity = true
         NotchNotice.postEvent(from: .claude, input: Data(
-            #"{"hook_event_name":"Stop","session_id":"office","background_tasks":[{"id":"h1","type":"subagent"}]}"#.utf8))
+            #"{"hook_event_name":"Stop","session_id":"agents","background_tasks":[{"id":"h1","type":"subagent"}]}"#.utf8))
         await waitUntil { agent?.isAwaitingHelpers == true }
         check(agent?.isAwaitingHelpers == true && !controller.activeAgentSessions.isEmpty,
-              "an agent whose subagent still works stays in the office")
-        send(#"{"hook_event_name":"SubagentStop","session_id":"office","agent_id":"h1"}"#)
+              "an agent whose subagent still works stays on the page")
+        send(#"{"hook_event_name":"SubagentStop","session_id":"agents","agent_id":"h1"}"#)
         await waitUntil { agent?.isAwaitingHelpers == false }
-        NotchNotice.postEvent(from: .claude, input: Data(#"{"hook_event_name":"Stop","session_id":"office","background_tasks":[]}"#.utf8))
+        NotchNotice.postEvent(from: .claude, input: Data(#"{"hook_event_name":"Stop","session_id":"agents","background_tasks":[]}"#.utf8))
         await waitUntil { agent == nil }
-        check(agent == nil, "the agent leaves once it has read the last result")
+        NotchNotice.postEvent(from: .claude, input: Data(#"{"hook_event_name":"PermissionRequest","session_id":"agents"}"#.utf8))
+        await waitUntil { agent?.state == .askedForApproval }
+        send(#"{"hook_event_name":"PostToolBatch","session_id":"agents","tool_calls":[]}"#)
+        await waitUntil { agent?.state == .working }
+        check(agent?.state == .working && controller.notices.current?.kind != .approval,
+              "a request answered in the terminal lowers the hand and settles its notice")
+        NotchNotice.postEvent(from: .claude, input: Data(#"{"hook_event_name":"Interrupt","session_id":"agents"}"#.utf8))
+        await waitUntil { agent == nil }
+        check(agent == nil, "the agent leaves when its turn is done or interrupted")
         controller.dismissNotice()
     }
 
@@ -721,11 +732,12 @@ enum InteractionCheck {
     @MainActor
     private static func checkApprovals(_ controller: NotchController, check: (Bool, String) -> Void) async {
         final class Box: @unchecked Sendable { var output: Data? }
-        func ask(_ source: NotchNotice.Source, session: String, wait: TimeInterval = 10) -> Box {
+        func ask(_ source: NotchNotice.Source, session: String, agent: String? = nil, wait: TimeInterval = 10) -> Box {
             let box = Box()
-            let event: [String: Any] = ["hook_event_name": "PermissionRequest", "session_id": session, "turn_id": "t1",
+            var event: [String: Any] = ["hook_event_name": "PermissionRequest", "session_id": session, "turn_id": "t1",
                                         "cwd": "/tmp/card-project", "tool_name": "Bash",
                                         "tool_input": ["command": "rm -rf build"]]
+            event["agent_id"] = agent
             let input = try! JSONSerialization.data(withJSONObject: event)
             let parent = getppid()
             Thread {
@@ -783,6 +795,26 @@ enum InteractionCheck {
         await waitUntil { hook.output != nil }
         check(hook.output == AgentApproval.output(.deny), "Deny answers the agent")
 
+        // Two subagents of one session: the second takes the card, and answering it leaves the first waiting.
+        let one = ask(.claude, session: "pair", agent: "h1")
+        await waitUntil { controller.visiblePendingApproval?.asker == "h1" }
+        let two = ask(.claude, session: "pair", agent: "h2")
+        await waitUntil { controller.visiblePendingApproval?.asker == "h2" && one.output != nil }
+        controller.answerApproval(session: "claude:pair", allow: true)
+        await waitUntil { two.output != nil }
+        check(one.output == AgentApproval.output(.pass) && two.output == AgentApproval.output(.allow) &&
+              controller.agentSessions["claude:pair"]?.state == .askedForApproval && controller.notices.current != nil,
+              "answering one subagent keeps the hand up for the other")
+        controller.receiveReport(AgentReport(session: "claude:pair", step: .resolved(helper: "h1", call: nil)))
+        check(controller.agentSessions["claude:pair"]?.state == .working && controller.notices.current == nil,
+              "the hand goes down once the other is answered too")
+        let stale = ask(.claude, session: "pair", agent: "h2")
+        await waitUntil { controller.visiblePendingApproval != nil }
+        controller.receiveReport(AgentReport(session: "claude:pair", step: .resolved(helper: "h2", call: nil)))
+        await waitUntil { stale.output != nil }
+        check(stale.output == AgentApproval.output(.pass) && controller.pendingApprovals.isEmpty,
+              "a card leaves when its request was answered in the terminal")
+
         // Two sessions at once: the newer request shows, the other waits its turn.
         let first = ask(.claude, session: "first")
         await waitUntil { controller.visiblePendingApproval != nil }
@@ -791,15 +823,15 @@ enum InteractionCheck {
         check(controller.notices.visible?.sessionID == "claude:second" && controller.visiblePendingApproval != nil &&
               controller.notices.waiting.contains { $0.sessionID == "claude:first" },
               "a second request shows while the first waits its turn")
-        controller.open(.office)
+        controller.open(.agents)
         controller.reviewApproval(session: "claude:first")
         check(controller.notices.visible?.sessionID == "claude:first" && controller.noticeBannerSpace > controller.approvalCardHeight &&
-              controller.pendingApprovals.count == 2, "a desk opens its own request below the office and keeps the other waiting")
+              controller.pendingApprovals.count == 2, "a row opens its own request below the page and keeps the other waiting")
         controller.answerApproval(session: "claude:second", allow: true)
         await waitUntil { second.output != nil }
         check(second.output == AgentApproval.output(.allow) && first.output == nil &&
               controller.notices.visible?.sessionID == "claude:first" && controller.visiblePendingApproval != nil,
-              "answering one at its desk leaves the other's card open")
+              "answering one in its row leaves the other's card open")
         controller.toggle()
         controller.dismissNotice()
         await waitUntil { first.output != nil }

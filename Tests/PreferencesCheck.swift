@@ -78,7 +78,7 @@ enum PreferencesCheck {
         fallback.compactDiscEnabled = false
         fallback.compactAgentsEnabled = false
         fallback.compactKeepAwakeEnabled = false
-        precondition(fallback.showsAgentActivity, "the office says what agents do until it is turned off")
+        precondition(fallback.showsAgentActivity, "the agents page says what they do until it is turned off")
         fallback.showsAgentActivity = false
         let compact = NotchController(defaults: defaults)
         precondition(compact.compactContent == .status && !compact.compactDiscEnabled &&

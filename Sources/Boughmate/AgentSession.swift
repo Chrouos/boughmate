@@ -5,8 +5,8 @@ import Foundation
 struct AgentSession: Equatable, Identifiable {
     enum State: Equatable {
         case working
-        /// The last event asked for approval. No event says when it was answered, so this holds
-        /// until the session's next event.
+        /// Waiting for someone. This holds until the notch answers, the call that asked has its
+        /// result, or the session's next turn event.
         case askedForApproval
     }
 
@@ -27,11 +27,29 @@ struct AgentSession: Equatable, Identifiable {
     var helpers: [AgentHelper] = []
     /// The agent finished its turn while subagents it sent out still work in the background.
     var isAwaitingHelpers = false
+    /// Who asked for approval, by subagent ID ("" for the agent itself), and the call each asked about.
+    private(set) var askers: [String: String] = [:]
 
     static let helperLimit = 32
 
-    /// Takes in a step. An approval still waits for its answer: a step may come from another call
-    /// or subagent running beside the one that asked.
+    mutating func ask(helper: String?, call: String?) {
+        state = .askedForApproval
+        askers[helper ?? ""] = call ?? ""
+    }
+
+    /// Someone answered this one; others may still wait.
+    mutating func answer(asker: String) {
+        withdraw { waiting, _ in waiting == asker }
+        if askers.isEmpty { state = .working }
+    }
+
+    mutating func settleApprovals() {
+        state = .working
+        askers = [:]
+    }
+
+    /// Takes in a step. A tool about to run does not answer an approval: it may come from another
+    /// call or subagent running beside the one that asked. A result for the call that asked does.
     mutating func apply(_ step: AgentReport.Step) {
         switch step {
         case .using(let activity, nil):
@@ -46,9 +64,21 @@ struct AgentSession: Equatable, Identifiable {
             helpers.append(AgentHelper(id: id, name: name))
         case .helperStopped(let id):
             helpers.removeAll { $0.id == id }
+            withdraw { asker, _ in asker == id }
             // The agent wakes to read the last result, and its next Stop ends the session.
             if helpers.isEmpty { isAwaitingHelpers = false }
+        case .resolved(let helper, nil):
+            withdraw { asker, _ in asker == helper ?? "" }
+        case .resolved(_, let call?):
+            withdraw { _, asked in asked == call }
         }
+    }
+
+    private mutating func withdraw(_ isAnswered: (_ asker: String, _ call: String) -> Bool) {
+        let waiting = askers.filter { !isAnswered($0.key, $0.value) }
+        guard waiting.count < askers.count else { return }
+        askers = waiting
+        if waiting.isEmpty { state = .working }
     }
 
     mutating func hideActivity() {
@@ -61,7 +91,7 @@ struct AgentSession: Equatable, Identifiable {
     mutating func awaitHelpers(_ ids: [String]) {
         helpers = ids.prefix(Self.helperLimit).map { id in helpers.first { $0.id == id } ?? AgentHelper(id: id) }
         activity = nil
-        state = .working
+        settleApprovals()
         isAwaitingHelpers = true
     }
 

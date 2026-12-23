@@ -72,22 +72,29 @@ enum PagePreview {
             print("wrote \(name)")
         }
 
-        // The office first: empty, then one, four and ten agents, with requests short and long.
-        try await page(.office, "office-empty.png")
+        // The agents page first: nobody, then one, four and ten agents, with requests short and long.
+        controller.readHookState = { $0 == .codex ? .outdated : .installed }
+        controller.refreshHookStates()
+        try await page(.agents, "agents-empty.png")
         controller.approvalHookWaits = { _ in true }
         controller.claudeNoticesEnabled = true
         controller.codexNoticesEnabled = true
-        for count in [1, 4, 5, 10] {
-            fillOffice(controller, count: count)
-            try await page(.office, "office-\(count).png")
+        fillAgents(controller, count: 2)
+        try await page(.agents, "agents-old-hooks.png")
+        controller.readHookState = { _ in .installed }
+        controller.refreshHookStates()
+        for count in [1, 4, 10] {
+            fillAgents(controller, count: count)
+            try await page(.agents, "agents-\(count).png")
         }
         controller.settingsLanguage = .english
-        try await page(.office, "office-10-en.png")
-        fillOffice(controller, count: 4, command: "rm -rf build && xcodebuild -scheme Boughmate -configuration Release archive | tee build.log")
-        try await page(.office, "office-long-request-en.png")
+        try await page(.agents, "agents-10-en.png")
+        let command = "rm -rf build && xcodebuild -scheme Boughmate -configuration Release archive | tee build.log"
+        fillAgents(controller, count: 2, command: command)
+        try await page(.agents, "agents-long-request-en.png")
         controller.settingsLanguage = .traditionalChinese
         controller.expireAgentSessions(now: .distantFuture)
-        if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "office" { return }
+        if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "agents" { return }
 
         controller.homeLayout = HomeLayout(cards: [
             .init(kind: .music, column: 0, row: 0, width: 4, height: 3),
@@ -300,7 +307,7 @@ enum PagePreview {
 
     /// Agents as their hooks report them; the second one waits for an answer.
     @MainActor
-    private static func fillOffice(_ controller: NotchController, count: Int, command: String = "npm test") {
+    private static func fillAgents(_ controller: NotchController, count: Int, command: String = "npm test") {
         controller.expireAgentSessions(now: .distantFuture)
         let work: [(NotchNotice.Source, String, String, [String: Any], Int)] = [
             (.claude, "boughmate", "Read", ["file_path": "/a/NotchView.swift"], 2),
@@ -314,7 +321,7 @@ enum PagePreview {
             (.claude, "extra", "Read", ["file_path": "/a/a"], 0), (.codex, "more", "Read", ["file_path": "/a/b"], 0)
         ]
         for (index, (source, project, tool, input, helpers)) in work.prefix(count).enumerated() {
-            let session = "office-\(index)", key = source.rawValue + ":" + session
+            let session = "agent-\(index)", key = source.rawValue + ":" + session
             controller.receiveApproval(ApprovalServer.Incoming(
                 connection: 100 + index, info: ["kind": "UserPromptSubmit", "source": source.rawValue, "session": session, "project": project],
                 request: AgentApproval.Request(tool: tool, summary: ""), wait: 60))
@@ -339,7 +346,7 @@ enum PagePreview {
         case .shelf: NotchShelfView.width
         case .mirror: NotchMirrorView.width
         case .status: 520
-        case .home, .aiUsage, .calendar, .office: 488
+        case .home, .aiUsage, .calendar, .agents: 488
         }
     }
 
@@ -354,7 +361,7 @@ enum PagePreview {
         case .shelf: NotchShelfView.contentHeight
         case .mirror: NotchMirrorView.contentHeight
         case .aiUsage: NotchAIUsageView.contentHeight
-        case .office: NotchOfficeView.contentHeight
+        case .agents: NotchAgentsView.contentHeight(controller)
         case .status: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans)
         case .music: NotchView.playbackHeight(showsLyrics: false)
         }

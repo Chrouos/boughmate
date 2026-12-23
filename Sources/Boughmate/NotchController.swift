@@ -124,6 +124,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             // The circle beside the collapsed bar appears with the first session and leaves with the last.
             if oldValue.isEmpty != agentSessions.isEmpty, compactAgentsEnabled, !isExpanded { updatePanelSize() }
+            if oldValue != agentSessions { fitAgentsPage() }
         }
     }
     /// Shows a circle left of the collapsed bar while an agent is at work.
@@ -134,7 +135,26 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             updatePanelSize()
         }
     }
-    /// The office names the files and programs agents work with. Off, it shows only who is at work.
+    /// The agents page is as tall as its rows, so it follows them while it is open.
+    private func fitAgentsPage() {
+        guard isExpanded, selectedTab == .agents, !isResizingForToggle,
+              agentsPageHeight != NotchAgentsView.contentHeight(self) else { return }
+        positionPanel(duration: tabTransitionDuration, timing: .easeInEaseOut)
+    }
+
+    private var agentsPageHeight: CGFloat = 0
+
+    /// What each agent's settings file says about Boughmate's hooks, read when the agents page opens.
+    @Published private(set) var hookStates: [NotchNotice.Source: HookSetup.InstallState] = [:] {
+        didSet { if oldValue != hookStates { fitAgentsPage() } }
+    }
+    var readHookState: (NotchNotice.Source) -> HookSetup.InstallState = { source in
+        HookSetup.hookState(for: source, file: HookSetup.configURL(for: source))
+    }
+    func refreshHookStates() {
+        hookStates = Dictionary(uniqueKeysWithValues: NotchNotice.Source.allCases.map { ($0, readHookState($0)) })
+    }
+    /// The agents page names the files and programs agents work with. Off, it shows only who is at work.
     @Published var showsAgentActivity: Bool {
         didSet {
             defaults.set(showsAgentActivity, forKey: "notifications.agentActivity")
@@ -147,10 +167,18 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// session: one that already ended would come back with nothing left to end it.
     func receiveReport(_ report: AgentReport) {
         guard var session = agentSessions[report.session] else { return }
+        let wasAsking = session.state == .askedForApproval
         session.apply(report.step)
         if !showsAgentActivity { session.hideActivity() }
         session.lastEvent = .now
         agentSessions[report.session] = session
+        if report.session.hasPrefix("codex:"), case .resolved = report.step { noteCodexTrust() }
+        // Answered in the agent: its buttons go, and once nobody waits the hand and the notice too.
+        guard wasAsking else { return }
+        let answered = pendingApprovals[report.session].flatMap { session.askers[$0.asker] == nil ? $0.asker : nil }
+        guard session.state == .working || answered != nil else { return }
+        if answered != nil { passPendingApproval(session: report.session) }
+        settleAnsweredApproval(session: report.session, asker: answered)
     }
     var activeAgentSessions: Set<String> { Set(agentSessions.keys) }
     private var agentSessionExpiry: Task<Void, Never>?
@@ -168,7 +196,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var noticeBannerInset: CGFloat = 0
     /// The approval card: the request's details and its buttons, a few lines tall.
     var approvalCardScale: CGFloat { min(noticeBannerScale, 1.4) }
-    var approvalCardHeight: CGFloat { 100 * approvalCardScale }
+    /// The card grows with the request up to a dozen lines; past that the request scrolls.
+    var approvalCardHeight: CGFloat {
+        let text = visiblePendingApproval.map { ApprovalRequestText.height($0.request, width: 340 - 20) } ?? 0
+        return (72 + text.clamped(to: 28...170)) * approvalCardScale
+    }
     var approvalCardWidth: CGFloat { 340 * approvalCardScale }
     @Published var codexNoticesEnabled: Bool {
         didSet { defaults.set(codexNoticesEnabled, forKey: "notifications.codex") }
@@ -204,6 +236,39 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     func noteHooksWritten(for source: NotchNotice.Source) {
         Self.noteHooksWritten(for: source, in: defaults)
         hooksWrittenDates[source] = .now
+        refreshHookStates()
+    }
+
+    /// Codex trusts each hook on its own, so older ones still arriving say nothing of a new one.
+    /// A finished tool comes from the newest.
+    private func noteCodexTrust() {
+        guard let written = hooksWrittenDates[.codex], codexTrustedDate.map({ $0 < written }) ?? true else { return }
+        codexTrustedDate = .now
+        defaults.set(Date.now.timeIntervalSince1970, forKey: "notifications.codexTrusted")
+    }
+    private lazy var codexTrustedDate: Date? = (defaults.object(forKey: "notifications.codexTrusted") as? Double)
+        .map(Date.init(timeIntervalSince1970:))
+
+    /// Whether a source's hooks reach this app, in a line for Settings and the agents page.
+    func hookCaption(for source: NotchNotice.Source, state: HookSetup.InstallState, now: Date) -> String {
+        let language = settingsLanguage
+        switch state {
+        case .notInstalled: return language.text("尚未設定 hook")
+        case .outdated: return language.text("hook 需要更新")
+        case .installed: break
+        }
+        let lastEvent = lastAgentEventDates[source]
+        // Codex skips a hook it has not been told to trust, and every rewrite needs trusting again.
+        if source == .codex, let written = hooksWrittenDates[source], codexTrustedDate.map({ $0 < written }) ?? true {
+            return language.text("已設定，請在 Codex 執行 /hooks 信任它們")
+        }
+        guard let date = lastEvent else {
+            return language.text(source == .codex ? "已設定，請在 Codex 執行 /hooks 信任它們" : "已設定，等待第一個事件")
+        }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = language.locale
+        formatter.dateTimeStyle = .named
+        return language.format("上次收到事件 %@", formatter.localizedString(for: min(date, now), relativeTo: now))
     }
 
     // MARK: Approvals
@@ -216,7 +281,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     /// Requests waiting for Allow or Deny, by "source:session".
-    @Published private(set) var pendingApprovals: [String: PendingApproval] = [:]
+    @Published private(set) var pendingApprovals: [String: PendingApproval] = [:] {
+        didSet { if oldValue != pendingApprovals { fitAgentsPage() } }
+    }
     private var approvalServer: ApprovalServer?
     /// Read from the agent's settings on each request, which is rare enough to cost nothing.
     var approvalHookWaits: (NotchNotice.Source) -> Bool = { source in
@@ -254,6 +321,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         passPendingApproval(session: key)
         pendingApprovals[key] = PendingApproval(connection: incoming.connection, request: incoming.request,
+                                                asker: incoming.info["agent"] ?? "",
                                                 deadline: .now.addingTimeInterval(incoming.wait),
                                                 handsOver: source == .codex)
         refreshNotice()
@@ -267,10 +335,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     func answerApproval(session key: String, allow: Bool) {
         guard let pending = pendingApprovals.removeValue(forKey: key) else { return }
         approvalServer?.reply(pending.connection, allow ? .allow : .deny)
-        settleAnsweredApproval(session: key)
+        settleAnsweredApproval(session: key, asker: pending.asker)
     }
 
-    /// Opens the card with the whole request, for one the office has no room to show in full.
+    /// Opens the card with the whole request, for one a row has no room to show in full.
     func reviewApproval(session key: String) {
         guard pendingApprovals[key] != nil else { return }
         cancelNoticeExit()
@@ -298,11 +366,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if !switchToAgent(appID: notice.appID, dismissing: notice) { dismissNotice() }
     }
 
-    private func settleAnsweredApproval(session key: String) {
+    private func settleAnsweredApproval(session key: String, asker: String?) {
         if var session = agentSessions[key] {
-            session.state = .working
+            if let asker { session.answer(asker: asker) }
             session.lastEvent = .now
             agentSessions[key] = session
+            // Another subagent of the session still waits in the agent's window.
+            if session.state == .askedForApproval { return refreshNotice() }
         }
         cancelNoticeExit()
         notices.settleApproval(session: key)
@@ -311,10 +381,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// The hook left: answered in the agent, out of time, or the agent stopped it.
     private func approvalHookLeft(connection: Int, answered: Bool) {
-        guard let key = pendingApprovals.first(where: { $0.value.connection == connection })?.key else { return }
+        guard let (key, pending) = pendingApprovals.first(where: { $0.value.connection == connection }) else { return }
         pendingApprovals[key] = nil
         if answered {
-            settleAnsweredApproval(session: key)
+            settleAnsweredApproval(session: key, asker: pending.asker)
         } else {
             refreshNotice()
         }
@@ -600,13 +670,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 // A turn that began before Boughmate opened is still under way.
                 var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project, appID: appID,
                                                                  state: .working, started: .now, lastEvent: .now)
-                asking.state = .askedForApproval
+                asking.ask(helper: info["agent"], call: info["call"])
                 asking.lastEvent = .now
                 asking.project = project ?? asking.project
                 asking.appID = appID ?? asking.appID
                 agentSessions[key] = asking
                 scheduleAgentSessionExpiry()
-            case "Stop", "Interrupt", "SessionEnd":
+            case "Stop", "Interrupt", "StopFailure", "SessionEnd":
                 let helpers = (info["helpers"] ?? "").split(separator: ",").map(String.init)
                 if rawKind == "Stop", !helpers.isEmpty, var session = agentSessions[key] {
                     session.awaitHelpers(helpers)
@@ -1287,6 +1357,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if selectedTab == .mirror { tabBeforeMirror = oldValue }
             isEditingHome = false
             updatePanelObservation()
+            if isExpanded, selectedTab == .agents { refreshHookStates() }
             if isExpanded && !isResizingForToggle {
                 positionPanel(duration: tabTransitionDuration, timing: .easeInEaseOut)
             }
@@ -1835,6 +1906,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             : motion.duration(expanding: expanded)
         isResizingForToggle = duration > 0
         isExpanded = expanded
+        if expanded, selectedTab == .agents { refreshHookStates() }
         showsSupplementalStatus = false
         supplementalStatusClosingUntil = nil
         if expanded {
@@ -2165,9 +2237,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             pageHeight = NotchAIUsageView.contentHeight(
                 paceCards: NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
                                                       claude: claudeUsage, now: .now))
-        case .office:
+        case .agents:
             pageWidth = 488
-            pageHeight = NotchOfficeView.contentHeight
+            pageHeight = NotchAgentsView.contentHeight(self)
+            agentsPageHeight = pageHeight
         case .status:
             pageWidth = 520
             pageHeight = NotchStatusView.contentHeight(showsFans: fanControl.hasFans)

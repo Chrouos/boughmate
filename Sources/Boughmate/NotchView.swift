@@ -158,6 +158,12 @@ struct BelowNotchLyricsView: View {
 struct NotchView: View {
     @ObservedObject var controller: NotchController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private typealias SeenState = State<Int?>
+    /// The connection of the last request whose end has been on screen.
+    @SeenState private var seenApproval: Int?
+
+    // Spelled out for the CI toolchain, like the other views with private state.
+    init(controller: NotchController) { self.controller = controller }
 
     private var tabMotion: Animation? {
         guard !reduceMotion else { return nil }
@@ -173,7 +179,7 @@ struct NotchView: View {
         switch tab {
         case .music: accent
         case .aiUsage: NotchAIUsageView.tint
-        case .office: NotchOfficeView.tint
+        case .agents: NotchAgentsView.tint
         case .timer: NotchTimerView.tint
         case .calendar: NotchCalendarView.tint
         case .keepAwake: CompactKeepAwakeButton.tint
@@ -293,7 +299,7 @@ struct NotchView: View {
                     if controller.showsCompactAgents {
                         CompactAgentButton(sessions: AgentSession.ordered(controller.agentSessions.values),
                                            language: language, diameter: diameter) {
-                            controller.open(.office)
+                            controller.open(.agents)
                         }
                     }
                     if controller.showsCompactTimer {
@@ -628,7 +634,8 @@ struct NotchView: View {
         let scale = controller.approvalCardScale
         let app = AgentApp.running(notice.appID)
         let request = pending.request
-        let summary = request.summary.isEmpty ? (request.detail ?? "") : request.summary
+        // Allow stays off until the end of the request has been on screen.
+        let hasSeenAll = seenApproval == pending.connection
         return VStack(alignment: .leading, spacing: 6 * scale) {
             // Which project asks matters more than the countdown's wording, so that gives way first.
             ViewThatFits(in: .horizontal) {
@@ -636,26 +643,9 @@ struct NotchView: View {
                 approvalHeader(notice, pending, spellsOutCountdown: false)
             }
             .lineLimit(1)
-            HStack(alignment: .firstTextBaseline, spacing: 6 * scale) {
-                Text(verbatim: request.tool)
-                    .font(.system(size: 10 * scale, weight: .bold, design: .rounded))
-                    .foregroundStyle(tint)
-                    .lineLimit(1)
-                    .padding(.horizontal, 5 * scale)
-                    .padding(.vertical, 1 * scale)
-                    .background(tint.opacity(0.16), in: Capsule())
-                    .fixedSize()
-                Text(verbatim: summary)
-                    .font(.system(size: 11 * scale, weight: .regular, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.88))
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(request.detail.map { $0 + "\n\n" + summary } ?? summary)
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text(verbatim: request.tool + ": " + summary))
+            ApprovalRequestText(request: request, tint: tint, scale: scale) { seenApproval = pending.connection }
+                .id(pending.connection)
+                .frame(maxHeight: .infinity, alignment: .top)
             HStack(spacing: 6 * scale) {
                 if let app {
                     agentAppButton(app, size: 20 * scale) { controller.answerApprovalInAgent(notice) }
@@ -665,12 +655,20 @@ struct NotchView: View {
                     }
                 }
                 Spacer(minLength: 4 * scale)
+                if !hasSeenAll {
+                    Label(language.text("往下捲看完整內容"), systemImage: "arrow.down")
+                        .font(.system(size: 10 * scale, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1)
+                }
                 approvalButton("拒絕", symbol: "xmark", filled: false, scale: scale) {
                     controller.answerApprovalFromCard(notice, allow: false)
                 }
                 approvalButton("允許", symbol: "checkmark", filled: true, scale: scale) {
                     controller.answerApprovalFromCard(notice, allow: true)
                 }
+                .disabled(!hasSeenAll)
+                .opacity(hasSeenAll ? 1 : 0.4)
             }
         }
         .padding(.horizontal, 10 * scale)
@@ -858,8 +856,8 @@ struct NotchView: View {
             NotchStatusView(status: controller.systemStatus, fanControl: controller.fanControl, language: controller.settingsLanguage)
         case .aiUsage:
             NotchAIUsageView(controller: controller)
-        case .office:
-            NotchOfficeView(controller: controller)
+        case .agents:
+            NotchAgentsView(controller: controller)
         case .timer:
             NotchTimerView(controller: controller)
         case .calendar:

@@ -1,15 +1,16 @@
 import Foundation
 
-/// The office without a window: what a hook's input becomes, what crosses the socket, how a
-/// session follows its subagents, and who gets a desk.
+/// The agents page without a window: what a hook's input becomes, what crosses the socket, how a
+/// session follows its subagents and approvals, and the order and height of the rows.
 @main
-enum OfficeCheck {
+enum AgentsCheck {
     static func main() throws {
         steps()
         sessions()
-        desks()
+        rows()
         turnEnds()
-        print("Office checks passed")
+        approvals()
+        print("Agents checks passed")
     }
 
     private static func report(_ event: [String: Any], source: NotchNotice.Source = .claude) -> AgentReport? {
@@ -50,7 +51,9 @@ enum OfficeCheck {
             ["hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": ["command": "swift build"]],
             ["hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": ["file_path": "/a/b"], "agent_id": "h1"],
             ["hook_event_name": "SubagentStart", "agent_id": "h1", "agent_type": "Explore"],
-            ["hook_event_name": "SubagentStop", "agent_id": "h1", "agent_type": ""]
+            ["hook_event_name": "SubagentStop", "agent_id": "h1", "agent_type": ""],
+            ["hook_event_name": "PostToolBatch"], ["hook_event_name": "PostToolBatch", "agent_id": "h1"],
+            ["hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": ["command": "make"]]
         ]
         for event in events {
             let sent = report(event, source: .codex)!
@@ -59,7 +62,7 @@ enum OfficeCheck {
         precondition(report(["hook_event_name": "Stop"]) == nil && report(["hook_event_name": "SubagentStart"]) == nil)
         precondition(AgentReport(message: ["event": ["session": "s"]]) == nil, "an approval request is not a step")
         for source in NotchNotice.Source.allCases {
-            for event in ["PreToolUse", "SubagentStart", "SubagentStop"] {
+            for event in ["PreToolUse", "SubagentStart", "SubagentStop", source == .codex ? "PostToolUse" : "PostToolBatch"] {
                 precondition(HookSetup.events(for: source).contains(event) &&
                              HookSetup.handler(for: source, event: event)["async"] as? Bool == true,
                              "\(source) never waits for \(event)")
@@ -106,16 +109,61 @@ enum OfficeCheck {
         precondition(asking.activity == nil && asking.helpers.map(\.activity) == [nil])
     }
 
-    private static func desks() {
-        let crowd = (0..<10).map { session("claude:\($0)", started: Double($0), state: $0 == 0 ? .askedForApproval : .working) }
-        let seated = NotchOfficeView.seated(crowd.shuffled()).map(\.id)
-        precondition(seated.count == NotchOfficeView.seatLimit && seated.first == "claude:0",
-                     "the oldest session keeps a desk while it waits for an answer")
+    private static func rows() {
+        let crowd = (0..<10).map { session("claude:\($0)", started: Double($0), state: $0 == 7 ? .askedForApproval : .working) }
+        precondition(NotchAgentsView.ordered(crowd.shuffled()).map(\.id) ==
+                     (["7"] + (0..<10).filter { $0 != 7 }.map(String.init)).map { "claude:" + $0 },
+                     "whoever waits for an answer comes first")
         var busy = Array(crowd.prefix(4))
         busy[1].lastEvent = .now
-        precondition(NotchOfficeView.seated(busy).map(\.id) == busy.map(\.id), "work never moves an animal to another desk")
-        precondition([0, 1, 4, 5, 8].map { NotchOfficeView.rows(Array(crowd.prefix($0))).map(\.count) } ==
-                     [[], [1], [4], [3, 2], [4, 4]])
+        precondition(NotchAgentsView.ordered(busy).map(\.id) == busy.map(\.id), "work never moves a row")
+        let plain = NotchAgentsView.height(of: busy[0], hasRequest: false)
+        for id in 0..<9 { busy[0].apply(.helperStarted(id: "h\(id)", name: nil)) }
+        let crowded = NotchAgentsView.height(of: busy[0], hasRequest: false)
+        precondition(crowded > plain && NotchAgentsView.height(of: busy[0], hasRequest: true) > crowded)
+        busy[0].apply(.helperStopped(id: "h8"))
+        precondition(NotchAgentsView.height(of: busy[0], hasRequest: false) == crowded, "subagents past the limit share a line")
+    }
+
+    private static func approvals() {
+        let batch = report(["hook_event_name": "PostToolBatch", "tool_calls": []])!.step
+        let helperBatch = report(["hook_event_name": "PostToolBatch", "agent_id": "h"])!.step
+        var agent = session("claude:a")
+        agent.ask(helper: "h", call: "x")
+        agent.apply(batch)
+        precondition(agent.state == .askedForApproval, "the agent's own results do not answer its subagent's request")
+        agent.ask(helper: nil, call: "y")
+        agent.apply(helperBatch)
+        precondition(agent.state == .askedForApproval, "one of two requests is still open")
+        agent.apply(batch)
+        precondition(agent.state == .working && agent.askers.isEmpty, "answered in the terminal")
+
+        agent.ask(helper: "h1", call: "x")
+        agent.ask(helper: "h2", call: "y")
+        agent.answer(asker: "h2")
+        precondition(agent.state == .askedForApproval && agent.askers.keys.sorted() == ["h1"],
+                     "answering one subagent leaves the other waiting")
+        agent.answer(asker: "h1")
+        precondition(agent.state == .working)
+
+        // Codex names the call, since others may finish beside it. Only the request gives a reason.
+        let asked = AgentApproval.callID(tool: "Bash", input: ["command": "make", "description": "Build"])
+        func finished(_ command: String) -> AgentReport.Step {
+            report(["hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": ["command": command]], source: .codex)!.step
+        }
+        var codex = session("codex:a")
+        codex.ask(helper: nil, call: asked)
+        codex.apply(finished("ls"))
+        precondition(codex.state == .askedForApproval, "another call's result is not this one's")
+        codex.apply(finished("make"))
+        precondition(codex.state == .working)
+
+        for event in ["Interrupt", "StopFailure"] {
+            let input = try! JSONSerialization.data(withJSONObject: ["hook_event_name": event, "session_id": "s"])
+            precondition(HookSetup.events(for: .claude).contains(event) &&
+                         NotchNotice.eventInfo(from: .claude, input: input, app: nil)?["kind"] == event,
+                         "\(event) ends a Claude Code turn that sends no Stop")
+        }
     }
 
     private static func turnEnds() {
@@ -127,7 +175,7 @@ enum OfficeCheck {
             return info?["helpers"]
         }
         precondition(helpers([["id": "h1", "type": "subagent"], ["id": "x", "type": "shell"], ["id": "h2", "type": "subagent"]]) == "h1,h2",
-                     "a dev server left running does not keep the agent at its desk")
+                     "a dev server left running does not keep the agent on the page")
         precondition(helpers([]) == nil && helpers(nil) == nil && helpers("odd") == nil)
 
         var notices = NotchNotices()
@@ -137,7 +185,7 @@ enum OfficeCheck {
         notices.receive(second)
         notices.review(session: "claude:a")
         precondition(notices.visible == first && notices.isReviewing && notices.waiting == [second],
-                     "picking a desk opens its request and keeps the other waiting")
+                     "picking a row opens its request and keeps the other waiting")
         notices.review(session: "claude:none")
         precondition(notices.visible == first)
     }

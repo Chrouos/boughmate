@@ -37,8 +37,9 @@
 | AI 額度 | `CodexUsage.swift` | 透過 `codex app-server` 讀額度，`AIUsageFocus` |
 | AI 額度 | `ClaudeUsage.swift` | 接收 Claude Code 狀態列回報、本機快取 |
 | AI 額度 | `NotchAIUsageView.swift` | AI 額度頁 |
-| 辦公室 | `NotchOfficeView.swift` | 辦公室頁：座位、泡泡、批准 |
-| 辦公室 | `AgentActivity.swift`、`AgentSession.swift` | 動作與子代理事件、工作階段狀態 |
+| 助理 | `NotchAgentsView.swift` | 助理頁：工作階段列表、批准 |
+| 助理 | `ApprovalRequestText.swift` | 批准卡片裡可捲動的完整請求 |
+| 助理 | `AgentActivity.swift`、`AgentSession.swift` | 動作與子代理事件、工作階段狀態 |
 | 通知 | `NotchNotice.swift` | 解讀 hook 事件、`NotchNotices` 排隊 |
 | 通知 | `HookSetup.swift` | 把 hook 和狀態列合併寫進助理的設定檔 |
 | 計時器 | `TimerModel.swift` | `CountdownTimer`、`TimerModel` |
@@ -78,8 +79,10 @@
 | `PermissionRequest` | 等待批准時通知，並等瀏海上的允許或拒絕 | 是 |
 | `UserPromptSubmit` | 寵物開始跳步 | 選用 |
 | `SessionEnd` | 寵物回去休息 | 選用 |
-| `Interrupt` | 只有 Codex。手動中斷時寵物回去休息 | 選用 |
-| `PreToolUse`、`SubagentStart`、`SubagentStop` | 辦公室顯示動作與子代理，在背景執行 | 選用 |
+| `Interrupt` | 手動中斷時結束工作狀態。Claude Code 需要 2.1.335 以上 | 選用 |
+| `StopFailure` | 只有 Claude Code。API 錯誤時結束工作狀態 | 選用 |
+| `PreToolUse`、`SubagentStart`、`SubagentStop` | 助理頁顯示動作與子代理，在背景執行 | 選用 |
+| `PostToolBatch`（Claude Code）、`PostToolUse`（Codex） | 在助理的視窗批准後收起舉手，在背景執行 | 選用 |
 
 | 助理 | 設定檔 | 命令的寫法 |
 | --- | --- | --- |
@@ -125,7 +128,7 @@ Codex 事件沒有 `turn_id` 會被丟掉，但命令照樣印出 `{}`。
 | `home.ai.focus` | 卡片只放得下一項時的選擇：`recent`、`tightest`、`claude`、`codex` |
 | `codex.usage.refreshMinutes` | Codex 額度更新間隔 |
 | `notifications.codex`、`notifications.claude` | 通知來源開關 |
-| `notifications.agentActivity` | 辦公室顯示工作內容，預設開 |
+| `notifications.agentActivity` | 助理頁顯示工作內容，預設開 |
 | `notifications.lastEvent.<來源>` | 該來源最後一次 hook 事件的時間 |
 | `calendar.meetingReminder`、`calendar.meetingReminderLead` | 會議提醒開關、提前分鐘數 |
 | `calendar.remindedEvent` | 已經提醒過的活動，避免重複 |

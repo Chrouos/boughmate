@@ -51,6 +51,8 @@ enum ApprovalCheck {
         }
         let bash = AgentApproval.request(from: input("Bash", ["command": "rm -rf build", "description": "Remove the build"]))
         precondition(bash == AgentApproval.Request(tool: "Bash", summary: "rm -rf build", detail: "Remove the build"))
+        precondition(AgentApproval.request(from: input("Bash", ["command": "ls", "dangerouslyDisableSandbox": true]))?.summary
+                     == "ls\ndangerouslyDisableSandbox: true", "leaving the sandbox is part of the request")
         let same = AgentApproval.request(from: input("Bash", ["command": "ls", "description": "ls"]))
         precondition(same?.detail == nil, "a reason that repeats the command is not shown twice")
         let patch = "*** Begin Patch\n*** Update File: /w/app/Sources/a.swift\n@@\n-x\n+y\n*** Add File: notes.md\n+hi\n*** End Patch"
@@ -61,9 +63,13 @@ enum ApprovalCheck {
         precondition(AgentApproval.request(from: input("WebFetch", ["url": "https://example.com"]))?.summary ==
                      "https://example.com")
         let mcp = AgentApproval.request(from: input("mcp__github__create_issue", ["title": "Bug"]))
-        precondition(mcp?.tool == "github › create_issue" && mcp?.summary == "")
-        let long = AgentApproval.request(from: input("Bash", ["command": String(repeating: "a", count: 2000)]))
-        precondition(long?.summary.count == AgentApproval.summaryLimit && long?.summary.hasSuffix("…") == true)
+        precondition(mcp?.tool == "github › create_issue" && mcp?.summary == "title: Bug")
+        let issue = AgentApproval.request(from: input("mcp__github__create_issue", ["title": "Bug", "path": "a", "draft": true]))
+        precondition(issue?.summary == "draft: true\npath: a\ntitle: Bug", "every argument of an unknown tool is shown")
+        let long = AgentApproval.request(from: input("Bash", ["command": String(repeating: "a", count: 5000)]))
+        precondition(long?.summary.count == 5000, "a long command is never cut")
+        precondition(AgentApproval.request(from: input("Bash", ["command": String(repeating: "a", count: 20_000)])) == nil,
+                     "one too long to show stays in the agent")
     }
 
     private static func line(_ object: [String: Any]) -> Data {

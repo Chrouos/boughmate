@@ -111,15 +111,17 @@ struct NotchNotice: Equatable {
             let session_id: String
             let turn_id: String?
             let cwd: String?
+            let agent_id: String?
         }
         guard let event = try? JSONDecoder().decode(HookEvent.self, from: input),
               !event.session_id.isEmpty, event.session_id.utf8.count <= 256 else { return nil }
         let kind = Kind(hookEvent: event.hook_event_name)
-        guard kind != nil || ["UserPromptSubmit", "Interrupt", "SessionEnd"].contains(event.hook_event_name)
+        guard kind != nil || ["UserPromptSubmit", "Interrupt", "StopFailure", "SessionEnd"].contains(event.hook_event_name)
         else { return nil }
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
         if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
         if let app { info["app"] = app }
+        if kind == .approval, let agent = event.agent_id, agent.utf8.count <= 256 { info["agent"] = agent }
         if kind == .reply {
             let helpers = backgroundHelpers(input)
             if !helpers.isEmpty { info["helpers"] = helpers.joined(separator: ",") }

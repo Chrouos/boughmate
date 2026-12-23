@@ -6,7 +6,7 @@ struct AgentActivity: Equatable {
     enum Kind: String {
         case read, edit, search, run, web, delegate, tool
 
-        /// The line in the office, before translation; `%@` is the object.
+        /// The line on the agents page, before translation; `%@` is the object.
         var format: String {
             switch self {
             case .read: "讀取 %@"
@@ -113,7 +113,7 @@ struct AgentHelper: Equatable, Identifiable {
     var activity: AgentActivity?
 }
 
-/// A step inside a turn: a tool about to run, or a subagent coming or going. Unlike the events
+/// A step inside a turn: a tool about to run, calls that got their results, or a subagent coming or going. Unlike the events
 /// that make notices, which any process on this Mac can hear, these go over the socket only the
 /// user can open, since they name files and programs.
 struct AgentReport: Equatable {
@@ -121,6 +121,9 @@ struct AgentReport: Equatable {
         case using(AgentActivity, helper: String?)
         case helperStarted(id: String, name: String?)
         case helperStopped(id: String)
+        /// Calls that may have waited for approval have their results: Claude Code's whole batch
+        /// from one agent, or the one Codex call named by `AgentApproval.callID`.
+        case resolved(helper: String?, call: String?)
     }
 
     /// "source:session", the key of the session it belongs to.
@@ -154,6 +157,11 @@ struct AgentReport: Equatable {
         case "SubagentStop":
             guard let helper else { return nil }
             step = .helperStopped(id: helper)
+        case "PostToolBatch":
+            step = .resolved(helper: helper, call: nil)
+        case "PostToolUse":
+            guard let tool = Self.identifier(object["tool_name"]) else { return nil }
+            step = .resolved(helper: helper, call: AgentApproval.callID(tool: tool, input: object["tool_input"] as? [String: Any] ?? [:]))
         default: return nil
         }
         self.session = source.rawValue + ":" + session
@@ -179,6 +187,9 @@ struct AgentReport: Equatable {
             fields["name"] = name
         case .helperStopped(let id):
             fields["stopped"] = id
+        case .resolved(let helper, let call):
+            fields["resolved"] = call ?? ""
+            fields["helper"] = helper
         }
         return [Self.messageKey: fields]
     }
@@ -194,6 +205,8 @@ struct AgentReport: Equatable {
             step = .helperStarted(id: id, name: Self.name(fields["name"]))
         } else if let id = Self.identifier(fields["stopped"]) {
             step = .helperStopped(id: id)
+        } else if let call = fields["resolved"], call.utf8.count <= 256 {
+            step = .resolved(helper: Self.identifier(fields["helper"]), call: call.isEmpty ? nil : call)
         } else {
             return nil
         }

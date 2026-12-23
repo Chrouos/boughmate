@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -40,7 +41,8 @@ enum AgentApproval {
     static let toolsAnsweredInAgent: Set<String> = ["AskUserQuestion", "ExitPlanMode"]
 
     static let denialMessage = "The user denied this request from Boughmate."
-    static let summaryLimit = 600
+    /// A longer request goes back to the agent's window, so nobody allows one that was cut short.
+    static let summaryLimit = 12_000
     static let detailLimit = 300
 
     /// The answer printed for the agent. Both agents read the same shape; Codex fails closed on
@@ -67,7 +69,8 @@ enum AgentApproval {
               let tool = object["tool_name"] as? String, !tool.isEmpty, tool.utf8.count <= 256,
               !toolsAnsweredInAgent.contains(tool) else { return nil }
         let toolInput = object["tool_input"] as? [String: Any] ?? [:]
-        let summary = clipped(summary(tool: tool, input: toolInput, cwd: object["cwd"] as? String), to: summaryLimit)
+        let summary = summary(tool: tool, input: toolInput, cwd: object["cwd"] as? String)
+        guard summary.utf8.count <= summaryLimit else { return nil }
         var detail = (toolInput["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         if detail?.isEmpty == true || detail == summary { detail = nil }
         return Request(tool: displayName(tool), summary: summary, detail: detail.map { clipped($0, to: detailLimit) })
@@ -78,6 +81,14 @@ enum AgentApproval {
         let parts = tool.components(separatedBy: "__")
         guard parts.count >= 3, parts[0] == "mcp" else { return tool }
         return parts[1] + " › " + parts[2...].joined(separator: "__")
+    }
+
+    /// Names one call without repeating it, so its result can be matched to its request. The reason
+    /// is left out, since only the request carries it.
+    static func callID(tool: String, input: [String: Any]) -> String {
+        let call: Any = input["command"] as? String ?? input.filter { $0.key != "description" }
+        let data = try? JSONSerialization.data(withJSONObject: [tool, call], options: [.sortedKeys])
+        return SHA256.hash(data: data ?? Data(tool.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     /// What the call will do, in the fewest words that let someone decide.
@@ -92,7 +103,8 @@ enum AgentApproval {
         }
         switch tool {
         case "Bash":
-            return text("command") ?? ""
+            let command = text("command") ?? ""
+            return input["dangerouslyDisableSandbox"] as? Bool == true ? command + "\ndangerouslyDisableSandbox: true" : command
         case "apply_patch":
             // Codex passes the whole patch; the files it touches say more than its first lines.
             let patch = text("command") ?? text("patch") ?? ""
@@ -105,10 +117,17 @@ enum AgentApproval {
         case "WebSearch":
             return text("query") ?? ""
         default:
-            for key in ["command", "file_path", "path", "url", "query", "pattern", "description"] {
-                if let value = text(key) { return key.hasSuffix("path") ? shortPath(value) : value }
+            // A tool Boughmate does not know: one plain argument speaks for itself, more are all named.
+            if input.count == 1, let key = input.keys.first, let value = text(key),
+               ["command", "file_path", "path", "url", "query", "pattern", "description"].contains(key) {
+                return key.hasSuffix("path") ? shortPath(value) : value
             }
-            return ""
+            return input.keys.sorted().map { key in
+                let value = input[key] as? String ?? (try? JSONSerialization.data(
+                    withJSONObject: input[key] ?? "", options: [.fragmentsAllowed, .sortedKeys, .withoutEscapingSlashes]))
+                    .map { String(decoding: $0, as: UTF8.self) } ?? ""
+                return key + ": " + value
+            }.joined(separator: "\n")
         }
     }
 
@@ -155,22 +174,29 @@ enum AgentApproval {
             return output(.pass)
         }
         let limit = wait ?? waitLimit(for: source)
-        guard let request = request(from: input), var socket = HookSocket(path: socketPath) else {
+        let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any]
+        var event = info
+        event["call"] = callID(tool: object?["tool_name"] as? String ?? "", input: object?["tool_input"] as? [String: Any] ?? [:])
+        guard let request = request(from: input) else {
+            post(event)
+            return output(.pass)
+        }
+        guard var socket = HookSocket(path: socketPath) else {
             post(info)
             return output(.pass)
         }
         defer { socket.close() }
-        var message: [String: Any] = ["event": info, "tool": request.tool, "summary": request.summary, "wait": limit]
+        // Watching before asking: an answer given the moment the request arrives still counts.
+        var transcript = source == .claude
+            ? TranscriptWatch(path: object?["transcript_path"] as? String, tool: object?["tool_name"] as? String,
+                              input: object?["tool_input"])
+            : nil
+        var message: [String: Any] = ["event": event, "tool": request.tool, "summary": request.summary, "wait": limit]
         if let detail = request.detail { message["detail"] = detail }
         guard socket.send(message) else {
             post(info)
             return output(.pass)
         }
-        let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any]
-        var transcript = source == .claude
-            ? TranscriptWatch(path: object?["transcript_path"] as? String, tool: object?["tool_name"] as? String,
-                              input: object?["tool_input"])
-            : nil
         let deadline = Date().addingTimeInterval(limit)
         // Short steps, so the hook notices the agent going away or the call being answered elsewhere.
         while Date() < deadline, getppid() == parent {
@@ -197,6 +223,8 @@ enum AgentApproval {
 struct PendingApproval: Equatable {
     let connection: Int
     let request: AgentApproval.Request
+    /// Who asked, as in `AgentSession.askers`.
+    let asker: String
     /// When the hook stops waiting.
     let deadline: Date
     /// The agent asks in its own window only after the hook returns (Codex), so the card says when.
@@ -466,10 +494,10 @@ final class ApprovalServer {
     private static func incoming(_ object: [String: Any]?, connection: Int) -> Incoming? {
         guard let object, let info = object["event"] as? [String: String],
               let tool = object["tool"] as? String, !tool.isEmpty,
-              let summary = object["summary"] as? String,
+              let summary = object["summary"] as? String, summary.utf8.count <= AgentApproval.summaryLimit,
               let wait = object["wait"] as? Double, wait > 0 else { return nil }
         let request = AgentApproval.Request(tool: String(tool.prefix(256)),
-                                            summary: String(summary.prefix(AgentApproval.summaryLimit)),
+                                            summary: summary,
                                             detail: (object["detail"] as? String).map { String($0.prefix(AgentApproval.detailLimit)) })
         return Incoming(connection: connection, info: info, request: request, wait: min(wait, 3600))
     }

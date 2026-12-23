@@ -24,12 +24,14 @@ enum HookSetup {
 
     static func events(for source: NotchNotice.Source) -> [String] {
         switch source {
-        case .codex: ["Stop", "PermissionRequest", "UserPromptSubmit", "SessionEnd", "Interrupt"] + stepEvents
-        case .claude: ["Stop", "PermissionRequest", "UserPromptSubmit", "SessionEnd"] + stepEvents
+        case .codex: ["Stop", "PermissionRequest", "UserPromptSubmit", "SessionEnd", "Interrupt"] + stepEvents + ["PostToolUse"]
+        // Claude Code sends no Stop when Esc or an API error ends the turn, only one of these two.
+        case .claude: ["Stop", "PermissionRequest", "UserPromptSubmit", "SessionEnd", "Interrupt", "StopFailure"]
+            + stepEvents + ["PostToolBatch"]
         }
     }
 
-    /// What the office shows inside a turn. They come with every tool, so they never hold an agent up.
+    /// What the agents page shows inside a turn. They come with every tool, so they never hold an agent up.
     private static let stepEvents = ["PreToolUse", "SubagentStart", "SubagentStop"]
 
     /// The handler Boughmate registers for one event. Most events are news: Codex runs them in
@@ -40,7 +42,7 @@ enum HookSetup {
         var handler: [String: Any] = ["type": "command", "command": command(source.flag, executable: executable)]
         if event == "PermissionRequest" {
             handler["timeout"] = AgentApproval.hookTimeout(for: source)
-        } else if stepEvents.contains(event) || (source == .codex && event != "SessionEnd") {
+        } else if stepEvents.contains(event) || event.hasPrefix("PostTool") || (source == .codex && event != "SessionEnd") {
             // Codex runs SessionEnd hooks in step whatever they say, and warns about an async one.
             handler["async"] = true
         } else {
