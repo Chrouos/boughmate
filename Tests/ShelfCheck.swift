@@ -132,6 +132,27 @@ enum ShelfCheck {
         try await Task.sleep(for: .seconds(NotchController.fileDragExitDelay + 0.2))
         precondition(controller.isExpanded, "and leaves it open, since the drag did not open it")
 
+        // A bar tucked above the screen still opens for a drag that comes near. Its panel is never shown.
+        if let screen = NSScreen.screens.first {
+            NSApplication.shared.setActivationPolicy(.prohibited)
+            let tucked = NotchController(defaults: defaults)
+            tucked.motion = .off
+            tucked.hidesInFullScreen = false
+            tucked.panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                      backing: .buffered, defer: true)
+            tucked.selectedTab = .status
+            tucked.autoHide = true
+            tucked.updateAutoHide(pointer: NSPoint(x: -10_000, y: -10_000), immediate: true)
+            precondition(tucked.isTucked && tucked.panel!.frame.minY >= screen.frame.maxY, "the bar is above the screen")
+            let near = NSPoint(x: tucked.panel!.frame.midX, y: screen.frame.maxY - NotchController.fileDragApproachDepth + 10)
+            tucked.fileDragMoved(to: NSPoint(x: near.x, y: near.y - 20))
+            precondition(!tucked.isExpanded, "a drag further down leaves it alone")
+            tucked.fileDragMoved(to: near)
+            precondition(tucked.isExpanded && !tucked.isTucked && tucked.selectedTab == .shelf &&
+                         tucked.panel!.frame.maxY == screen.frame.maxY, "a drag near a tucked bar opens the shelf on screen")
+            tucked.toggle()
+        }
+
         print("Shelf checks passed")
     }
 }

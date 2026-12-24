@@ -1002,8 +1002,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// The area under the notch where a file drag opens the shelf: as wide as the open page and
     /// reaching `fileDragApproachDepth` down from the top of the screen.
-    private var fileDragApproachZone: NSRect? {
-        guard let panel, let screen = panel.screen else { return nil }
+    var fileDragApproachZone: NSRect? {
+        // A tucked panel is above its screen, where `panel.screen` is nil or the display above.
+        guard let panel, let screen = currentScreen else { return nil }
         let width = max(panel.frame.width, NotchShelfView.width) + 80
         return NSRect(x: panel.frame.midX - width / 2, y: screen.frame.maxY - Self.fileDragApproachDepth,
                       width: width, height: Self.fileDragApproachDepth)
@@ -1035,7 +1036,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             dragCarriesFiles = pasteboard.canReadObject(forClasses: [NSURL.self],
                                                         options: [.urlReadingFileURLsOnly: true])
         }
-        guard dragCarriesFiles == true, let zone = fileDragApproachZone else { return }
+        if dragCarriesFiles == true { fileDragMoved(to: pointer) }
+    }
+
+    func fileDragMoved(to pointer: NSPoint) {
+        guard let zone = fileDragApproachZone else { return }
         if zone.contains(pointer) {
             openForFileDrag()
         } else if tabBeforeFileDrag != nil, fileDragTask == nil, panel?.frame.contains(pointer) != true {
@@ -1682,7 +1687,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// The first-launch checklist, login item and updates, observed by Settings on its own.
     let setup: AppSetup
     private let defaults: UserDefaults
-    private var panel: NotchPanel?
+    /// Checks set one that is never shown, to follow its frame without covering the screen.
+    var panel: NotchPanel?
     private var belowNotchLyricsPanel: NSPanel?
     private var settingsWindow: NSWindow?
     private(set) var statusMenu: StatusMenu?
