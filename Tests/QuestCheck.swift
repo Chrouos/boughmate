@@ -1040,6 +1040,17 @@ enum QuestCheck {
             precondition(places() == before && quest.controller.agentSessions["claude:a"]?.departure == nil)
         }
 
+        // It thinks by the fire, and stays there when one before it in line is called back on its way home.
+        let seatTaken = Quest()
+        defer { seatTaken.forget() }
+        seatTaken.send("UserPromptSubmit", "a"); seatTaken.edit("a")
+        seatTaken.send("UserPromptSubmit", "b")
+        seatTaken.send("Stop", "a")
+        let turned = seatTaken.controller.wins[0].turns
+        try? await Task.sleep(for: .seconds(turned.timeIntervalSinceNow + 0.05))
+        seatTaken.send("UserPromptSubmit", "a")
+        precondition(NotchQuestView.layout(seatTaken.controller).places.filter { $0.role == .thinker }.map(\.id) == ["claude:b"])
+
         // On the road when its place changes, because one before it stopped, it goes on from where it is.
         let road = Quest()
         defer { road.forget() }

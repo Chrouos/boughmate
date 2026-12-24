@@ -42,6 +42,9 @@ struct AgentSession: Equatable, Identifiable {
     var inLineSince: Date?
     /// Where it last set out from, and when. Nil when it was in the field already.
     var departure: Departure?
+    /// How often it was wanted in its place before it had walked there, to ask or to celebrate. Each time it
+    /// fades in there, as another view, instead of jumping.
+    var shortcuts = 0
     /// It was in the field when this turn began, so it thinks there instead of by the fire.
     var beganInField = false
     /// What the agent itself is doing, until its next tool.

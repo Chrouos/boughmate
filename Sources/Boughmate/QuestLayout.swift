@@ -88,7 +88,8 @@ struct QuestLayout: Equatable {
         hidden = others.filter { !won.contains($0.id) }.count - standing.filter { !won.contains($0.id) }.count
 
         let field = width - Self.campWidth - 8, cell = field / 3
-        let thinker = standing.first { thinking.contains($0.id) }?.id
+        // Whoever sits there stays, also when one before it in line is called back to work.
+        let thinker = standing.filter { thinking.contains($0.id) }.min { ($0.started, $0.id) < ($1.started, $1.id) }?.id
         var places: [Place] = zip(standing, slots).map { session, slot in
             if session.id == thinker {
                 return Place(id: session.id, role: .thinker, x: Self.seat.x, y: Self.seat.y, isBack: false, room: 116, reach: 0)

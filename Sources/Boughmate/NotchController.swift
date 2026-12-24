@@ -226,6 +226,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 if session.state == .askedForApproval || session.isAwaitingHelpers {
                     // It stands there at once, and does not go back to the road once it is answered.
                     if session.departure != nil { agentSessions[place.id]?.departure = nil }
+                    if old.isOnItsWay || (old.place.role == .thinker && hasMoved) { agentSessions[place.id]?.shortcuts += 1 }
                 } else if old.hasWon ? hasMoved || old.isOnItsWay : hasMoved && (old.isOnItsWay || old.place.role == .thinker) {
                     agentSessions[place.id]?.departure = AgentSession.Departure(from: old.spot, at: .now)
                 } else if old.hasWon {
@@ -271,6 +272,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         session.lastEvent = .now
         session.isAwaitingHelpers = false
         session.settleApprovals()
+        // Its turn was over before it got there.
+        if whereabouts()[session.id]?.isOnItsWay == true { session.shortcuts += 1 }
         if let foe {
             bestiary.beat(foe)
             defaults.set(bestiary.saved, forKey: "quest.bestiary")
@@ -861,6 +864,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if let earlier = agentSessions[key] ?? win?.session {
             // It keeps its place. While it still stands in the field it thinks there too.
             session.inLineSince = earlier.inLineSince ?? earlier.started
+            session.shortcuts = earlier.shortcuts
             session.beganInField = win.map { Date.now < $0.turns } ?? true && questPlace(of: key)?.role != .thinker
         }
         session.departure = agentSessions[key].map(\.departure) ?? AgentSession.Departure(from: .tent, at: .now)
