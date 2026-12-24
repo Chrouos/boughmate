@@ -16,6 +16,7 @@ enum QuestCheck {
         wins()
         await winsEnd()
         departures()
+        effects()
         bestiary()
         pages()
         print("Quest checks passed")
@@ -487,6 +488,18 @@ enum QuestCheck {
         quest.send("Stop", "a")
         quest.send("UserPromptSubmit", "a")
         precondition(left("a")?.from == .tent, "after its turn it was home")
+    }
+
+    /// A layer shows as drawn wherever no motion covers it, such as the wait for the beat after a walk.
+    /// That is right for an animal, but a spark would hang in the air.
+    @MainActor
+    private static func effects() {
+        func atRest(isEffect: Bool) -> Float? {
+            let view = MovingLayerView()
+            view.update(key: 0, motion: .burst, entrance: nil, isEffect: isEffect) { _, _ in nil }
+            return view.layer?.sublayers?.first?.opacity
+        }
+        precondition(atRest(isEffect: true) == 0 && atRest(isEffect: false) == 1, "sparks show only while they fly")
     }
 
     @MainActor

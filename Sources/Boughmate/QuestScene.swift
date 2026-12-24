@@ -159,12 +159,12 @@ struct Duel: View {
                 .offset(x: (isBack ? 21 : 26) - held / 2, y: -unit * 5)
             }
             if win == nil {
+                let absent = arrival.flatMap { walk in walk.start.map { SpriteMotion.absent(during: walk.duration, at: $0) } }
                 if weapon != nil {
-                    MovingSprite(key: unit, motion: .burst, entrance: arrival.flatMap { walk in walk.start.map { .absent(during: walk.duration, at: $0) } },
-                                 moves: fights, isEffect: true) { PixelSprite(art: .sparks, unit: unit) }
+                    MovingSprite(key: unit, motion: .burst, entrance: absent, moves: fights, isEffect: true) { PixelSprite(art: .sparks, unit: unit) }
                         .offset(x: foeOffset - 13 * unit, y: -unit * 4)
                 } else {
-                    MovingSprite(key: unit, motion: .breath, moves: fights, isEffect: true) { PixelSprite(art: .flame, unit: unit) }
+                    MovingSprite(key: unit, motion: .breath, entrance: absent, moves: fights, isEffect: true) { PixelSprite(art: .flame, unit: unit) }
                         .offset(x: foeOffset - 46, y: -14)
                 }
             }

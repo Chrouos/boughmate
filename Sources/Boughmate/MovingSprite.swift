@@ -265,7 +265,7 @@ struct MovingSprite<Content: View>: View {
     var body: some View {
         // The still content gives the size and takes over when motion stops.
         content().opacity(moves || isEffect ? 0 : 1).overlay {
-            if moves { MovingLayer(key: key, motion: motion, entrance: entrance, content: content) }
+            if moves { MovingLayer(key: key, motion: motion, entrance: entrance, isEffect: isEffect, content: content) }
         }
     }
 }
@@ -274,13 +274,14 @@ private struct MovingLayer<Content: View>: NSViewRepresentable {
     let key: AnyHashable
     let motion: SpriteMotion
     let entrance: SpriteMotion?
+    let isEffect: Bool
     let content: () -> Content
 
     func makeNSView(context: Context) -> MovingLayerView { MovingLayerView() }
 
     func updateNSView(_ view: MovingLayerView, context: Context) {
         let content = content
-        view.update(key: key, motion: motion, entrance: entrance) { size, scale in
+        view.update(key: key, motion: motion, entrance: entrance, isEffect: isEffect) { size, scale in
             let renderer = ImageRenderer(content: content().frame(width: size.width, height: size.height))
             renderer.scale = scale
             return renderer.cgImage
@@ -328,8 +329,10 @@ final class MovingLayerView: NSView {
         animate()
     }
 
-    func update(key: AnyHashable, motion: SpriteMotion, entrance: SpriteMotion?, render: @escaping (CGSize, CGFloat) -> CGImage?) {
+    func update(key: AnyHashable, motion: SpriteMotion, entrance: SpriteMotion?, isEffect: Bool, render: @escaping (CGSize, CGFloat) -> CGImage?) {
         self.render = render
+        // What shows before a motion begins and between two of them. Sparks belong to a blow, so they wait unseen.
+        withoutActions { sprite.opacity = isEffect ? 0 : 1 }
         if key != self.key {
             self.key = key
             drawn = nil
