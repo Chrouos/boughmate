@@ -211,6 +211,10 @@ enum PagePreview {
         try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 500),
                         to: output.appendingPathComponent("settings-calendar.png"))
         print("wrote settings-calendar.png")
+        controller.settingsCategory = .aiUsage
+        try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 960),
+                        to: output.appendingPathComponent("settings-ai.png"))
+        print("wrote settings-ai.png")
         controller.settingsCategory = .notifications
         try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 900),
                         to: output.appendingPathComponent("settings-notifications.png"))

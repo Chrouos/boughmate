@@ -8,12 +8,12 @@ Claude Code 或 Codex 的 hook 把事件送給 Boughmate，收合列右側出現
 - `notice-approval` `PermissionRequest` 事件顯示 `Codex 等待批准 · <資料夾>`，排在回覆前面。
 - `notice-queue` 排隊的通知數以 `還有 N 則通知`（AX 值）和橫幅上的 `+N` 顯示。
 - `notice-open` 點徽章展開橫幅。
-- `notice-source-toggle` 「設定 → 通知 → 來源」關掉的來源不會顯示。
+- `notice-source-toggle` 「設定 → AI 額度 → 連線與通知」關掉的來源不會顯示。
 - `approval-card` 帶 `tool_name` 的 `PermissionRequest` 在瀏海下方顯示批准卡片，按 `允許`／`拒絕` 把決定交回 hook。
 
 ## How to get to it (user POV)
 
-- 在「設定 → 通知 → 來源」打開 Claude Code 或 Codex，agent 回覆或要求批准時自動出現。
+- 在「設定 → AI 額度 → 連線與通知」打開 Claude Code 或 Codex，agent 回覆或要求批准時自動出現。
 - 「設定 → 通知」的 `測試通知` 按鈕，隨機預覽批准或完成通知。
 
 ## Driving it with verify-boughmate

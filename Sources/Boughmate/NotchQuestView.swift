@@ -408,7 +408,7 @@ struct NotchQuestView: View {
     // MARK: Hooks
 
     private func openSettings() {
-        controller.settingsCategory = .notifications
+        controller.settingsCategory = .aiUsage
         controller.showSettings()
     }
 

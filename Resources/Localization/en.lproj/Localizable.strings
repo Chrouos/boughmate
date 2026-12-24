@@ -251,7 +251,7 @@
 "%@（螢幕 %@）" = "%@ (Display %@)";
 "Codex 用量" = "Codex Usage";
 "主題" = "Theme";
-"來源" = "Sources";
+"連線與通知" = "Connections & Notifications";
 "動畫" = "Animation";
 "勾選的服務會列在同一張卡片，卡片越大顯示越多細節。卡片只放得下一項時依上面的選擇，快用完的額度一律優先。" = "Checked services share one card; a larger card shows more detail. When the card fits only one, it follows the choice above, and a limit close to running out always comes first.";
 "只放得下一項時" = "When only one fits";

@@ -211,23 +211,6 @@ struct NotchSettingsView: View {
             }
         }
         AlertSoundSection(sounds: controller.sounds, language: controller.settingsLanguage)
-        // One row per agent: switching it on writes the hooks, so setup is a single step.
-        Section(tr("來源")) {
-            AgentSourceRow(controller: controller, source: .codex, isOn: $controller.codexNoticesEnabled)
-            AgentSourceRow(controller: controller, source: .claude, isOn: $controller.claudeNoticesEnabled)
-            Toggle(isOn: $controller.approvesInNotch) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("在瀏海批准或拒絕"))
-                    Text(tr("等待批准時，瀏海下方列出要執行的內容和「允許」「拒絕」按鈕。Claude Code 同時也會在終端機詢問；Codex 會先等 60 秒，沒人回答才交回終端機。會議中一律交回終端機。"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityLabel(tr("在瀏海批准或拒絕"))
-            captionedToggle(tr("顯示助理的工作內容"),
-                            tr("列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。"),
-                            isOn: $controller.showsAgentActivity)
-        }
     }
 
     @ViewBuilder private var petSettings: some View {
@@ -314,6 +297,38 @@ struct NotchSettingsView: View {
     }
 
     @ViewBuilder private var aiUsageSettings: some View {
+        // One row per agent: switching it on writes the hooks, so setup is a single step.
+        Section(tr("連線與通知")) {
+            AgentSourceRow(controller: controller, source: .codex, isOn: $controller.codexNoticesEnabled)
+            AgentSourceRow(controller: controller, source: .claude, isOn: $controller.claudeNoticesEnabled)
+            Toggle(isOn: $controller.approvesInNotch) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("在瀏海批准或拒絕"))
+                    Text(tr("等待批准時，瀏海下方列出要執行的內容和「允許」「拒絕」按鈕。Claude Code 同時也會在終端機詢問；Codex 會先等 60 秒，沒人回答才交回終端機。會議中一律交回終端機。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityLabel(tr("在瀏海批准或拒絕"))
+            captionedToggle(tr("顯示助理的工作內容"),
+                            tr("列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。"),
+                            isOn: $controller.showsAgentActivity)
+        }
+        Section("Claude Code") {
+            ClaudeStatusLineRow(language: controller.settingsLanguage)
+        }
+        Section(tr("Codex 用量")) {
+            Picker(tr("自動更新間隔"), selection: $controller.codexRefreshMinutes) {
+                ForEach(CodexUsage.refreshIntervals, id: \.self) { minutes in
+                    Text(Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide)
+                        .locale(controller.settingsLanguage.locale)))
+                    .tag(minutes)
+                }
+            }
+            Text(tr("只在 AI 額度頁面、首頁卡片或收合摘要顯示時更新。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
         Section(tr("首頁卡片")) {
             // One Home card lists every chosen service, so adding services never adds cards.
             // The last service stays on so the card always has something to show.
@@ -330,21 +345,6 @@ struct NotchSettingsView: View {
             }
             .disabled(!controller.homeShowsCodex || !controller.homeShowsClaude)
             Text(tr("勾選的服務會列在同一張卡片，卡片越大顯示越多細節。卡片只放得下一項時依上面的選擇，快用完的額度一律優先。"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        Section("Claude Code") {
-            ClaudeStatusLineRow(language: controller.settingsLanguage)
-        }
-        Section(tr("Codex 用量")) {
-            Picker(tr("自動更新間隔"), selection: $controller.codexRefreshMinutes) {
-                ForEach(CodexUsage.refreshIntervals, id: \.self) { minutes in
-                    Text(Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide)
-                        .locale(controller.settingsLanguage.locale)))
-                    .tag(minutes)
-                }
-            }
-            Text(tr("只在 AI 額度頁面、首頁卡片或收合摘要顯示時更新。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
