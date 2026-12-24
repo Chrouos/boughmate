@@ -35,6 +35,8 @@ enum PagePreview {
         ]), at: claudeFile)
 
         NSApplication.shared.setActivationPolicy(.accessory)
+        try await statistics(output)
+        if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "stats" { return }
         let (controller, cleanUp) = makeController()
         defer { cleanUp() }
         controller.claudeUsageFile = claudeFile
@@ -325,10 +327,76 @@ enum PagePreview {
         print("collapsed bar rendered on the \(display) display only; no other screen is attached")
     }
 
+    /// The quest page while nobody works, at each width in all languages side by side: a usual week, one
+    /// with little in it, last week, very long times, and a log from before turns were timed.
     @MainActor
-    private static func makeController() -> (NotchController, () -> Void) {
+    private static func statistics(_ output: URL) async throws {
+        let calendar = Calendar.current, week = calendar.dateInterval(of: .weekOfYear, for: .now)!.start
+        let today = calendar.dateComponents([.day], from: week, to: .now).day!
+        typealias Turn = (project: String, animal: String, day: Int, count: Int, time: TurnTime)
+        func minutes(_ working: Double, _ waiting: Double = 0, untimed: Double = 0) -> TurnTime {
+            TurnTime(working: working * 60, waiting: waiting * 60, untimed: untimed * 60)
+        }
+        let usual: [Turn] = [("boughmate", "campFox", 0, 4, minutes(24, 3)), ("docs", "nightOwl", 0, 1, minutes(12)),
+                             ("boughmate", "campFox", 1, 3, minutes(41, 5)), ("lingtype", "napBear", 3, 5, minutes(19)),
+                             ("boughmate", "campFox", 3, 2, minutes(65, 2)), ("lingtype", "napBear", 4, 2, minutes(33, untimed: 40)),
+                             ("docs", "nightOwl", 6, 1, minutes(33, 1))]
+        let little: [Turn] = [("api", "pondFrog", today, 1, minutes(0.4, untimed: 9))]
+        let long: [Turn] = [("mobile-app-android", "campFox", 0, 90, minutes(2_239, 111, untimed: 9)), ("ci", "nightOwl", 0, 40, minutes(60)),
+                            ("boughmate", "napBear", max(0, today - 1), 20, minutes(2.9)), ("docs", "pondFrog", today, 2, minutes(700, 3))]
+        let states: [(name: String, turns: [Turn], isLast: Bool, isTimed: Bool)] = [
+            ("usual", usual, false, true), ("little", little, false, true), ("last-week", usual, true, true),
+            ("long", long, false, true), ("untimed", usual, false, false)
+        ]
+        for (name, turns, isLast, isTimed) in states {
+            var log = QuestLog(), wins: [String: Int] = [:]
+            for turn in turns where isLast || turn.day <= today {
+                let day = calendar.date(byAdding: .day, value: turn.day - (isLast ? 7 : 0), to: week)!
+                for _ in 0..<turn.count {
+                    let before = wins[turn.project, default: 0]
+                    wins[turn.project] = before + 1
+                    log.record(turn.project, animal: turn.animal, from: QuestLevel.level(wins: before), level: QuestLevel.level(wins: before + 1),
+                               time: turn.time, at: calendar.date(byAdding: .hour, value: 12, to: day)!)
+                }
+            }
+            var saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(log)) as! [String: Any]
+            if !isTimed {
+                var latest = saved["latest"] as! [String: Any]
+                latest["days"] = nil
+                latest["projects"] = (latest["projects"] as! [String: [String: Any]]).mapValues { $0.filter { $0.key != "time" } }
+                saved["latest"] = latest
+            }
+            let pages = SettingsLanguage.allCases.map { language in
+                let (controller, cleanUp) = makeController(saved: [
+                    "quest.log": try! JSONSerialization.data(withJSONObject: saved),
+                    "quest.wins": Dictionary(uniqueKeysWithValues: wins.map { (QuestLevel.key($0.key), $0.value) })
+                ])
+                controller.settingsLanguage = language
+                controller.readHookState = { $0 == .claude ? .installed : .notInstalled }
+                controller.refreshHookStates()
+                for kind in ["UserPromptSubmit", "Interrupt"] { controller.handleAgentEvent(["kind": kind, "source": "claude", "session": "s"]) }
+                return (controller: controller, cleanUp: cleanUp)
+            }
+            defer { pages.forEach { $0.cleanUp() } }
+            for width in name == "untimed" ? [600] : [360, 480, 600, 900] as [CGFloat] {
+                pages.forEach { $0.controller.agentsPageWidth = width }
+                let height = NotchQuestView.contentHeight(pages[0].controller)
+                let sheet = VStack(spacing: 12) {
+                    ForEach(pages.indices, id: \.self) { index in
+                        NotchQuestView(controller: pages[index].controller).frame(width: width, height: height).background(.black).clipped()
+                    }
+                }
+                try await write(sheet, size: CGSize(width: width, height: 3 * height + 24), to: output.appendingPathComponent("stats-\(name)-\(Int(width)).png"))
+                print("wrote stats-\(name)-\(Int(width)).png")
+            }
+        }
+    }
+
+    @MainActor
+    private static func makeController(saved: [String: Any] = [:]) -> (NotchController, () -> Void) {
         let suite = "Boughmate.pages." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
+        for (key, value) in saved { defaults.set(value, forKey: key) }
         defaults.set(true, forKey: "onboarding.completed")
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         // Fans whatever Mac draws this, set by a stand-in so no password is asked for.
