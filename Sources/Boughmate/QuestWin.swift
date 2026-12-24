@@ -17,6 +17,13 @@ struct QuestWin: Equatable, Identifiable {
     /// When the animal turns for home, and when it gets there. The monster is gone by then.
     static let leaves: TimeInterval = 1.28
     static let arrives: TimeInterval = 2.45
+    var turns: Date { at.addingTimeInterval(Self.leaves) }
+    var home: Date { at.addingTimeInterval(Self.arrives) }
+
+    /// How far home it has come from its place, or nil until it turns.
+    func spot(from place: QuestSpot, at date: Date) -> QuestSpot? {
+        date < turns ? nil : place.toward(.tent, date.timeIntervalSince(turns) / home.timeIntervalSince(turns))
+    }
 }
 
 /// How often each monster was beaten, on this Mac and by nothing more than a count.

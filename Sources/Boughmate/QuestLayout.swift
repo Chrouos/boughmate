@@ -20,6 +20,7 @@ struct QuestLayout: Equatable {
         let reach: CGFloat
 
         var size: CGFloat { isBack ? 34 : QuestLayout.animalSize }
+        var spot: QuestSpot { QuestSpot(point: CGPoint(x: x, y: y), size: size) }
         var foeX: CGFloat { x + reach }
         /// The middle of the fight, where the name goes.
         var middle: CGFloat { role == .thinker ? x : (x + foeX) / 2 }
@@ -128,6 +129,36 @@ struct QuestLayout: Equatable {
     static func hash(_ text: String) -> UInt32 {
         text.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
     }
+}
+
+/// A spot on the page where an animal can be, and how large it is there.
+struct QuestSpot: Equatable {
+    /// The middle of the animal and the line it stands on.
+    let point: CGPoint
+    let size: CGFloat
+
+    static let tent = Self(point: QuestLayout.bed, size: QuestLayout.bedSize)
+    static let fire = Self(point: QuestLayout.seat, size: QuestLayout.animalSize)
+
+    /// The spot a share of the way, from 0 to 1, to another.
+    func toward(_ other: Self, _ share: Double) -> Self {
+        let share = CGFloat(min(1, max(0, share)))
+        func between(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * share }
+        return Self(point: CGPoint(x: between(point.x, other.point.x), y: between(point.y, other.point.y)), size: between(size, other.size))
+    }
+}
+
+/// An animal on its way to its place. Whatever belongs to it there waits until it arrives.
+struct QuestWalk: Equatable {
+    let from: QuestSpot
+    let to: QuestSpot
+    let start: Date
+
+    /// Further takes longer, but nobody is kept waiting for a walk.
+    var duration: TimeInterval { min(1.5, 0.6 + hypot(to.point.x - from.point.x, to.point.y - from.point.y) / 400) }
+    var ends: Date { start.addingTimeInterval(duration) }
+
+    func spot(at date: Date) -> QuestSpot { from.toward(to, date.timeIntervalSince(start) / duration) }
 }
 
 /// Which animal stands for whom.

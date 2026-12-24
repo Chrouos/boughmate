@@ -16,7 +16,7 @@ enum QuestCheck {
         wins()
         winsWithoutAFoe()
         await winsEnd()
-        departures()
+        await departures()
         effects()
         bestiary()
         pages()
@@ -496,9 +496,9 @@ enum QuestCheck {
         precondition(controller.wins.isEmpty && controller.sleeper?.id == "claude:b")
     }
 
-    /// An animal walks into the field from where it was in the camp, and only then.
+    /// An animal walks into the field from where it is, and only if it is not there already.
     @MainActor
-    private static func departures() {
+    private static func departures() async {
         let quest = Quest(), controller = quest.controller
         defer { quest.forget() }
         let left = { (id: String) in controller.agentSessions["claude:" + id]?.departure }
@@ -509,16 +509,50 @@ enum QuestCheck {
         quest.edit("b")
         precondition(left("b")?.from == .tent, "the seat by the fire was taken, so it went straight to the field")
         precondition(NotchQuestView.layout(controller).places.first { $0.id == "claude:a" }?.role == .thinker)
+        // It takes a moment to sit down.
+        let seat = controller.agentSessions["claude:a"]!.walk(to: .fire)!
+        try? await Task.sleep(for: .seconds(seat.ends.timeIntervalSinceNow + 0.01))
         quest.edit("a")
         let second = left("a")
         precondition(second?.from == .fire && second!.at >= first!.at, "whoever thought by the fire leaves from there")
         quest.edit("a")
         precondition(left("a") == second, "the next step does not start the walk again")
         quest.send("UserPromptSubmit", "a")
-        precondition(left("a") == nil, "a prompt to one already in the field does not take it back to the tent")
+        let role = { (id: String) in NotchQuestView.layout(controller).places.first { $0.id == "claude:" + id }?.role }
+        precondition(left("a") == nil && role("a") == .solo, "a prompt to one already in the field does not take it back to the camp")
+
+        // Still celebrating: it stays where it is, whether it thinks first or not.
+        quest.edit("a")
         quest.send("Stop", "a")
         quest.send("UserPromptSubmit", "a")
+        precondition(controller.wins.isEmpty && left("a") == nil && role("a") == .solo, "a prompt before it turns for home keeps it in the field")
+        precondition(controller.foe(of: controller.agentSessions["claude:a"]!) == nil, "where it thinks without a monster")
+        quest.edit("a")
+        precondition(left("a") == nil && controller.foe(of: controller.agentSessions["claude:a"]!) != nil, "until its first tool")
+
+        // On its way home it turns around where it got to. A slow machine may find it home.
+        quest.send("Stop", "a")
+        let win = controller.wins[0], place = NotchQuestView.layout(controller).places.first { $0.id == win.id }!
+        try? await Task.sleep(for: .seconds(win.turns.timeIntervalSinceNow + 0.5))
+        quest.send("UserPromptSubmit", "a")
+        let back = left("a")!
+        precondition(back.from != place.spot && (back.from == .tent) == (back.at >= win.home), "it continues from the road")
+        quest.send("Interrupt", "a")
+        quest.send("UserPromptSubmit", "a")
         precondition(left("a")?.from == .tent, "after its turn it was home")
+
+        // The way home, and the way out again.
+        let field = QuestSpot(point: CGPoint(x: 438, y: 111), size: 40)
+        func isClose(_ part: Double, _ x: CGFloat, _ size: CGFloat) -> Bool {
+            let spot = win.spot(from: field, at: win.turns.addingTimeInterval(part * (QuestWin.arrives - QuestWin.leaves)))!
+            return abs(spot.point.x - x) < 0.01 && abs(spot.size - size) < 0.01
+        }
+        precondition(win.spot(from: field, at: win.at) == nil && win.spot(from: field, at: win.home) == .tent && win.spot(from: field, at: .distantFuture) == .tent)
+        precondition(isClose(0.001, 437.6, 39.99) && isClose(0.5, 238, 35))
+        let walk = QuestWalk(from: .tent, to: field, start: win.at)
+        precondition(walk.spot(at: walk.start) == .tent && walk.spot(at: walk.ends) == field)
+        let growth = SpriteMotion.arrive(walk).tracks.first { $0.path == "transform.scale" }!.values
+        precondition(growth.first == QuestSpot.tent.size / field.size && growth.last == 1, "it leaves the tent as small as it slept there and grows on the way")
     }
 
     /// A layer shows as drawn wherever no motion covers it, such as the wait for the beat after a walk.

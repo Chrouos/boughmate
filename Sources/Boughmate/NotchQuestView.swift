@@ -39,8 +39,9 @@ struct NotchQuestView: View {
     @MainActor
     static func layout(_ controller: NotchController) -> QuestLayout {
         let winners = celebrated(controller)
+        let thinking = winners.filter { $0.foe == nil }.map(\.session) + controller.agentSessions.values.filter(controller.isThinking)
         return QuestLayout(sessions: controller.agentSessions.values, winners: winners.map(\.session), width: controller.agentsPageWidth,
-                           thinking: Set(winners.filter { $0.foe == nil }.map(\.id) + controller.agentSessions.values.filter(controller.isThinking).map(\.id)))
+                           thinking: Set(thinking.filter { !$0.beganInField }.map(\.id)))
     }
 
     /// The wins the field shows. A page too narrow for the field has nowhere to fight.
@@ -160,17 +161,16 @@ struct NotchQuestView: View {
         .animation(moves ? .easeInOut(duration: 0.3) : nil, value: wins.isEmpty)
     }
 
-    /// How far a spot in the camp is from where someone stands.
-    private static func way(to spot: AgentSession.Departure.Spot, from place: QuestLayout.Place) -> CGSize {
-        let point = spot == .tent ? QuestLayout.bed : QuestLayout.seat
-        return CGSize(width: point.x - place.x, height: point.y - place.y)
+    /// How far the tent is from where someone stands.
+    private static func way(home place: QuestLayout.Place) -> CGSize {
+        CGSize(width: QuestLayout.bed.x - place.x, height: QuestLayout.bed.y - place.y)
     }
 
     private func fighter(_ session: AgentSession, win: QuestWin? = nil, at place: QuestLayout.Place, _ layout: QuestLayout) -> some View {
         let isAsking = session.state == .askedForApproval
         let fights = moves && !isAsking
-        let arrival = win == nil ? session.departure.map { SpriteMotion.arrive(from: Self.way(to: $0.from, from: place), at: $0.at) } : nil
-        let walks = arrival.flatMap { walk in walk.start.map { Date.now < $0.addingTimeInterval(walk.duration) } } ?? false
+        let arrival = win == nil ? session.walk(to: place.spot) : nil
+        let walks = arrival.map { Date.now < $0.ends } ?? false
         let helpers = Array(session.helpers.prefix(QuestLayout.helperLimit).enumerated())
         let foe = win.map(\.foe) ?? controller.foe(of: session)
         return ZStack(alignment: .topLeading) {
@@ -204,13 +204,13 @@ struct NotchQuestView: View {
                 Group {
                     if let win {
                         standing(session.animal, pose: .celebrating, size: place.size,
-                                 motion: .triumph(place.size, jump: place.size * 0.34, home: Self.way(to: .tent, from: place),
+                                 motion: .triumph(place.size, jump: place.size * 0.34, home: Self.way(home: place),
                                                   scale: QuestLayout.bedSize / place.size, rests: controller.restingAgents.last?.id == win.id, win: win))
                     } else if isAsking || session.isAwaitingHelpers {
                         animal(session, size: place.size)
                     } else {
                         standing(session.animal, pose: Self.pose(session), size: place.size,
-                                 motion: foe == nil ? .breathing : .lunge(place.size), entrance: arrival)
+                                 motion: foe == nil ? .breathing : .lunge(place.size), entrance: arrival.map { .arrive($0) })
                     }
                 }
                 .contentShape(Rectangle())

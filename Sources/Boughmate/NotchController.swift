@@ -190,6 +190,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         wins.isEmpty ? restingAgents.last { Date.now.timeIntervalSince($0.lastEvent) < Self.agentSessionTimeout } : nil
     }
 
+    private func questPlace(of key: String) -> QuestLayout.Place? { NotchQuestView.layout(self).places.first { $0.id == key } }
+
+    /// Where a session sets out from when a new prompt comes: the tent, or wherever it got to on its way
+    /// home. Nil if it stands in the field, at work or still celebrating.
+    private func departureSpot(of key: String) -> QuestSpot? {
+        if agentSessions[key] != nil { return nil }
+        guard let win = wins.first(where: { $0.id == key }), let place = questPlace(of: key) else { return .tent }
+        return win.spot(from: place.spot, at: .now)
+    }
+
     private func rest(_ session: AgentSession?, id: String) {
         restingAgents.removeAll { $0.id == id }
         guard let session else { return }
@@ -287,9 +297,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     func receiveReport(_ report: AgentReport) {
         guard var session = agentSessions[report.session] else { return }
         let wasAsking = session.state == .askedForApproval
-        let satByFire = isThinking(session) && NotchQuestView.layout(self).places.contains { $0.id == session.id && $0.role == .thinker }
+        let seat = isThinking(session) ? questPlace(of: session.id).flatMap { $0.role == .thinker ? $0.spot : nil } : nil
+        // The first tool can come before it has sat down.
+        let spot = seat.map { session.walk(to: $0)?.spot(at: .now) ?? $0 }
         session.apply(report.step)
-        if satByFire, !isThinking(session) { session.departure = AgentSession.Departure(from: .fire, at: .now) }
+        if let spot, !isThinking(session) { session.departure = AgentSession.Departure(from: spot, at: .now) }
         if !showsAgentActivity { session.hideActivity() }
         session.lastEvent = .now
         agentSessions[report.session] = session
@@ -802,10 +814,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 var session = AgentSession(id: key, source: source, project: project, appID: appID,
                                            state: .working, started: .now, lastEvent: .now)
                 // A new prompt while subagents work in the background leaves them at it.
-                if let earlier = agentSessions[key] {
-                    if earlier.isAwaitingHelpers { session.takeHelpers(from: earlier) }
+                if let earlier = agentSessions[key], earlier.isAwaitingHelpers { session.takeHelpers(from: earlier) }
+                if let spot = departureSpot(of: key) {
+                    session.departure = AgentSession.Departure(from: spot, at: .now)
                 } else {
-                    session.departure = AgentSession.Departure(from: .tent, at: .now)
+                    session.beganInField = questPlace(of: key)?.role != .thinker
                 }
                 session.animal = animal(for: project ?? key)
                 session.level = level(of: project)

@@ -11,8 +11,7 @@ struct AgentSession: Equatable, Identifiable {
     }
 
     struct Departure: Equatable {
-        enum Spot { case tent, fire }
-        let from: Spot
+        let from: QuestSpot
         let at: Date
     }
 
@@ -35,8 +34,10 @@ struct AgentSession: Equatable, Identifiable {
     let started: Date
     /// When the last event arrived.
     var lastEvent: Date
-    /// Where it last left the camp from, and when. Nil when it was in the field already.
+    /// Where it last set out from, and when. Nil when it was in the field already.
     var departure: Departure?
+    /// It was in the field when this turn began, so it thinks there instead of by the fire.
+    var beganInField = false
     /// What the agent itself is doing, until its next tool.
     var activity: AgentActivity?
     /// The subagents at work, in the order they were sent out.
@@ -144,6 +145,12 @@ struct AgentSession: Equatable, Identifiable {
     private mutating func keepApprovals(_ open: [String: [String]]) {
         askers = open.filter { asker, _ in helpers.contains { $0.id == asker } }
         state = askers.isEmpty ? .working : .askedForApproval
+    }
+
+    /// Its walk to a place on the page. Whoever asks or waits for its subagents stands there at once.
+    func walk(to place: QuestSpot) -> QuestWalk? {
+        guard state == .working, !isAwaitingHelpers else { return nil }
+        return departure.map { QuestWalk(from: $0.from, to: place, start: $0.at) }
     }
 
     /// Sessions waiting for approval first, then the most recent.

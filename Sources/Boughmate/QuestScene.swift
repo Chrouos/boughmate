@@ -137,7 +137,7 @@ struct Duel: View {
     let foeOffset: CGFloat
     let fights: Bool
     /// The agent's walk from the camp. Its weapon comes along, and the monster shows up to meet it.
-    let arrival: SpriteMotion?
+    let arrival: QuestWalk?
     let win: QuestWin?
 
     var body: some View {
@@ -146,20 +146,22 @@ struct Duel: View {
             Color.clear
             // Alone before a boss there is less room than a party has.
             FoeSprite(foe: foe, unit: foe == .dragon && weapon != nil ? unit - 0.5 : unit, reach: reach, back: reach * 0.5, moves: fights,
-                      entrance: arrival.flatMap { walk in walk.start.map { .appear(during: walk.duration, at: $0) } }, win: win)
+                      entrance: arrival.map(SpriteMotion.appear), win: win)
                 .frame(width: 0, alignment: .center)
                 .offset(x: foeOffset, y: foe.flies && (win == nil || fights) ? -6 : 0)
             // Won and at rest, there is nothing left to fight with.
             if let weapon, win == nil || fights {
-                let held = CGFloat(weapon.art.width) * unit
-                MovingSprite(key: [AnyHashable("\(weapon)"), unit], motion: win.map { .lastSwing(reach, jump: reach * 0.5, win: $0) } ?? .swing(reach),
-                             entrance: arrival, moves: fights) {
+                let wide = CGFloat(weapon.art.width) * unit, left = (isBack ? 21 : 26) - wide / 2
+                let motion = win.map { SpriteMotion.lastSwing(reach, jump: reach * 0.5, win: $0) } ?? .swing(reach)
+                // It turns around the grip, so that is where the animal holds it.
+                let grip = CGPoint(x: left + wide * motion.anchor.x, y: unit * 5 + CGFloat(weapon.art.rows.count) * unit * motion.anchor.y)
+                MovingSprite(key: [AnyHashable("\(weapon)"), unit], motion: motion, entrance: arrival.map { .arrive($0, held: grip) }, moves: fights) {
                     PixelSprite(art: weapon.art, unit: unit)
                 }
-                .offset(x: (isBack ? 21 : 26) - held / 2, y: -unit * 5)
+                .offset(x: left, y: -unit * 5)
             }
             if win == nil {
-                let absent = arrival.flatMap { walk in walk.start.map { SpriteMotion.absent(during: walk.duration, at: $0) } }
+                let absent = arrival.map(SpriteMotion.absent)
                 if weapon != nil {
                     MovingSprite(key: unit, motion: .burst, entrance: absent, moves: fights, isEffect: true) { PixelSprite(art: .sparks, unit: unit) }
                         .offset(x: foeOffset - 13 * unit, y: -unit * 4)

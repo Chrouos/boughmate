@@ -100,25 +100,24 @@ struct SpriteMotion: Equatable {
 
     // MARK: Once
 
-    /// Comes hopping from `offset`, in the page's points, to where it stands.
-    static func arrive(from offset: CGSize, at start: Date) -> Self {
-        let duration = Self.journey(offset)
-        return Self(tracks: walk(from: offset, to: .zero, during: 0...duration, of: duration), duration: duration, start: start)
+    /// Comes hopping to where it stands and grows on the way. `held` is how far from the middle of the
+    /// animal's feet something it carries is held. A shadow comes along without the hops.
+    static func arrive(_ walk: QuestWalk, held: CGPoint = .zero, hop: CGFloat = 5) -> Self {
+        let scale = walk.from.size / walk.to.size
+        let way = CGSize(width: walk.from.point.x - walk.to.point.x - held.x * (1 - scale),
+                         height: walk.from.point.y - walk.to.point.y + held.y * (1 - scale))
+        return Self(tracks: steps(from: way, to: .zero, during: 0...walk.duration, of: walk.duration, hop: hop)
+                        + [Track("transform.scale", isSteady: true, [(0, scale), (1, 1)])], duration: walk.duration, start: walk.start)
     }
 
     /// Fades in as whoever faces it arrives.
-    static func appear(during duration: TimeInterval, at start: Date) -> Self {
-        Self(tracks: [Track("opacity", [(0, 0), (0.55, 0), (1, 1)])], duration: duration, start: start)
+    static func appear(_ walk: QuestWalk) -> Self {
+        Self(tracks: [Track("opacity", [(0, 0), (0.55, 0), (1, 1)])], duration: walk.duration, start: walk.start)
     }
 
     /// Out of sight for as long as someone is on the way.
-    static func absent(during duration: TimeInterval, at start: Date) -> Self {
-        Self(tracks: [Track("opacity", [(0, 0), (1, 0)])], duration: duration, start: start)
-    }
-
-    /// Further takes longer, but nobody is kept waiting for a walk.
-    static func journey(_ offset: CGSize) -> TimeInterval {
-        min(1.5, 0.6 + hypot(offset.width, offset.height) / 400)
+    static func absent(_ walk: QuestWalk) -> Self {
+        Self(tracks: [Track("opacity", [(0, 0), (1, 0)])], duration: walk.duration, start: walk.start)
     }
 
     /// The last blow, if there was a monster, and two jumps for joy, all within the win, then home to
@@ -133,7 +132,7 @@ struct SpriteMotion: Equatable {
         var width: [(Double, Double)] = [(0, 1)], facing: [(Double, Double)] = [(0, 1)], opacity: [(Double, Double)] = [(0, 1)]
         var ground = 0.0, jumps = 1.4
         if let home {
-            let path = walk(from: .zero, to: home, during: leaves...arrives, of: all)
+            let path = steps(from: .zero, to: home, during: leaves...arrives, of: all)
             x += zip(path[0].times, path[0].values).map { ($0 * all, $1) }
             y += zip(path[1].times, path[1].values).map { ($0 * all, $1) }
             // It turns its back on the field, and grows as small as whoever sleeps at the tent.
@@ -196,12 +195,13 @@ struct SpriteMotion: Equatable {
         ], anchor: CGPoint(x: 0.5, y: 0.5), duration: win.duration, start: win.at)
     }
 
-    /// Two tracks that walk in short hops at one speed. The page counts down its height, a layer counts up.
-    private static func walk(from: CGSize, to: CGSize, during span: ClosedRange<TimeInterval>, of duration: TimeInterval) -> [Track] {
+    /// Two tracks that go in short hops at one speed. The page counts down its height, a layer counts up.
+    private static func steps(from: CGSize, to: CGSize, during span: ClosedRange<TimeInterval>, of duration: TimeInterval,
+                              hop: CGFloat = 5) -> [Track] {
         let length = span.upperBound - span.lowerBound, hops = max(1, Int((length / 0.22).rounded()))
         let steps = (0...hops * 2).map { step -> (time: Double, share: Double, lift: Double) in
             let share = Double(step) / Double(hops * 2)
-            return (span.lowerBound + share * length, share, step % 2 == 1 ? 5 : 0)
+            return (span.lowerBound + share * length, share, step % 2 == 1 ? hop : 0)
         }
         return [
             Track("transform.translation.x", isSteady: true, of: duration, steps.map { ($0.time, from.width + (to.width - from.width) * $0.share) }),
