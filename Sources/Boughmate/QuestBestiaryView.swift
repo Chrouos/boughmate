@@ -18,11 +18,8 @@ struct BestiaryLayout: Equatable {
         let kinds = Foe.allCases.count, room = width - QuestLayout.campWidth - 2 * Self.margin
         columns = room / CGFloat(kinds) >= Self.widest * 1.5 + 4 ? kinds : (kinds + 1) / 2
         cell = room / CGFloat(columns)
-        let rows = (kinds + columns - 1) / columns, height = QuestLayout.height - QuestLayout.horizon - Self.titleHeight - 8
-        let widest = Self.widest, tallest = Self.tallest, space = cell
-        guard let unit = [2, 1.5, 1].first(where: { unit in
-            widest * unit + 4 <= space && CGFloat(rows) * (tallest * unit + Self.countHeight) <= height
-        }) else { return nil }
+        let space = cell
+        guard let unit = [2, 1.5, 1].first(where: { Self.widest * $0 + 4 <= space }) else { return nil }
         self.unit = unit
     }
 
