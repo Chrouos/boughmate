@@ -74,7 +74,7 @@ struct NotchSettingsView: View {
             } ?? false
             Picker(tr("顯示螢幕"), selection: $controller.preferredDisplayID) {
                 // Automatic names the screen it picked, so no separate row is needed.
-                Text(controller.activeDisplayName.map { controller.settingsLanguage.format("自動（%@）", $0) } ?? tr("自動"))
+                Text(controller.automaticDisplayTitle)
                     .tag(nil as String?)
                 ForEach(controller.displayOptions) { display in
                     Text(display.name).tag(Optional(display.id))

@@ -478,6 +478,23 @@ enum PreferencesCheck {
         precondition(sizes.thickness == 40 && sizes.musicThickness == 40 && !sizes.musicSizeIsDefault)
         sizes.resetMusicSize()
         precondition(sizes.thickness == 28 && sizes.musicSizeIsDefault)
+
+        // A panel that is never shown has the real screen's size and name.
+        if NSScreen.screens.first != nil {
+            NSApplication.shared.setActivationPolicy(.prohibited)
+            sizes.motion = .off
+            sizes.hidesInFullScreen = false
+            sizes.panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                     backing: .buffered, defer: true)
+            sizes.compactContent = .status
+            guard let name = sizes.activeDisplayName else { preconditionFailure("the panel knows its screen") }
+            precondition(sizes.automaticDisplayTitle == "自動（\(name)）")
+            sizes.preferredDisplayID = "chosen"
+            precondition(sizes.activeDisplayName != nil && sizes.automaticDisplayTitle == "自動",
+                         "Automatic does not claim a screen someone chose")
+            sizes.preferredDisplayID = nil
+            precondition(sizes.automaticDisplayTitle == "自動（\(name)）")
+        }
         print("PASS preference bounds, persistence, and fallback")
     }
 }

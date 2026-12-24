@@ -1547,6 +1547,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             }
         }
     }
+    /// Automatic names the screen it picked; with a display chosen, that name is not its pick.
+    var automaticDisplayTitle: String {
+        guard preferredDisplayID == nil, let activeDisplayName else { return settingsLanguage.text("自動") }
+        return settingsLanguage.format("自動（%@）", activeDisplayName)
+    }
     @Published var preferredDisplayID: String? {
         didSet {
             guard preferredDisplayID != oldValue else { return }
