@@ -26,17 +26,42 @@ enum CalendarText {
     }
 
     /// The start time, with the day when it is not today: tomorrow, the weekday within a week,
-    /// or the date further out. An all-day event gives its day alone.
+    /// or the date further out. An all-day event gives its day alone. One under way leaves the day
+    /// out, unless it spans days and began before today.
     static func start(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
         let clock = clock(event, language: language)
-        if Calendar.current.isDate(event.start, inSameDayAs: now) || event.isInProgress(at: now) { return clock }
         let days = days(until: event.start, now: now)
+        if days == 0 || (event.isInProgress(at: now) && !event.spansDays) { return clock }
         if days == 1 { return event.isAllDay ? language.text("明天") : language.format("明天 %@", clock) }
-        let style = Date.FormatStyle(locale: language.locale)
-        let day = days < 7
-            ? event.start.formatted(style.weekday(.abbreviated))
-            : event.start.formatted(style.month(.abbreviated).day())
+        let day = shortDay(event.start, now: now, language: language)
         return event.isAllDay ? day : "\(day) \(clock)"
+    }
+
+    /// The start for a tight space: the day alone for an event that began on an earlier day, since
+    /// its time would read as today's.
+    static func briefStart(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
+        event.spansDays && days(until: event.start, now: now) < 0
+            ? shortDay(event.start, now: now, language: language) : start(event, now: now, language: language)
+    }
+
+    /// The weekday within the coming week, else the date, so a past day is not taken for a coming one.
+    private static func shortDay(_ date: Date, now: Date, language: SettingsLanguage) -> String {
+        let style = Date.FormatStyle(locale: language.locale)
+        return (0..<7).contains(days(until: date, now: now))
+            ? date.formatted(style.weekday(.abbreviated))
+            : date.formatted(style.month(.abbreviated).day())
+    }
+
+    /// The end time, with its day when the event spans days; today is named too, since the start
+    /// before it is on another day.
+    private static func end(_ event: CalendarEvent, now: Date, language: SettingsLanguage) -> String {
+        let clock = time(event.end, language: language)
+        guard event.spansDays else { return clock }
+        switch days(until: event.end, now: now) {
+        case 0: return language.format("今天 %@", clock)
+        case 1: return language.format("明天 %@", clock)
+        default: return "\(shortDay(event.end, now: now, language: language)) \(clock)"
+        }
     }
 
     /// A day's heading in the list: today, tomorrow, or the date with its weekday.
@@ -55,7 +80,7 @@ enum CalendarText {
             return days(until: event.start, now: now) == 1 ? clock(event, language: language)
                 : start(event, now: now, language: language)
         }
-        return "\(start(event, now: now, language: language)) – \(time(event.end, language: language))"
+        return "\(start(event, now: now, language: language)) – \(end(event, now: now, language: language))"
     }
 
     /// Whole minutes, rounded up so the last minute reads as one minute rather than none.
@@ -523,7 +548,7 @@ struct HomeCalendarCard: View {
         }
     }
 
-    /// The event's title over its time range, or its start alone when the range does not fit.
+    /// The event's title over its time range, or as much of its start as fits.
     private func summary(_ focus: CalendarEvent, now: Date, titleSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(CalendarText.title(focus, language: language))
@@ -531,6 +556,7 @@ struct HomeCalendarCard: View {
             ViewThatFits(in: .horizontal) {
                 Text(CalendarText.range(focus, now: now, language: language))
                 Text(CalendarText.start(focus, now: now, language: language))
+                Text(CalendarText.briefStart(focus, now: now, language: language))
             }
             .font(.system(size: 10).monospacedDigit())
             .foregroundStyle(.white.opacity(0.6))
@@ -554,6 +580,8 @@ struct HomeCalendarCard: View {
                             timeAndReading(CalendarText.range(focus, now: now, language: language),
                                            focus, now: now, valueSize: valueSize, readingAtFullSize: true)
                             timeAndReading(CalendarText.start(focus, now: now, language: language),
+                                           focus, now: now, valueSize: valueSize, readingAtFullSize: true)
+                            timeAndReading(CalendarText.briefStart(focus, now: now, language: language),
                                            focus, now: now, valueSize: valueSize, readingAtFullSize: false)
                         }
                     }

@@ -22,6 +22,12 @@ struct CalendarEvent: Equatable, Identifiable {
     var isAllDay = false
 
     func isInProgress(at now: Date) -> Bool { start <= now && now < end }
+
+    /// A timed event over 24 hours long, whose times alone would read as a single day. One that
+    /// only runs past midnight is clear without its days.
+    var spansDays: Bool {
+        !isAllDay && end.timeIntervalSince(start) > 24 * 60 * 60 && !Calendar.current.isDate(start, inSameDayAs: end)
+    }
 }
 
 /// The events still ahead, and the one the page and the Home card lead with.

@@ -348,6 +348,7 @@
 "行事曆" = "Calendar";
 "未命名活動" = "Untitled Event";
 "明天 %@" = "Tomorrow %@";
+"今天 %@" = "Today %@";
 "今天" = "Today";
 "明天" = "Tomorrow";
 "整天" = "All Day";

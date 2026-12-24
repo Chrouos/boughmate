@@ -225,6 +225,32 @@ enum CalendarCheck {
                      == "ical://ekevent/20261225T000000Z/ITEM-1?method=show&options=more",
                      "a repeating all-day event keeps its local date")
 
+        // A timed event over several days names the days its times are on.
+        func clock(_ date: Date) -> String { CalendarText.time(date, language: english) }
+        func monthDay(_ date: Date) -> String {
+            date.formatted(Date.FormatStyle(locale: english.locale).month(.abbreviated).day())
+        }
+        func range(_ event: CalendarEvent, daysLater: Int = 0) -> String {
+            CalendarText.range(event, now: calendar.date(byAdding: .day, value: daysLater, to: today)! + 60, language: english)
+        }
+        let retreatEnd = calendar.date(byAdding: .day, value: 3, to: today)! + 2 * 60 * 60
+        let retreat = CalendarEvent(id: "retreat", title: "retreat", start: today, end: retreatEnd)
+        let endWeekday = retreatEnd.formatted(Date.FormatStyle(locale: english.locale).weekday(.abbreviated))
+        precondition(range(retreat) == "\(clock(today)) – \(endWeekday) \(clock(retreatEnd))", "the end names its day")
+        precondition(range(retreat, daysLater: 2) == "\(monthDay(today)) \(clock(today)) – Tomorrow \(clock(retreatEnd))",
+                     "once under way, the start names an earlier day")
+        precondition(range(retreat, daysLater: 3) == "\(monthDay(today)) \(clock(today)) – Today \(clock(retreatEnd))",
+                     "on the last day, the end says today")
+        precondition(range(retreat, daysLater: -20) ==
+                     "\(monthDay(today)) \(clock(today)) – \(monthDay(retreatEnd)) \(clock(retreatEnd))",
+                     "further out, both ends give their dates")
+        precondition(CalendarText.briefStart(retreat, now: retreatEnd - 60, language: english) == monthDay(today) &&
+                     CalendarText.briefStart(late, now: late.end - 60, language: english) == clock(late.start),
+                     "in a tight space, an event that began days ago gives its day rather than its time")
+        precondition(range(late) == "\(clock(late.start)) – \(clock(late.end))" &&
+                     CalendarText.range(late, now: late.end - 60, language: english) == "\(clock(late.start)) – \(clock(late.end))",
+                     "an event that only runs past midnight keeps its times alone")
+
         // Settings lists calendars by account, and keeps two accounts of one name apart.
         let accounts = CalendarSource.grouped([
             CalendarSource(id: "3", title: "Work", accountID: "b", account: "iCloud"),
