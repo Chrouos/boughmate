@@ -74,6 +74,7 @@
 
 - [NotchPetDefinition](../Sources/Boughmate/NotchPetDefinition.swift) 讀取並驗證內建與自訂寵物的 JSON。
 - [NotchPetView](../Sources/Boughmate/NotchPetView.swift) 依通知、點擊、系統狀態與工作階段選出動作，並以共用比例繪製像素圖。
+- [NotchPetMood](../Sources/Boughmate/NotchPetMood.swift) 記住寵物是否還醒著、有沒有還沒歡呼的完成。面板展開和收合會重建寵物的畫面，所以放在控制器。
 
 ## 介面語言
 
