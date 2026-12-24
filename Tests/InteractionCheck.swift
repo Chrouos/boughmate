@@ -626,6 +626,15 @@ enum InteractionCheck {
         check(!controller.showsCompactAgents && controller.compactDiscSpace < agentSpace,
               "turning the circle off gives its space back")
         controller.compactAgentsEnabled = true
+        let previousContent = controller.compactContent
+        controller.compactContent = .automatic
+        check(controller.showsCompactBattle && controller.showsCompactText && !controller.showsCompactAgentCircle &&
+              controller.systemStatus.snapshot == nil, "in automatic mode the fight takes the bar and the readings behind it stop")
+        controller.compactAgentsEnabled = false
+        check(!controller.showsCompactBattle && controller.showsStatusSummary && controller.systemStatus.snapshot != nil,
+              "without it the bar goes back to the readings")
+        controller.compactAgentsEnabled = true
+        controller.compactContent = previousContent
         for kind in ["UserPromptSubmit", "Stop"] {
             controller.receiveApproval(ApprovalServer.Incoming(
                 connection: -1, info: ["kind": kind, "source": "codex", "session": "level", "project": "level"],

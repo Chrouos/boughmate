@@ -346,6 +346,13 @@ enum PagePreview {
         let row = HStack(spacing: 10) {
             ForEach([20, 24, 30, 40, 60] as [CGFloat], id: \.self) { CompactAgentButton(controller: controller, diameter: $0) {} }
         }
+        // The fight in the bar: by default, narrow, thin and large.
+        let bars = VStack(spacing: 8) {
+            ForEach([[244, 32], [140, 32], [92, 32], [244, 16], [420, 56]] as [[CGFloat]], id: \.self) { size in
+                CompactBattleView(controller: controller).frame(width: size[0], height: size[1]).background(.black)
+            }
+        }
+        try await write(bars, size: CGSize(width: 440, height: 220), to: output.appendingPathComponent("bar-" + name))
         try await write(row, size: CGSize(width: 240, height: 70), to: output.appendingPathComponent(name))
     }
 

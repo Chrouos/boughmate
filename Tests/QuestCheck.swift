@@ -137,6 +137,20 @@ enum QuestCheck {
         precondition(CompactAgentButton.shown(busy)?.id == "claude:3" && CompactAgentButton.shown(asking)?.id == "claude:8",
                      "the circle keeps to the last to begin, unless one waits for approval")
 
+        for height in stride(from: CGFloat(16), through: 88, by: 4) {
+            for camera in [0, 185] as [CGFloat] {
+                let bar = CompactBattleLayout(cameraWidth: camera, height: height)
+                precondition(CompactBattleLayout.textWidth(side: (bar.automaticWidth - camera) / 2, height: height) != nil &&
+                             CompactBattleLayout.textWidth(side: (bar.minimumWidth - camera) / 2, height: height) == nil,
+                             "the collapsed fight has words by default and only the fighters at its narrowest")
+            }
+            for art in [Foe.slime(0), .bat, .golem, .mushroom, .ghost, .goldSlime, .dragon].map(\.art) {
+                let unit = CompactBattleLayout.unit(height: height, rows: art.rows.count, columns: art.width)
+                precondition(CGFloat(art.rows.count) * unit <= height && CGFloat(art.width) * unit <= CompactBattleLayout.fightWidth(height: height),
+                             "every monster fits a bar \(height) points high")
+            }
+        }
+
         // One thinks by the fire while its place in the field stays free.
         let thinking = QuestLayout(sessions: crowd, width: 600, thinking: ["claude:1", "claude:2"])
         precondition(thinking.places.map(\.role) == [.solo, .thinker, .solo, .solo, .solo, .solo])

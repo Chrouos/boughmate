@@ -434,8 +434,8 @@ struct NotchSettingsView: View {
                 }
             }
             if controller.compactContent == .automatic {
-                Text(controller.settingsLanguage.format("播放音樂時顯示音樂，其餘時間顯示狀態摘要。目前：%@",
-                                                        tr(controller.resolvedCompactContent.title)))
+                Text(controller.settingsLanguage.format("助理工作時顯示冒險，播放音樂時顯示音樂，其餘時間顯示狀態摘要。目前：%@",
+                                                        tr(controller.showsCompactBattle ? "冒險" : controller.resolvedCompactContent.title)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -489,7 +489,7 @@ struct NotchSettingsView: View {
         Section(tr("左側圖示")) {
             captionedToggle(tr("唱片"), tr("播放音樂時顯示，點一下打開音樂頁。"), isOn: $controller.compactDiscEnabled)
             captionedToggle(tr("工作中的助理"),
-                            tr("Codex 或 Claude Code 正在處理時顯示，等待批准時轉黃。點一下打開冒險。"),
+                            tr("「收合時顯示」選自動時，瀏海直接演出戰況；選其他內容時，左側顯示圓圈。點一下打開冒險。"),
                             isOn: $controller.compactAgentsEnabled)
             captionedToggle(tr("保持喚醒"), tr("保持喚醒開著時顯示咖啡杯，點一下關閉。"),
                             isOn: $controller.compactKeepAwakeEnabled)

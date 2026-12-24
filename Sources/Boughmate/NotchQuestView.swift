@@ -546,11 +546,13 @@ struct QuestSprite: View {
     var tint: Color?
     /// Still and in the middle of its frame, for the collapsed circle, instead of standing in the scene.
     var isBadge = false
+    /// Still, but standing: the collapsed bar moves it with each blow instead.
+    var holdsStill = false
 
     var body: some View {
         Group {
             if let pet = controller.petCatalog.pets.first(where: { $0.id == animal }) {
-                PetArtwork(pet: pet, pose: pet.motion(pose) == nil ? .walk : pose, animates: !isBadge && controller.animatesAgents,
+                PetArtwork(pet: pet, pose: pet.motion(pose) == nil ? .walk : pose, animates: !isBadge && !holdsStill && controller.animatesAgents,
                            tint: tint ?? Self.coat(animal), stands: !isBadge)
                     // The sparrow's artwork faces left, and monsters come from the right.
                     .scaleEffect(x: animal == "snowSparrow" ? -1 : 1)
@@ -575,7 +577,7 @@ struct QuestSprite: View {
     }
 }
 
-private struct Campfire: View {
+struct Campfire: View {
     let burns: Bool
 
     var body: some View {
@@ -695,7 +697,7 @@ private extension AgentSession {
     }
 }
 
-private extension NotchNotice.Source {
+extension NotchNotice.Source {
     var lampTint: Color {
         self == .codex ? Color(red: 0.56, green: 0.93, blue: 0.78) : Color(red: 1, green: 0.68, blue: 0.5)
     }
@@ -703,14 +705,14 @@ private extension NotchNotice.Source {
 
 extension NotchController {
     /// Its turn began and it has not touched a tool yet. Without steps nobody could tell.
-    fileprivate func isThinking(_ session: AgentSession) -> Bool {
+    func isThinking(_ session: AgentSession) -> Bool {
         showsAgentActivity && hookStates[session.source] == .installed && session.activity == nil
             && session.helpers.isEmpty && session.state == .working
     }
 
-    fileprivate var animatesAgents: Bool { motion != .off && isPanelInSight }
+    var animatesAgents: Bool { motion != .off && isPanelInSight }
 
-    fileprivate func agentDoing(_ session: AgentSession) -> String {
+    func agentDoing(_ session: AgentSession) -> String {
         let language = settingsLanguage
         if session.state == .askedForApproval { return language.text("要求批准") }
         if session.isAwaitingHelpers { return language.text("等待子代理") }

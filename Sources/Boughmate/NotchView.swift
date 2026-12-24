@@ -212,7 +212,10 @@ struct NotchView: View {
     var body: some View {
         let radius: CGFloat = 18
         let outline = UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius)
-        Button(action: controller.toggle) {
+        Button {
+            // A click on the fight opens the quest it belongs to.
+            if controller.showsCompactBattle, !controller.isExpanded { controller.open(.agents) } else { controller.toggle() }
+        } label: {
             NotchBackground(theme: controller.backgroundTheme, outline: outline,
                             animateSnow: controller.motion != .off && controller.isPanelInSight)
                 .overlay {
@@ -278,7 +281,7 @@ struct NotchView: View {
         }
         .clipShape(outline)
         .padding(.leading, controller.compactDiscSpace)
-        .overlay(alignment: controller.showsStatusSummary ? .topLeading : .leading) {
+        .overlay(alignment: controller.usesStatusRow ? .topLeading : .leading) {
             if controller.compactDiscSpace > 0 && !controller.isResizingForToggle {
                 let diameter = controller.compactDiscDiameter
                 // The record comes last so it keeps its place against the bar.
@@ -296,7 +299,7 @@ struct NotchView: View {
                                              isVisible: controller.isPanelInSight,
                                              action: controller.showCalendar)
                     }
-                    if controller.showsCompactAgents {
+                    if controller.showsCompactAgentCircle {
                         CompactAgentButton(controller: controller, diameter: diameter) {
                             controller.open(.agents)
                         }
@@ -319,7 +322,7 @@ struct NotchView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .padding(.top, controller.showsStatusSummary
+                .padding(.top, controller.usesStatusRow
                          ? (controller.compactStatusBaseHeight - diameter) / 2
                          : 0)
             }
@@ -368,7 +371,7 @@ struct NotchView: View {
             if controller.noticeWidth > 0, !controller.isResizingForToggle,
                let notice = controller.notices.current {
                 let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
-                    : (controller.showsStatusSummary ? controller.compactStatusBaseHeight
+                    : (controller.usesStatusRow ? controller.compactStatusBaseHeight
                        : controller.shapeSize.height - controller.petBottomSpace)
                 let badgeHeight = min(rowHeight, controller.noticeSize)
                 let gap = min(NotchController.noticeGap, max(0, controller.noticeWidth - badgeHeight))
@@ -386,7 +389,7 @@ struct NotchView: View {
             if controller.petWidth > NotchController.noticeGap, !controller.isResizingForToggle,
                let pet = controller.selectedPet {
                 let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
-                    : (controller.showsStatusSummary ? controller.compactStatusBaseHeight
+                    : (controller.usesStatusRow ? controller.compactStatusBaseHeight
                        : controller.shapeSize.height - controller.noticeBannerSpace - controller.petBottomSpace)
                 let badge = NotchPetBadge(controller: controller, status: controller.systemStatus,
                                           diameter: controller.petDiameter, theme: controller.backgroundTheme, pet: pet)
@@ -1045,7 +1048,11 @@ struct NotchView: View {
 
     @ViewBuilder
     private var compactContent: some View {
-        if controller.showsStatusSummary {
+        if controller.showsCompactBattle {
+            CompactBattleView(controller: controller)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+        } else if controller.showsStatusSummary {
             // Redraws only when a Claude Code window resets, so an expired reading leaves on time.
             TimelineView(.explicit(controller.compactAIResetDates)) { context in
                 var readings = controller.compactAIReadings

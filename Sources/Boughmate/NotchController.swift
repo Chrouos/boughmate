@@ -123,7 +123,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var agentSessions: [String: AgentSession] = [:] {
         didSet {
             // The circle beside the collapsed bar appears with the first session and leaves with the last.
-            if oldValue.isEmpty != agentSessions.isEmpty, levelUp == nil, compactAgentsEnabled, !isExpanded { updatePanelSize() }
+            if oldValue.isEmpty != agentSessions.isEmpty, levelUp == nil, compactAgentsEnabled { compactAgentsChanged() }
             if agentSessions.isEmpty, showsAllAgents { showsAllAgents = false }
             if oldValue != agentSessions { fitAgentsPage() }
         }
@@ -131,8 +131,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// A session whose last turn just raised its project's level, for the moment the circle shows it.
     @Published private(set) var levelUp: AgentSession? {
         didSet {
-            guard (oldValue == nil) != (levelUp == nil), agentSessions.isEmpty, compactAgentsEnabled, !isExpanded else { return }
-            updatePanelSize()
+            guard (oldValue == nil) != (levelUp == nil), agentSessions.isEmpty, compactAgentsEnabled else { return }
+            compactAgentsChanged()
         }
     }
     static let levelUpDuration: TimeInterval = 4
@@ -151,12 +151,24 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         levelUpEnd?.cancel()
         levelUp = nil
     }
-    /// Shows a circle left of the collapsed bar while an agent is at work.
+    /// The fight takes the collapsed bar, or gives it back, so the readings behind it stop or start.
+    private func compactAgentsChanged() {
+        guard !isExpanded else { return }
+        if compactContent == .automatic {
+            hoverTask?.cancel()
+            hoverTask = nil
+            supplementalStatusClosingUntil = nil
+            updatePanelObservation()
+        }
+        updatePanelSize()
+    }
+    /// Shows the agents at work while collapsed: in the bar itself when it picks its own content,
+    /// otherwise as a circle on its left.
     @Published var compactAgentsEnabled: Bool {
         didSet {
             guard compactAgentsEnabled != oldValue else { return }
             defaults.set(compactAgentsEnabled, forKey: "notifications.compactAgents")
-            updatePanelSize()
+            compactAgentsChanged()
         }
     }
     /// Sessions that finished their turn and wait for the next prompt, the latest last. The latest
@@ -874,11 +886,23 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var resolvedCompactContent: CompactContent {
         guard compactContent == .automatic else { return compactContent }
-        return isCompactTrackPlaying ? .music : .status
+        return isCompactTrackPlaying && !showsCompactBattle ? .music : .status
+    }
+
+    /// The fight comes before music and readings; a playing record stays on the left.
+    var showsCompactBattle: Bool { compactContent == .automatic && showsCompactAgents }
+    /// The fight and the summary share one row, sized by the same width and thickness.
+    var usesStatusRow: Bool { showsCompactBattle || showsStatusSummary }
+
+    private var compactBattleWidth: CGFloat {
+        let layout = CompactBattleLayout(cameraWidth: cameraWidth, height: compactStatusBaseHeight)
+        let available = max(cameraWidth, availablePanelWidth - 2 * compactDiscSpace)
+        let lower = min(available, layout.minimumWidth)
+        return (layout.automaticWidth + compactStatusWidthOffset).clamped(to: lower...max(lower, min(available, layout.automaticWidth + 220)))
     }
 
     var showsCompactDisc: Bool {
-        compactDiscEnabled && (showsStatusSummary ? isCompactTrackPlaying : hasCompactTrack)
+        compactDiscEnabled && (usesStatusRow ? isCompactTrackPlaying : hasCompactTrack)
     }
 
     var compactDiscDiameter: CGFloat {
@@ -902,12 +926,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var showsCompactTimer: Bool { countdown.timer.isActive }
     var showsCompactAgents: Bool { compactAgentsEnabled && (!agentSessions.isEmpty || levelUp != nil) }
+    var showsCompactAgentCircle: Bool { showsCompactAgents && !showsCompactBattle }
     var showsCompactKeepAwake: Bool { compactKeepAwakeEnabled && keepAwake.isOn }
     var showsCompactMeeting: Bool { meetingReminder != nil }
     var showsCompactShelf: Bool { compactShelfEnabled && !shelf.items.isEmpty }
     var showsCompactLeading: Bool { compactLeadingCount > 0 }
     private var compactLeadingCount: Int {
-        (showsCompactShelf ? 1 : 0) + (showsCompactKeepAwake ? 1 : 0) + (showsCompactMeeting ? 1 : 0) + (showsCompactAgents ? 1 : 0)
+        (showsCompactShelf ? 1 : 0) + (showsCompactKeepAwake ? 1 : 0) + (showsCompactMeeting ? 1 : 0) + (showsCompactAgentCircle ? 1 : 0)
             + (showsCompactTimer ? 1 : 0)
             + (showsCompactDisc ? 1 : 0)
     }
@@ -1228,7 +1253,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var hasStatusPreview: Bool { compactContent != .music && compactContent != .none }
 
     /// The status and AI quota summaries share one layout, sized by the same width and thickness.
-    var showsStatusSummary: Bool { resolvedCompactContent == .status || resolvedCompactContent == .aiUsage }
+    var showsStatusSummary: Bool { !showsCompactBattle && (resolvedCompactContent == .status || resolvedCompactContent == .aiUsage) }
 
     /// What the collapsed summary shows: the chosen Status metrics, or both AI quotas.
     var displayedCompactMetrics: [CompactStatusMetric] {
@@ -1292,7 +1317,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             guard compactStatusWidthOffset != oldValue else { return }
             defaults.set(compactStatusWidthOffset, forKey: Self.compactStatusWidthOffsetKey)
-            if !isExpanded && showsStatusSummary { updatePanelSize() }
+            if !isExpanded && usesStatusRow { updatePanelSize() }
         }
     }
 
@@ -1307,7 +1332,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             guard statusHeightPreference != oldValue else { return }
             defaults.set(statusHeightPreference, forKey: Self.compactStatusHeightKey)
-            if !isExpanded && showsStatusSummary { updatePanelSize() }
+            if !isExpanded && usesStatusRow { updatePanelSize() }
         }
     }
 
@@ -1348,7 +1373,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if !isExpanded && showsStatusSummary { updatePanelSize() }
     }
 
-    var showsCompactText: Bool { showsStatusSummary || showsCompactMusicText }
+    var showsCompactText: Bool { usesStatusRow || showsCompactMusicText }
 
     private var observesCompactMusic: Bool {
         compactDiscEnabled || compactContent == .automatic || compactContent == .music
@@ -2308,7 +2333,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         let preferredWidth = max(minimumWidth, automaticWidth + widthAdjustment)
         let availableMainWidth = max(minimumWidth, availableWidth - 2 * compactDiscSpace)
-        let nextCollapsedWidth = showsStatusSummary ? compactStatusWidth :
+        let nextCollapsedWidth = showsCompactBattle ? compactBattleWidth : showsStatusSummary ? compactStatusWidth :
             min(availableMainWidth, showsCompactMusicText ? configuredMusicPreviewWidth : preferredWidth)
         if collapsedWidth != nextCollapsedWidth { collapsedWidth = nextCollapsedWidth }
         let pageWidth: CGFloat
@@ -2361,7 +2386,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let contentHeight = showsCompactText ? Self.compactTextHeight :
             (showsCompactLeading && minimumWidth == 0 ? compactDiscDiameter : 0)
         let compactHeight: CGFloat
-        if showsStatusSummary {
+        if usesStatusRow {
             compactHeight = compactStatusBaseHeight + (showsSupplementalStatus ? compactStatusRevealHeight : 0)
         } else if showsCompactMusicBesideCamera {
             compactHeight = max(topInset, thickness, Self.compactTextHeight)
@@ -2394,7 +2419,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let sideSpace = max(0, (availableWidth - mainWidth) / 2 - bannerInset)
         // The pet stays inside the collapsed bar's row instead of hanging below it, keeping a
         // recognisable minimum on the thinnest bars. Expanded, it grows to half the panel's body.
-        let compactRowHeight = showsStatusSummary ? compactStatusBaseHeight : compactHeight
+        let compactRowHeight = usesStatusRow ? compactStatusBaseHeight : compactHeight
         let rowSize = compactRowHeight.clamped(to: Self.petSizeRange)
         let availablePetHeight = isExpanded ? max(0, expandedHeight - topInset - 8) : rowSize
         let expandedPetSize = min(Self.expandedPetMaximum, ((expandedHeight - topInset) / 2).rounded(.down))
@@ -2411,7 +2436,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if showsBanner || notices.current == nil || petSpace > Self.noticeGap {
             noticeSpace = 0
         } else {
-            let rowHeight = isExpanded ? expandedNoticeRowHeight : (showsStatusSummary ? compactStatusBaseHeight : compactHeight)
+            let rowHeight = isExpanded ? expandedNoticeRowHeight : (usesStatusRow ? compactStatusBaseHeight : compactHeight)
             let ideal = min(rowHeight, noticeSize) + 14 + Self.noticeGap
             noticeSpace = min(ideal, max(0, sideSpace - petSpace))
         }
