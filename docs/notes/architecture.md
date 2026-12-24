@@ -73,7 +73,7 @@ App 啟動時讀一次偏好，之後放在記憶體。執行中用 `defaults wr
 
 介面文字直接用繁體中文寫在程式裡，同時當作翻譯的鍵。`SettingsLanguage` 的 `language.text("…")` 查翻譯，`language.format("上次更新 %@", 時間)` 處理含數值的文字，讓各語言自己決定數值的位置。翻譯放在 `Resources/Localization/<語言>.lproj/Localizable.strings`。
 
-`Tests/LocalizationCheck.swift` 檢查每段文字都有翻譯、沒有多餘的翻譯、`%@` 數量一致。不是介面文字的字串，在那一行加 `// i18n-ignore`。
+`Tests/LocalizationCheck.swift` 檢查每段文字都有翻譯、沒有多餘的翻譯、`%@` 和 `%d` 的順序一致。不是介面文字的字串，在那一行加 `// i18n-ignore`。
 
 ## 參考專案
 
