@@ -141,6 +141,8 @@ final class SystemStatus: ObservableObject {
             sampling?.cancel()
             sampling = nil
             previousCPU = nil
+            // Left in place, the old usage would pass for the first reading after resuming.
+            lastCPUUsage = nil
             previousNetwork = nil
             snapshot = nil
             history = []

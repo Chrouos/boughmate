@@ -152,8 +152,9 @@ enum StatusCheck {
         status.setActive(false)
         precondition(status.snapshot == nil)
         status.setActive(true, includesStorageAndNetwork: true)
-        precondition(status.snapshot?.cpu == cpu && status.snapshot?.network == nil,
-                     "Reopening should immediately display the last CPU reading")
+        precondition(status.snapshot?.cpu == nil && status.history.count == 1 && status.history[0].cpu == nil
+                     && status.snapshot?.network == nil,
+                     "the usage from before a pause is not shown, or added to the trend, after resuming")
         guard let disk = status.snapshot?.disk else { fatalError("Missing disk capacity") }
         precondition(disk.total > 0 && disk.free <= disk.total)
         try await Task.sleep(for: .milliseconds(2300))
