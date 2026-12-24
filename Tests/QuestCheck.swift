@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// The quest page without a window: what a hook's input becomes, what crosses the socket, how a
 /// session follows its subagents and approvals, where everyone stands, and what a finished turn brings.
@@ -14,6 +15,7 @@ enum QuestCheck {
         times()
         await turnTimes()
         weeks()
+        statistics()
         turnEnds()
         approvals()
         wins()
@@ -464,6 +466,10 @@ enum QuestCheck {
         precondition(minutes(other.week.chart(at: sundayNight, calendar: sunday)) == [40, nil, nil, nil, nil, nil, nil] && other.week.time == work(40),
                      "a week from Sunday begins anew at that midnight")
         precondition(other.week.chart(at: sundayNight, calendar: sunday)[0].isToday)
+        for (calendar, names) in [(monday, ["週一", "Mon", "月"]), (sunday, ["週日", "Sun", "日"])] {
+            let day = first.week.chart(calendar: calendar)[0]
+            precondition([SettingsLanguage.traditionalChinese, .english, .japanese].map { day.name(in: $0, calendar: calendar) } == names)
+        }
 
         // On Monday last week still shows, with no day of it today, until the new one has a turn.
         let mondayNoon = date(28, 12, 0, monday), last = log(monday, through: sundayNight).shown(at: mondayNoon, calendar: monday)!
@@ -481,6 +487,62 @@ enum QuestCheck {
         let after = old.shown(at: mondayNoon, calendar: monday)!.week
         precondition(after.wins == 5 && after.time == work(12) && after.projects["b"]?.time == nil, "the count goes on, and only what was timed has a time")
         precondition(try! JSONDecoder().decode(QuestLog.self, from: JSONEncoder().encode(old)) == old)
+    }
+
+    /// How the times read, that they fit the page, and that the panel is as high as the page.
+    @MainActor
+    private static func statistics() {
+        func texts(_ seconds: Double) -> [String] {
+            [SettingsLanguage.traditionalChinese, .english, .japanese].map { TurnTime.text(seconds, in: $0) }
+        }
+        precondition(texts(59) == ["不到 1 分", "under 1 min", "1 分未満"] && texts(60) == ["1 分", "1 min", "1 分"])
+        precondition(texts(45 * 60 + 59) == ["45 分", "45 min", "45 分"] && texts(3600) == ["1 小時", "1 h", "1 時間"])
+        precondition(texts(3 * 3600 + 20 * 60) == ["3 小時 20 分", "3 h 20 min", "3 時間 20 分"])
+        func wait(_ waiting: Double, _ untimed: Double) -> String? { TurnTime(waiting: waiting, untimed: untimed).waitText(in: .traditionalChinese) }
+        precondition(wait(0, 0) == nil && wait(1500, 0) == "25 分" && wait(1500, 20) == "25 分")
+        precondition(wait(1500, 600) == "至少 25 分" && wait(0, 600) == "時間不明" && wait(0, 5) == "不到 1 分",
+                     "what was left out is not passed over")
+        let day = QuestLog.Day(id: 0, time: TurnTime(working: 5400, waiting: 300), isToday: true)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        precondition(day.words(in: .traditionalChinese, calendar: calendar) == "週一 · 今天 · 1 小時 30 分 · 等你批准 5 分")
+        precondition(QuestLog.Day(id: 1, time: nil, isToday: false).words(in: .english, calendar: calendar) == "Tue · Nothing recorded")
+
+        // A crowded week, with twenty agents round the clock: at the page's own width nothing is left out.
+        for language in SettingsLanguage.allCases {
+            let time = TurnTime(working: 3359 * 3600 + 3540, waiting: 167 * 3600 + 3540, untimed: 3600)
+            let full = QuestLog.Week(start: .now, days: [0: time, 6: time])
+            let stats = QuestStatsView(week: full, time: time, isLast: true, now: .now, language: language)
+            let width = NSHostingView(rootView: stats.fixedSize()).fittingSize.width
+            precondition(width <= NotchQuestView.width - 32, "\(language): the statistics are \(width) points wide")
+        }
+
+        let quest = Quest(), controller = quest.controller
+        defer { quest.forget() }
+        func height() -> CGFloat {
+            NSHostingView(rootView: NotchQuestView(controller: controller).fixedSize(horizontal: false, vertical: true)).fittingSize.height
+        }
+        precondition(height() == NotchQuestView.contentHeight(controller))
+        // The same week as an earlier version saved it, then with the first timed turn.
+        let start = Calendar.current.dateInterval(of: .weekOfYear, for: .now)!.start.timeIntervalSinceReferenceDate
+        let saved = #"{"latest":{"start":\#(start),"projects":{"old":{"wins":3,"from":1,"level":2,"animal":"campFox"}}}}"#
+        let upgraded = Quest(saved: ["quest.log": Data(saved.utf8)]), page = upgraded.controller
+        defer { upgraded.forget() }
+        func pageHeight() -> CGFloat {
+            NSHostingView(rootView: NotchQuestView(controller: page).fixedSize(horizontal: false, vertical: true)).fittingSize.height
+        }
+        // Once Claude Code was heard from, the page no longer asks about its hooks.
+        for kind in ["UserPromptSubmit", "Interrupt"] { upgraded.send(kind, "new") }
+        let without = NotchQuestView.contentHeight(page)
+        precondition(page.questLog.shown()?.week.wins == 3 && page.questLog.shown()?.week.time == nil && pageHeight() == without, "without times the page is as it was")
+        upgraded.finish("new")
+        page.expireWins(now: .distantFuture)
+        let with = NotchQuestView.contentHeight(page)
+        precondition(with == without + 50, "it grows by \(with - without) points")
+        for width in [360, 480, 600, 900] as [CGFloat] {
+            page.agentsPageWidth = width
+            precondition(pageHeight() == NotchQuestView.contentHeight(page), "\(width) pt: the page is \(pageHeight()) and the panel \(NotchQuestView.contentHeight(page))")
+        }
     }
 
     private static func animals() {
@@ -785,6 +847,8 @@ enum QuestCheck {
             controller.settingsLanguage = language
             let note = controller.levelProgress(of: "docs", isShort: true)!
             precondition(note.contains("5") && measured("Lv.1 → 3") + gap + measured(note) <= room, "\(note) does not fit")
+            let time = TurnTime.text(9 * 3600 + 59 * 60, in: language)
+            precondition(measured("Lv.1 → 3") + gap + measured(time) <= room, "nor does the project's time, \(time)")
         }
     }
 

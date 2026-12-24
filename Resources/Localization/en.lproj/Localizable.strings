@@ -465,7 +465,7 @@
 /* Keep awake */
 "保持喚醒" = "Keep Awake";
 "一直開" = "Until Turned Off";
-"%d 小時" = "%d hr";
+"%d 小時" = "%d h";
 "保持喚醒到%@" = "Awake until %@";
 "保持喚醒中" = "Keeping awake";
 "選一個長度，期間螢幕不會因為閒置而睡眠。" = "Pick a length to keep the display from sleeping while idle.";
@@ -550,6 +550,16 @@
 "怪物圖鑑" = "Bestiary";
 "打敗 %d 次" = "Beaten ×%d";
 "還沒打敗過" = "Not beaten yet";
+"本週助理工作時間" = "Agent work this week";
+"上週助理工作時間" = "Agent work last week";
+"等你批准" = "Waiting for approval";
+"不到 1 分" = "under 1 min";
+"至少 %@" = "at least %@";
+"時間不明" = "unknown";
+"沒有紀錄" = "Nothing recorded";
+"工作 %@" = "Worked %@";
+"做完的每一輪加起來，同時工作的助理各算各的。等待批准和 Mac 睡眠的時間不算。" = "All finished turns added up. Agents that work at the same time each count. Waiting for approval and time the Mac slept do not.";
+"請求在瀏海等你回答的時間，同一個工作階段同時有好幾個只算一次。在助理自己的視窗回答時看不出是何時回答的，所以不算。" = "How long requests waited in the notch for your answer. Several open at once in a session count once. An answer given in the agent's own window does not say when it came, so that time is left out.";
 "再 %d 輪升級" = "Turns to next level: %d";
 "再 %d 輪" = "Turns left: %d";
 "貓頭鷹" = "Night Owl";

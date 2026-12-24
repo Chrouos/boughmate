@@ -62,7 +62,9 @@ struct NotchQuestView: View {
     static func contentHeight(_ controller: NotchController) -> CGFloat {
         let count = controller.agentSessions.count
         guard count > 0 else {
-            return layout(controller).height + restingTitleHeight + (controller.questLog.shown() == nil ? 0 : logHeight)
+            let log = controller.questLog.shown()
+            return layout(controller).height + restingTitleHeight + (log == nil ? 0 : logHeight)
+                + (log?.week.time == nil ? 0 : QuestStatsView.height)
                 + CGFloat(controller.hookSourcesToMention().count) * hookRowHeight + 6
         }
         let requests = CGFloat(min(requestLimit, self.requests(controller).count))
@@ -602,8 +604,12 @@ struct NotchQuestView: View {
     /// Nobody at work: what the week came to, and any hooks that need a hand. Hooks count rather than
     /// the notification switches, since sessions arrive with those off too.
     private var resting: some View {
+        TimelineView(.everyMinute) { context in rest(now: max(context.date, .now)) }
+    }
+
+    private func rest(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            let log = controller.questLog.shown()
+            let log = controller.questLog.shown(at: now)
             HStack {
                 Text(language.text("目前沒有助理在工作"))
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -616,33 +622,34 @@ struct NotchQuestView: View {
             }
             .lineLimit(1)
             .frame(height: Self.restingTitleHeight, alignment: .top)
-            if let log { self.log(log.week) }
-            TimelineView(.everyMinute) { context in
-                VStack(spacing: 0) {
-                    ForEach(controller.hookSourcesToMention(), id: \.self) { source in
-                        let state = controller.hookStates[source] ?? .notInstalled
-                        HStack(spacing: 8) {
-                            Image(systemName: source.icon)
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(source.lampTint)
-                                .frame(width: 18)
-                            Text(verbatim: source.fullName).font(.system(size: 12, weight: .semibold, design: .rounded))
-                            Text(verbatim: controller.hookCaption(for: source, state: state, now: max(context.date, .now)))
-                                .font(.system(size: 11))
-                                .foregroundStyle(.white.opacity(0.75))
-                            Spacer(minLength: 4)
-                            if state != .installed {
-                                pill(language.text(state == .outdated ? "更新 hook" : "設定 hook"), action: openSettings)
-                            }
-                        }
-                        .lineLimit(1)
-                        .padding(.horizontal, 10)
-                        .frame(height: Self.hookRowHeight - 5)
-                        .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10))
-                        .frame(height: Self.hookRowHeight, alignment: .top)
-                        .accessibilityElement(children: .contain)
+            if let log {
+                if let time = log.week.time {
+                    QuestStatsView(week: log.week, time: time, isLast: log.isLast, now: now, language: language)
+                }
+                self.log(log.week)
+            }
+            ForEach(controller.hookSourcesToMention(), id: \.self) { source in
+                let state = controller.hookStates[source] ?? .notInstalled
+                HStack(spacing: 8) {
+                    Image(systemName: source.icon)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(source.lampTint)
+                        .frame(width: 18)
+                    Text(verbatim: source.fullName).font(.system(size: 12, weight: .semibold, design: .rounded))
+                    Text(verbatim: controller.hookCaption(for: source, state: state, now: now))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.75))
+                    Spacer(minLength: 4)
+                    if state != .installed {
+                        pill(language.text(state == .outdated ? "更新 hook" : "設定 hook"), action: openSettings)
                     }
                 }
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: Self.hookRowHeight - 5)
+                .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10))
+                .frame(height: Self.hookRowHeight, alignment: .top)
+                .accessibilityElement(children: .contain)
             }
         }
         .padding(.horizontal, 16)
@@ -660,16 +667,20 @@ struct NotchQuestView: View {
 
     /// The bar along the bottom is the way from this level to the next, counted in finished turns.
     private func card(_ name: String, _ entry: QuestLog.Entry) -> some View {
-        let turns = language.format("%d 輪", entry.wins)
+        let turns = language.format("%d 輪", entry.wins), worked = entry.time?.workText(in: language)
         let level = { (text: String) in
             Text(verbatim: text).foregroundStyle(entry.level > entry.from ? Self.tint : .white.opacity(0.75))
         }
         let levels = level(entry.level > entry.from ? "Lv.\(entry.from) → \(entry.level)" : "Lv.\(entry.level)")
-        let progress = controller.levelProgress(of: name) ?? ""
+        let progress = controller.levelProgress(of: name) ?? "", shortProgress = controller.levelProgress(of: name, isShort: true) ?? ""
+        let words = [name, turns, worked.map { language.format("工作 %@", $0) }, "Lv.\(entry.level)", progress]
+            .compactMap { $0 }.joined(separator: " · ")
         let share = QuestLevel.share(wins: controller.finishedTurns(of: name) ?? 0)
         // On a narrow page the name needs its whole line, and the turns go beside the level if they fit.
         let isWide = controller.agentsPageWidth >= 540
         let title = Text(verbatim: name).font(.system(size: 12, weight: .semibold, design: .rounded))
+        // The bar shows the way to the next level too, so its words make room for the time.
+        let notes = isWide ? (worked.map { [$0 + " · " + progress, $0 + " · " + shortProgress, $0] } ?? []) + [progress, shortProgress] : [turns]
         return HStack(spacing: 8) {
             QuestSprite(controller: controller, animal: entry.animal, pose: .walk, size: 28)
             VStack(alignment: .leading, spacing: 1) {
@@ -685,7 +696,7 @@ struct NotchQuestView: View {
                     title.truncationMode(.middle)
                 }
                 ViewThatFits(in: .horizontal) {
-                    ForEach(isWide ? [progress, controller.levelProgress(of: name, isShort: true) ?? ""] : [turns], id: \.self) { note in
+                    ForEach(notes, id: \.self) { note in
                         HStack(spacing: 0) {
                             levels
                             Spacer(minLength: 6)
@@ -714,9 +725,9 @@ struct NotchQuestView: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 5)
         }
-        .help([name, turns, "Lv.\(entry.level)", progress].joined(separator: " · "))
+        .help(words)
         .accessibilityElement()
-        .accessibilityLabel([name, turns, "Lv.\(entry.level)", progress].joined(separator: " · "))
+        .accessibilityLabel(words)
     }
 }
 
