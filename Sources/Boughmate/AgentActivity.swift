@@ -4,7 +4,7 @@ import Foundation
 /// program's name, a site. Never file contents, whole commands or full paths.
 struct AgentActivity: Equatable {
     enum Kind: String {
-        case read, edit, search, run, web, delegate, tool
+        case read, edit, search, run, web, delegate, message, tool
 
         /// The line on the agents page, before translation; `%@` is the object.
         var format: String {
@@ -15,6 +15,7 @@ struct AgentActivity: Equatable {
             case .run: "執行 %@"
             case .web: "查詢 %@"
             case .delegate: "派出 %@"
+            case .message: "傳訊息給 %@"
             case .tool: "使用 %@"
             }
         }
@@ -27,6 +28,7 @@ struct AgentActivity: Equatable {
             case .run: "terminal"
             case .web: "globe"
             case .delegate: "person.2"
+            case .message: "paperplane"
             case .tool: "wrench.and.screwdriver"
             }
         }
@@ -70,6 +72,9 @@ struct AgentActivity: Equatable {
             self.init(kind: .web, object: text("query"))
         case "Agent", "Task":
             self.init(kind: .delegate, object: text("subagent_type").isEmpty ? text("description") : text("subagent_type"))
+        case "SendMessage":
+            // Only who it goes to, never what it says.
+            self.init(kind: .message, object: text("to"))
         default:
             self.init(kind: .tool, object: AgentApproval.displayName(tool))
         }

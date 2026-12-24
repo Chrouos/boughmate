@@ -1,16 +1,17 @@
 import Foundation
 
-/// The agents page without a window: what a hook's input becomes, what crosses the socket, how a
-/// session follows its subagents and approvals, and the order and height of the rows.
+/// The treehouse without a window: what a hook's input becomes, what crosses the socket, how a
+/// session follows its subagents and approvals, and where everyone sits.
 @main
-enum AgentsCheck {
+enum TreehouseCheck {
     static func main() throws {
         steps()
         sessions()
-        rows()
+        places()
+        animals()
         turnEnds()
         approvals()
-        print("Agents checks passed")
+        print("Treehouse checks passed")
     }
 
     private static func report(_ event: [String: Any], source: NotchNotice.Source = .claude) -> AgentReport? {
@@ -35,6 +36,8 @@ enum AgentsCheck {
                      "an address keeps only its site")
         precondition(activity("Agent", ["subagent_type": "Explore", "prompt": "p"]) == "派出 Explore")
         precondition(activity("mcp__github__create_issue", [:]) == "使用 github › create_issue")
+        precondition(activity("SendMessage", ["to": "reviewer", "message": "private"]) == "傳訊息給 reviewer",
+                     "a message names who it goes to, never what it says")
         precondition(activity("TodoWrite", ["todos": []]) == nil && activity("Read", [:]) == nil)
 
         // Arguments can hold secrets, so a command is only its program and a known subcommand.
@@ -85,6 +88,10 @@ enum AgentsCheck {
         agent.apply(.using(run, helper: nil))
         precondition(agent.helpers.map(\.id) == ["h1", "h2"] && agent.helpers[0].activity == read && agent.activity == run,
                      "each step belongs to whoever took it")
+        precondition(agent.lastMover == nil)
+        agent.apply(.using(AgentActivity(kind: .message, object: "h2")!, helper: "h1"))
+        precondition(agent.lastMover == "h1" && agent.helpers[0].activity?.object == "Plan", "a subagent goes by its name, not its ID")
+        agent.apply(.using(read, helper: "h1"))
         agent.apply(.using(read, helper: "unknown"))
         agent.apply(.helperStopped(id: "unknown"))
         precondition(agent.helpers.count == 2 && agent.activity == run, "an unknown subagent changes nothing")
@@ -96,7 +103,7 @@ enum AgentsCheck {
         agent.apply(.using(run, helper: "h1"))
         precondition(agent.isAwaitingHelpers, "a subagent's step does not wake its agent")
         agent.apply(.helperStopped(id: "h1"))
-        precondition(agent.isAwaitingHelpers)
+        precondition(agent.isAwaitingHelpers && agent.lastMover == nil)
         agent.apply(.helperStopped(id: "h3"))
         precondition(!agent.isAwaitingHelpers && agent.helpers.isEmpty, "the last one back wakes the agent")
 
@@ -109,20 +116,49 @@ enum AgentsCheck {
         precondition(asking.activity == nil && asking.helpers.map(\.activity) == [nil])
     }
 
-    private static func rows() {
-        let crowd = (0..<10).map { session("claude:\($0)", started: Double($0), state: $0 == 7 ? .askedForApproval : .working) }
-        precondition(NotchAgentsView.ordered(crowd.shuffled()).map(\.id) ==
-                     (["7"] + (0..<10).filter { $0 != 7 }.map(String.init)).map { "claude:" + $0 },
-                     "whoever waits for an answer comes first")
+    private static func places() {
+        let crowd = (0..<10).map { session("claude:\($0)", started: Double($0)) }
+        func layout(_ sessions: [AgentSession], width: CGFloat = 600) -> TreehouseLayout { TreehouseLayout(sessions: sessions, width: width) }
+        func ids(_ layout: TreehouseLayout) -> [String] { layout.places.map { String($0.id.dropFirst(7)) } }
+
+        precondition(ids(layout(crowd.shuffled())) == ["0", "1", "2", "3", "4", "5"] && layout(crowd).hidden == 4,
+                     "whoever began first sits first, and the rest are counted")
+        precondition([1, 2, 3, 5].map { layout(Array(crowd.prefix($0))).storeys } == [1, 1, 2, 3], "two agents a storey")
         var busy = Array(crowd.prefix(4))
         busy[1].lastEvent = .now
-        precondition(NotchAgentsView.ordered(busy).map(\.id) == busy.map(\.id), "work never moves a row")
-        let plain = NotchAgentsView.height(of: busy[0], hasRequest: false)
-        for id in 0..<9 { busy[0].apply(.helperStarted(id: "h\(id)", name: nil)) }
-        let crowded = NotchAgentsView.height(of: busy[0], hasRequest: false)
-        precondition(crowded > plain && NotchAgentsView.height(of: busy[0], hasRequest: true) > crowded)
-        busy[0].apply(.helperStopped(id: "h8"))
-        precondition(NotchAgentsView.height(of: busy[0], hasRequest: false) == crowded, "subagents past the limit share a line")
+        precondition(layout(busy) == layout(Array(crowd.prefix(4))), "work never moves anyone")
+        var asking = crowd
+        asking[8] = session("claude:8", started: 8, state: .askedForApproval)
+        precondition(ids(layout(asking)) == ["0", "1", "2", "3", "4", "8"], "whoever waits for an answer always has a place")
+
+        // Two fires at most; a third agent with subagents works on a branch.
+        var camps = crowd
+        for index in 0..<3 { for helper in 0..<6 { camps[index].apply(.helperStarted(id: "h\(helper)", name: nil)) } }
+        let full = layout(camps)
+        precondition(full.places.filter(\.isCamp).map(\.id) == ["claude:0", "claude:1"] && full.places.count == 8 && full.hidden == 2)
+        precondition(full.height > layout(crowd).height, "a fire takes ground")
+
+        // Everyone fits inside the page and beside the trunk, at every width that has a tree.
+        for width in stride(from: TreehouseLayout.minimumWidth, through: 900, by: 20) {
+            let layout = layout(camps, width: width)
+            for place in layout.places {
+                let half = TreehouseLayout.animalSize / 2
+                let right = place.isCamp ? TreehouseLayout.helperX(place, layout.helpersShown - 1) + TreehouseLayout.helperSize / 2 : place.x + half
+                precondition(place.x - half >= 0 && right <= width, "\(width): \(place)")
+                precondition(place.isLeft ? right < layout.trunkX - 18 : place.x - half > layout.trunkX + 18, "\(width): \(place)")
+                precondition(place.y > TreehouseLayout.animalSize && place.y + 20 <= layout.height, "\(width): \(place)")
+            }
+        }
+    }
+
+    private static func animals() {
+        let pets = NotchPetCatalog.load(userDirectory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)).pets
+        precondition(Set(TreehouseAnimal.all) == Set(pets.map(\.id)), "every animal has its artwork")
+        precondition(TreehouseAnimal.pick(for: "boughmate") == TreehouseAnimal.pick(for: "boughmate"))
+        var taken: Set<String> = []
+        for index in TreehouseAnimal.all.indices { taken.insert(TreehouseAnimal.pick(for: "p\(index)", taken: taken)) }
+        precondition(taken.count == TreehouseAnimal.all.count, "no two alike while there are enough")
+        precondition(TreehouseAnimal.all.contains(TreehouseAnimal.pick(for: "one more", taken: taken)))
     }
 
     private static func approvals() {

@@ -58,18 +58,21 @@ struct PetArtwork: View {
     /// Plays the pose once from this moment instead of repeating it.
     var startsAt: Date? = nil
     var tint = Color.white
+    /// Fills the frame and stands on its bottom edge, for a pet in a scene instead of a badge.
+    var stands = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
     // Spelled out for the CI toolchain, like the other views with private state.
     init(pet: NotchPetDefinition, pose: NotchPetPose, animates: Bool = true, startsAt: Date? = nil,
-         tint: Color = .white) {
+         tint: Color = .white, stands: Bool = false) {
         self.pet = pet
         self.pose = pose
         self.animates = animates
         self.startsAt = startsAt
         self.tint = tint
+        self.stands = stands
     }
 
     var body: some View {
@@ -95,7 +98,7 @@ struct PetArtwork: View {
                 guard !shared.isNull, !bounds.isNull else { return }
                 // A continuous scale keeps the sprite proportional to the badge; snapping each edge
                 // to device pixels keeps it crisp without stepping the whole sprite in half-point jumps.
-                let unit = min(size.width, size.height) * 0.8 / max(shared.width, shared.height)
+                let unit = min(size.width, size.height) * (stands ? 1 : 0.8) / max(shared.width, shared.height)
                 guard unit > 0 else { return }
                 let scale = max(displayScale, 1)
                 func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
@@ -109,7 +112,8 @@ struct PetArtwork: View {
                 }
                 let body = motion.bodyBounds
                 let left = origin(size.width, body: body.midX, lower: bounds.minX, upper: bounds.maxX)
-                let top = origin(size.height, body: body.midY, lower: bounds.minY, upper: bounds.maxY)
+                let top = stands ? size.height - bounds.maxY * unit
+                    : origin(size.height, body: body.midY, lower: bounds.minY, upper: bounds.maxY)
                 var pixels = Path()
                 for (y, row) in motion.frames[frame].enumerated() {
                     let minY = snap(top + CGFloat(y) * unit), maxY = snap(top + CGFloat(y + 1) * unit)

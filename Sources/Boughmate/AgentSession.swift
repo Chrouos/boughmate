@@ -14,7 +14,11 @@ struct AgentSession: Equatable, Identifiable {
     let id: String
     let source: NotchNotice.Source
     var project: String?
-    /// The app the agent runs in, so the row can bring it forward.
+    /// The pet that stands for the project in the treehouse.
+    var animal = TreehouseAnimal.all[0]
+    /// Who took the last step: a subagent's ID, or nil for the agent itself.
+    private(set) var lastMover: String?
+    /// The app the agent runs in, so a click can bring it forward.
     var appID: String?
     var state: State
     /// When the turn started; a session without an end event is dropped a while after this.
@@ -53,17 +57,20 @@ struct AgentSession: Equatable, Identifiable {
     mutating func apply(_ step: AgentReport.Step) {
         switch step {
         case .using(let activity, nil):
-            self.activity = activity
+            self.activity = named(activity)
+            lastMover = nil
             // A finished subagent wakes its agent, which goes on without a new prompt.
             isAwaitingHelpers = false
         case .using(let activity, let helper?):
             guard let index = helpers.firstIndex(where: { $0.id == helper }) else { return }
-            helpers[index].activity = activity
+            helpers[index].activity = named(activity)
+            lastMover = helper
         case .helperStarted(let id, let name):
             guard helpers.count < Self.helperLimit, !helpers.contains(where: { $0.id == id }) else { return }
             helpers.append(AgentHelper(id: id, name: name))
         case .helperStopped(let id):
             helpers.removeAll { $0.id == id }
+            if lastMover == id { lastMover = nil }
             withdraw { asker, _ in asker == id }
             // The agent wakes to read the last result, and its next Stop ends the session.
             if helpers.isEmpty { isAwaitingHelpers = false }
@@ -72,6 +79,12 @@ struct AgentSession: Equatable, Identifiable {
         case .resolved(_, let call?):
             withdraw { _, asked in asked == call }
         }
+    }
+
+    /// A message can name a subagent by its ID, which tells a person nothing.
+    private func named(_ activity: AgentActivity) -> AgentActivity {
+        guard activity.kind == .message, let name = helpers.first(where: { $0.id == activity.object })?.name else { return activity }
+        return AgentActivity(kind: .message, object: name) ?? activity
     }
 
     private mutating func withdraw(_ isAnswered: (_ asker: String, _ call: String) -> Bool) {

@@ -87,6 +87,9 @@ enum PagePreview {
             fillAgents(controller, count: count)
             try await page(.agents, "agents-\(count).png")
         }
+        controller.showsAllAgents = true
+        try await page(.agents, "agents-10-all.png")
+        controller.showsAllAgents = false
         controller.settingsLanguage = .english
         try await page(.agents, "agents-10-en.png")
         let command = "rm -rf build && xcodebuild -scheme Boughmate -configuration Release archive | tee build.log"
@@ -310,7 +313,7 @@ enum PagePreview {
     private static func fillAgents(_ controller: NotchController, count: Int, command: String = "npm test") {
         controller.expireAgentSessions(now: .distantFuture)
         let work: [(NotchNotice.Source, String, String, [String: Any], Int)] = [
-            (.claude, "boughmate", "Read", ["file_path": "/a/NotchView.swift"], 2),
+            (.claude, "boughmate", "Read", ["file_path": "/a/NotchView.swift"], 6),
             (.codex, "invoice-api", "Bash", ["command": command], 0),
             (.claude, "landing-page", "Edit", ["file_path": "/a/Hero.tsx"], 1),
             (.codex, "data-pipeline", "Bash", ["command": "pytest -q"], 0),
@@ -330,6 +333,8 @@ enum PagePreview {
             }
             for helper in 0..<helpers {
                 controller.receiveReport(AgentReport(session: key, step: .helperStarted(id: "h\(helper)", name: "Explore")))
+                controller.receiveReport(AgentReport(session: key, step: .using(
+                    AgentActivity(kind: .search, object: "SaveSlot")!, helper: "h\(helper)")))
             }
             guard index == 1 else { continue }
             controller.receiveApproval(ApprovalServer.Incoming(
@@ -346,7 +351,8 @@ enum PagePreview {
         case .shelf: NotchShelfView.width
         case .mirror: NotchMirrorView.width
         case .status: 520
-        case .home, .aiUsage, .calendar, .agents: 488
+        case .home, .aiUsage, .calendar: 488
+        case .agents: NotchTreehouseView.width
         }
     }
 
@@ -361,7 +367,7 @@ enum PagePreview {
         case .shelf: NotchShelfView.contentHeight
         case .mirror: NotchMirrorView.contentHeight
         case .aiUsage: NotchAIUsageView.contentHeight
-        case .agents: NotchAgentsView.contentHeight(controller)
+        case .agents: NotchTreehouseView.contentHeight(controller)
         case .status: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans)
         case .music: NotchView.playbackHeight(showsLyrics: false)
         }

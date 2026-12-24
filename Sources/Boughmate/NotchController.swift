@@ -124,6 +124,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             // The circle beside the collapsed bar appears with the first session and leaves with the last.
             if oldValue.isEmpty != agentSessions.isEmpty, compactAgentsEnabled, !isExpanded { updatePanelSize() }
+            if agentSessions.isEmpty, showsAllAgents { showsAllAgents = false }
             if oldValue != agentSessions { fitAgentsPage() }
         }
     }
@@ -135,10 +136,36 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             updatePanelSize()
         }
     }
-    /// The agents page is as tall as its rows, so it follows them while it is open.
+    /// Sessions that finished their turn and wait for the next prompt, the latest last. The latest
+    /// sleeps in the treehouse's hollow.
+    @Published private(set) var restingAgents: [AgentSession] = []
+
+    private func rest(_ session: AgentSession?, id: String) {
+        restingAgents.removeAll { $0.id == id }
+        guard let session else { return }
+        restingAgents = (restingAgents + [session]).suffix(8)
+    }
+
+    /// A project keeps its animal while Boughmate runs, and two at work never share one while there are enough.
+    private var projectAnimals: [String: String] = [:]
+    private func animal(for project: String) -> String {
+        if let animal = projectAnimals[project] { return animal }
+        let animal = TreehouseAnimal.pick(for: project, taken: Set(agentSessions.values.map(\.animal)))
+        projectAnimals[project] = animal
+        return animal
+    }
+
+    /// The treehouse shows everyone in a grid instead, for more agents than the tree has places.
+    @Published var showsAllAgents = false {
+        didSet { if oldValue != showsAllAgents { fitAgentsPage() } }
+    }
+    /// How wide the treehouse is when open: its own width, or wider if the notch is set wider.
+    @Published private(set) var agentsPageWidth: CGFloat = NotchTreehouseView.width
+
+    /// The treehouse is as tall as its tree, so the panel follows it while it is open.
     private func fitAgentsPage() {
         guard isExpanded, selectedTab == .agents, !isResizingForToggle,
-              agentsPageHeight != NotchAgentsView.contentHeight(self) else { return }
+              agentsPageHeight != NotchTreehouseView.contentHeight(self) else { return }
         positionPanel(duration: tabTransitionDuration, timing: .easeInEaseOut)
     }
 
@@ -664,12 +691,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                            state: .working, started: .now, lastEvent: .now)
                 // A new prompt while subagents work in the background leaves them at it.
                 if let earlier = agentSessions[key], earlier.isAwaitingHelpers { session.helpers = earlier.helpers }
+                session.animal = animal(for: project ?? key)
+                rest(nil, id: key)
                 agentSessions[key] = session
                 scheduleAgentSessionExpiry()
             case "PermissionRequest":
                 // A turn that began before Boughmate opened is still under way.
-                var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project, appID: appID,
+                var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project,
+                                                                 animal: animal(for: project ?? key), appID: appID,
                                                                  state: .working, started: .now, lastEvent: .now)
+                rest(nil, id: key)
                 asking.ask(helper: info["agent"], call: info["call"])
                 asking.lastEvent = .now
                 asking.project = project ?? asking.project
@@ -683,6 +714,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                     session.lastEvent = .now
                     agentSessions[key] = session
                 } else {
+                    // Only a finished turn earns a nap; a closed session is gone.
+                    if rawKind == "SessionEnd" {
+                        rest(nil, id: key)
+                    } else if rawKind == "Stop", var session = agentSessions[key] {
+                        session.lastEvent = .now
+                        rest(session, id: key)
+                    }
                     agentSessions[key] = nil
                 }
                 scheduleAgentSessionExpiry()
@@ -1357,6 +1395,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if selectedTab == .mirror { tabBeforeMirror = oldValue }
             isEditingHome = false
             updatePanelObservation()
+            showsAllAgents = false
             if isExpanded, selectedTab == .agents { refreshHookStates() }
             if isExpanded && !isResizingForToggle {
                 positionPanel(duration: tabTransitionDuration, timing: .easeInEaseOut)
@@ -1906,6 +1945,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             : motion.duration(expanding: expanded)
         isResizingForToggle = duration > 0
         isExpanded = expanded
+        if !expanded { showsAllAgents = false }
         if expanded, selectedTab == .agents { refreshHookStates() }
         showsSupplementalStatus = false
         supplementalStatusClosingUntil = nil
@@ -2238,8 +2278,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 paceCards: NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
                                                       claude: claudeUsage, now: .now))
         case .agents:
-            pageWidth = 488
-            pageHeight = NotchAgentsView.contentHeight(self)
+            pageWidth = NotchTreehouseView.width
+            let openWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))
+            if agentsPageWidth != openWidth { agentsPageWidth = openWidth }
+            pageHeight = NotchTreehouseView.contentHeight(self)
             agentsPageHeight = pageHeight
         case .status:
             pageWidth = 520
