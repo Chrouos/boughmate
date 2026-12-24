@@ -33,7 +33,7 @@
 | `FanCheck` | 風扇設定、輔助程序的連線、過熱與失敗時交回系統 |
 | `CalendarCheck` | 行程排序、整天活動、會議連結、提醒時機 |
 | `NotificationCheck` | hook 事件、排隊、hook 寫入 |
-| `QuestCheck` | 動作的簡稱、子代理與批准狀態、站位、動物與等級 |
+| `QuestCheck` | 動作的簡稱、子代理與批准狀態、站位、動物、等級、勝利與怪物圖鑑 |
 | `FullScreenCheck` | 全螢幕偵測 |
 | `CodexUsageCheck` | Codex 和 Claude Code 額度、首頁 AI 卡片的選擇 |
 | `UpdateCheck` | 檢查更新 |
@@ -49,12 +49,10 @@
 
 ## 不開視窗看畫面
 
-改了版面或動畫時，先用這兩支程式產生圖片。它們都在背景繪製，不會出現在螢幕上。用 `BOUGHMATE_PREVIEW_DIR` 指定輸出資料夾。
+改了版面或動畫時，先用這兩支程式產生圖片。它們在背景繪製，只有 `PagePreview` 最後會短暫顯示真正的收合面板，加上 `BOUGHMATE_PREVIEW_ONLY=agents` 就不會。用 `BOUGHMATE_PREVIEW_DIR` 指定輸出資料夾。
 
-- `bash Tests/run.sh PagePreview`：每個展開頁面和收合預覽。只看冒險頁時加上 `BOUGHMATE_PREVIEW_ONLY=agents`。
+- `bash Tests/run.sh PagePreview`：每個展開頁面和收合預覽。加上 `BOUGHMATE_PREVIEW_ONLY=agents` 時只畫冒險。
 - `bash Tests/run.sh QuestMotionPreview`：冒險的 Core Animation 動作。把同一段動作的幾個時間點由上到下排成一張圖。
-
-`PagePreview` 沒有加上 `BOUGHMATE_PREVIEW_ONLY=agents` 時，最後會短暫顯示真正的收合面板。
 
 ## 在實際 App 驗證
 
