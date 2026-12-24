@@ -108,7 +108,18 @@ enum QuestMotionPreview {
         exit(0)
     }
 
-    /// The renderer shows a layer's present, so each moment is a shift of the outer layer's own clock.
+    /// Stops the clock of everything in a layer at a moment, or lets it run on.
+    private static func hold(_ root: CALayer, at moment: CFTimeInterval?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        root.speed = moment == nil ? 1 : 0
+        root.timeOffset = moment ?? 0
+        CATransaction.commit()
+        CATransaction.flush()
+    }
+
+    /// The renderer shows a layer's present, so each moment is a stop of the outer layer's own clock.
+    /// Moments that passed while the view was set up show what its layers did then.
     @MainActor
     static func film(_ view: some View, size: CGSize, crop: CGRect? = nil, at moments: [CFTimeInterval], to file: URL) async throws {
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
@@ -128,11 +139,17 @@ enum QuestMotionPreview {
         let root = CALayer()
         root.frame = CGRect(x: 0, y: 0, width: width, height: height)
         root.backgroundColor = .black
+        root.actions = [kCAOnOrderIn: NSNull(), kCAOnOrderOut: NSNull(), "sublayers": NSNull()]
         // The view stays in its window, since a sprite that leaves one stops moving; only its layer moves.
-        layer.removeFromSuperlayer()
-        root.addSublayer(layer)
-        layer.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
-        layer.position = CGPoint(x: root.bounds.width * layer.anchorPoint.x, y: root.bounds.height * layer.anchorPoint.y)
+        // The window takes the layer back now and then.
+        func take() {
+            guard layer.superlayer !== root else { return }
+            layer.removeFromSuperlayer()
+            root.addSublayer(layer)
+            layer.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+            layer.position = CGPoint(x: root.bounds.width * layer.anchorPoint.x, y: root.bounds.height * layer.anchorPoint.y)
+        }
+        take()
 
         let shown = (crop ?? CGRect(origin: .zero, size: size)).applying(CGAffineTransform(scaleX: scale, y: scale))
         let gap = 6, colors = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -140,20 +157,20 @@ enum QuestMotionPreview {
                               bytesPerRow: 0, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)!
         sheet.setFillColor(CGColor(red: 1, green: 0, blue: 1, alpha: 1))
         sheet.fill(CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height))
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        let texture = device.makeTexture(descriptor: descriptor)!
+        let renderer = CARenderer(mtlTexture: texture, options: [kCARendererColorSpace: colors])
+        renderer.layer = root
+        renderer.bounds = root.bounds
         for (index, moment) in moments.enumerated() {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-            descriptor.usage = [.renderTarget, .shaderRead]
-            descriptor.storageMode = .shared
-            let texture = device.makeTexture(descriptor: descriptor)!
-            let renderer = CARenderer(mtlTexture: texture, options: [kCARendererColorSpace: colors])
-            renderer.layer = root
-            renderer.bounds = root.bounds
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            root.speed = 0
-            root.timeOffset = moment
-            CATransaction.commit()
-            CATransaction.flush()
+            // What SwiftUI changes on the way shows only once its time has come. The clock stands still
+            // for the picture alone, since a sprite that joins in reads it.
+            let wait = moment - CACurrentMediaTime()
+            if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+            take()
+            hold(root, at: moment)
             renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
             renderer.addUpdate(renderer.bounds)
             renderer.render()
@@ -161,7 +178,8 @@ enum QuestMotionPreview {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             await buffer.completed()
-            try await Task.sleep(for: .milliseconds(60))
+            hold(root, at: nil)
+            try await Task.sleep(for: .milliseconds(20))
             var bytes = [UInt8](repeating: 0, count: width * height * 4)
             texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
             let image = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: colors,
