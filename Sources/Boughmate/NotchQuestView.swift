@@ -538,18 +538,20 @@ private struct AgentDescription: ViewModifier {
 }
 
 /// A pet standing on something, in its own coat.
-private struct QuestSprite: View {
+struct QuestSprite: View {
     @ObservedObject var controller: NotchController
     let animal: String
     let pose: NotchPetPose
     let size: CGFloat
     var tint: Color?
+    /// Still and in the middle of its frame, for the collapsed circle, instead of standing in the scene.
+    var isBadge = false
 
     var body: some View {
         Group {
             if let pet = controller.petCatalog.pets.first(where: { $0.id == animal }) {
-                PetArtwork(pet: pet, pose: pet.motion(pose) == nil ? .walk : pose, animates: controller.animatesAgents,
-                           tint: tint ?? Self.coat(animal), stands: true)
+                PetArtwork(pet: pet, pose: pet.motion(pose) == nil ? .walk : pose, animates: !isBadge && controller.animatesAgents,
+                           tint: tint ?? Self.coat(animal), stands: !isBadge)
                     // The sparrow's artwork faces left, and monsters come from the right.
                     .scaleEffect(x: animal == "snowSparrow" ? -1 : 1)
             }
@@ -682,9 +684,11 @@ private struct AgentRequest: View {
     }
 }
 
-private extension AgentSession {
+extension AgentSession {
     var title: String { project ?? source.fullName }
+}
 
+private extension AgentSession {
     var symbol: String {
         if state == .askedForApproval { return "hand.raised.fill" }
         return isAwaitingHelpers ? "hourglass" : activity?.kind.icon ?? "ellipsis"

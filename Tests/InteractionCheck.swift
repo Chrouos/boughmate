@@ -626,6 +626,14 @@ enum InteractionCheck {
         check(!controller.showsCompactAgents && controller.compactDiscSpace < agentSpace,
               "turning the circle off gives its space back")
         controller.compactAgentsEnabled = true
+        for kind in ["UserPromptSubmit", "Stop"] {
+            controller.receiveApproval(ApprovalServer.Incoming(
+                connection: -1, info: ["kind": kind, "source": "codex", "session": "level", "project": "level"],
+                request: AgentApproval.Request(tool: "", summary: ""), wait: 1))
+        }
+        check(controller.levelUp?.level == 2 && controller.compactDiscSpace == agentSpace, "a new level shows in the same circle")
+        for _ in 0..<240 where controller.levelUp != nil { try? await Task.sleep(for: .milliseconds(25)) }
+        check(controller.levelUp == nil && controller.compactDiscSpace == agentSpace, "and leaves the circle to whoever still works")
         controller.expireAgentSessions(now: .now.addingTimeInterval(60))
         check(controller.activeAgentSessions.contains("codex:pet-work"), "a recent session keeps the pet active")
         controller.expireAgentSessions(now: .now.addingTimeInterval(NotchController.agentSessionTimeout))

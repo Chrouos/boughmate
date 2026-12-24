@@ -134,6 +134,9 @@ enum QuestCheck {
         asking[8] = session("claude:8", started: 8, state: .askedForApproval)
         precondition(ids(layout(asking)) == ["0", "1", "2", "3", "4", "8"], "whoever waits for an answer always has a place")
 
+        precondition(CompactAgentButton.shown(busy)?.id == "claude:3" && CompactAgentButton.shown(asking)?.id == "claude:8",
+                     "the circle keeps to the last to begin, unless one waits for approval")
+
         // One thinks by the fire while its place in the field stays free.
         let thinking = QuestLayout(sessions: crowd, width: 600, thinking: ["claude:1", "claude:2"])
         precondition(thinking.places.map(\.role) == [.solo, .thinker, .solo, .solo, .solo, .solo])

@@ -123,10 +123,33 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var agentSessions: [String: AgentSession] = [:] {
         didSet {
             // The circle beside the collapsed bar appears with the first session and leaves with the last.
-            if oldValue.isEmpty != agentSessions.isEmpty, compactAgentsEnabled, !isExpanded { updatePanelSize() }
+            if oldValue.isEmpty != agentSessions.isEmpty, levelUp == nil, compactAgentsEnabled, !isExpanded { updatePanelSize() }
             if agentSessions.isEmpty, showsAllAgents { showsAllAgents = false }
             if oldValue != agentSessions { fitAgentsPage() }
         }
+    }
+    /// A session whose last turn just raised its project's level, for the moment the circle shows it.
+    @Published private(set) var levelUp: AgentSession? {
+        didSet {
+            guard (oldValue == nil) != (levelUp == nil), agentSessions.isEmpty, compactAgentsEnabled, !isExpanded else { return }
+            updatePanelSize()
+        }
+    }
+    static let levelUpDuration: TimeInterval = 4
+    private var levelUpEnd: Task<Void, Never>?
+    private func celebrate(_ session: AgentSession) {
+        guard session.leveledUp else { return }
+        levelUp = session
+        levelUpEnd?.cancel()
+        levelUpEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.levelUpDuration))
+            guard !Task.isCancelled else { return }
+            self?.expireLevelUp()
+        }
+    }
+    func expireLevelUp() {
+        levelUpEnd?.cancel()
+        levelUp = nil
     }
     /// Shows a circle left of the collapsed bar while an agent is at work.
     @Published var compactAgentsEnabled: Bool {
@@ -758,6 +781,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                     } else if rawKind == "Stop", var session = agentSessions[key] {
                         session.lastEvent = .now
                         win(&session)
+                        celebrate(session)
                         rest(session, id: key)
                     }
                     agentSessions[key] = nil
@@ -877,7 +901,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     var showsCompactTimer: Bool { countdown.timer.isActive }
-    var showsCompactAgents: Bool { compactAgentsEnabled && !agentSessions.isEmpty }
+    var showsCompactAgents: Bool { compactAgentsEnabled && (!agentSessions.isEmpty || levelUp != nil) }
     var showsCompactKeepAwake: Bool { compactKeepAwakeEnabled && keepAwake.isOn }
     var showsCompactMeeting: Bool { meetingReminder != nil }
     var showsCompactShelf: Bool { compactShelfEnabled && !shelf.items.isEmpty }

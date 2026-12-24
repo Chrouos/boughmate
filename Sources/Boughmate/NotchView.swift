@@ -297,8 +297,7 @@ struct NotchView: View {
                                              action: controller.showCalendar)
                     }
                     if controller.showsCompactAgents {
-                        CompactAgentButton(sessions: AgentSession.ordered(controller.agentSessions.values),
-                                           language: language, diameter: diameter) {
+                        CompactAgentButton(controller: controller, diameter: diameter) {
                             controller.open(.agents)
                         }
                     }

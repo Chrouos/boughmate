@@ -92,6 +92,7 @@ enum PagePreview {
             for _ in 0..<turns { for kind in ["UserPromptSubmit", "Stop"] { send(kind, project) } }
         }
         try await page(.agents, "agents-log.png")
+        try await circles(controller, "circle-level.png", output)
         send("UserPromptSubmit", "lingtype")
         try await page(.agents, "agents-thinking.png")
         for (index, (project, tool)) in [("lingtype", "Edit"), ("api", "Bash"), ("docs", "Read"), ("infra", "Bash"), ("blog", "Edit"),
@@ -99,12 +100,18 @@ enum PagePreview {
             if index > 0 { send("UserPromptSubmit", project) }
             controller.receiveReport(AgentReport(session: "claude:" + project, step: .using(
                 AgentActivity(tool: tool, input: ["file_path": "/a/b.swift", "command": "make", "pattern": "x"])!, helper: nil)))
-            if index == 0 { try await page(.agents, "agents-lone.png") }
+            if index == 0 {
+                try await page(.agents, "agents-lone.png")
+                controller.expireLevelUp()
+                try await circles(controller, "circle-one.png", output)
+            }
         }
         try await page(.agents, "agents-field.png")
+        try await circles(controller, "circle-six.png", output)
         controller.readHookState = { $0 == .codex ? .outdated : .installed }
         controller.refreshHookStates()
         fillAgents(controller, count: 2)
+        try await circles(controller, "circle-asking.png", output)
         try await page(.agents, "agents-old-hooks.png")
         controller.readHookState = { _ in .installed }
         controller.refreshHookStates()
@@ -331,6 +338,15 @@ enum PagePreview {
             allDay("sing", "和學唱歌", 7, .teal),
             CalendarEvent(id: "opening", title: "Graniph 搶先開幕！", start: opening, end: opening + 3600, color: .gray)
         ])
+    }
+
+    /// The collapsed circle from the thinnest bar to the thickest.
+    @MainActor
+    private static func circles(_ controller: NotchController, _ name: String, _ output: URL) async throws {
+        let row = HStack(spacing: 10) {
+            ForEach([20, 24, 30, 40, 60] as [CGFloat], id: \.self) { CompactAgentButton(controller: controller, diameter: $0) {} }
+        }
+        try await write(row, size: CGSize(width: 240, height: 70), to: output.appendingPathComponent(name))
     }
 
     /// Agents as their hooks report them; the second one waits for an answer.
