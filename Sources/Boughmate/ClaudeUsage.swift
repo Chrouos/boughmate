@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 struct AIUsageWindow: Codable {
@@ -36,19 +37,56 @@ enum ClaudeUsage {
     static let chainFlag = "--chain"
     static let updated = Notification.Name("local.boughmate.claude.usage")
 
+    /// How long a session had waited for replies when it last reported. The time grows with every
+    /// reply, so an unchanged one means the session is only repeating itself.
+    struct SessionMark: Codable, Equatable {
+        /// A digest, so the cache never holds the session's own identifier.
+        let session: String
+        let apiDuration: Double
+
+        init(sessionID: String, apiDuration: Double) {
+            session = SHA256.hash(data: Data(sessionID.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+            self.apiDuration = apiDuration
+        }
+    }
+
     struct Snapshot: Codable {
+        static let maximumMarks = 32
+
         let updatedAt: Date
         let windows: [AIUsageWindow]
+        /// The sessions that reported, latest last. A cache from an earlier version has none.
+        var marks: [SessionMark]?
 
         /// This reading brought up to date with one a session just sent. An idle session repeats
-        /// the limits of its own last reply, so a window that has already reset, or one with less
-        /// used before the same reset, is older than what is stored and is left out.
+        /// the limits of its own last reply. A session known to have had a reply since it last
+        /// reported is believed even when less is used, since limits can be raised or cleared before
+        /// they reset; one known to repeat itself is left out.
         func updated(with fresh: Snapshot, now: Date = .now) -> Snapshot {
+            let known = marks ?? []
+            guard let mark = fresh.marks?.last, let last = known.first(where: { $0.session == mark.session }) else {
+                return merged(with: fresh, trusted: false, now: now).marking(fresh.marks?.last, in: known)
+            }
+            if mark == last { return self }
+            return merged(with: fresh, trusted: true, now: now).marking(mark, in: known)
+        }
+
+        private func marking(_ mark: SessionMark?, in known: [SessionMark]) -> Snapshot {
+            var result = self
+            result.marks = mark.map { mark in
+                Array((known.filter { $0.session != mark.session } + [mark]).suffix(Self.maximumMarks))
+            } ?? known
+            return result
+        }
+
+        /// Unless the reading is trusted, a window with less used before the same reset is older
+        /// than what is stored. One that has already reset always is.
+        private func merged(with fresh: Snapshot, trusted: Bool, now: Date) -> Snapshot {
             var hasNews = false
             let merged = fresh.windows.map { window in
                 if let stored = windows.first(where: { $0.windowDurationMins == window.windowDurationMins }),
                    !stored.isExpired(at: now), window.isExpired(at: now) ||
-                    (window.resetsAt != nil && window.resetsAt == stored.resetsAt && window.usedPercent < stored.usedPercent) {
+                    (!trusted && window.resetsAt != nil && window.resetsAt == stored.resetsAt && window.usedPercent < stored.usedPercent) {
                     return stored
                 }
                 hasNews = true
@@ -60,6 +98,22 @@ enum ClaudeUsage {
 
     private struct StatusLine: Decodable {
         let rate_limits: Limits?
+        let mark: SessionMark?
+
+        private enum CodingKeys: String, CodingKey { case rate_limits, session_id, cost }
+
+        private struct Cost: Decodable { let total_api_duration_ms: Double }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            rate_limits = try values.decodeIfPresent(Limits.self, forKey: .rate_limits)
+            if let session = try? values.decode(String.self, forKey: .session_id),
+               let cost = try? values.decode(Cost.self, forKey: .cost) {
+                mark = SessionMark(sessionID: session, apiDuration: cost.total_api_duration_ms)
+            } else {
+                mark = nil
+            }
+        }
 
         struct Limits: Decodable {
             let fiveHour: Window?
@@ -108,7 +162,7 @@ enum ClaudeUsage {
         do {
             let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: file))
             let windows = snapshot.windows.filter { (0...100).contains($0.usedPercent) }
-            return windows.isEmpty ? nil : Snapshot(updatedAt: snapshot.updatedAt, windows: windows)
+            return windows.isEmpty ? nil : Snapshot(updatedAt: snapshot.updatedAt, windows: windows, marks: snapshot.marks)
         } catch CocoaError.fileReadNoSuchFile {
             return nil
         }
@@ -116,10 +170,11 @@ enum ClaudeUsage {
 
     /// The limits in one status line payload, or nil when it carries none.
     static func parse(_ input: Data, now: Date = .now) throws -> Snapshot? {
-        let limits = try JSONDecoder().decode(StatusLine.self, from: input).rate_limits
+        let status = try JSONDecoder().decode(StatusLine.self, from: input)
+        let limits = status.rate_limits
         let windows = [limits?.fiveHour?.usage(duration: 300), limits?.sevenDay?.usage(duration: 10_080)]
             .compactMap { $0 }
-        return windows.isEmpty ? nil : Snapshot(updatedAt: now, windows: windows)
+        return windows.isEmpty ? nil : Snapshot(updatedAt: now, windows: windows, marks: status.mark.map { [$0] })
     }
 
     static func save(_ snapshot: Snapshot, at file: URL = file) throws {

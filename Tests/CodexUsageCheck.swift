@@ -110,6 +110,33 @@ enum CodexUsageCheck {
         precondition(restarted.windows.map(\.usedPercent) == [2], "a new window starts low")
         let otherAccount = latest.updated(with: reading(5, resetsAt: reset - 600, at: now + 60), now: now + 60)
         precondition(otherAccount.windows.map(\.usedPercent) == [5], "another account's window shows at once")
+
+        // Limits can drop before they reset. A session that has had a reply since it last reported is
+        // believed; one that has not is repeating itself. The cache starts without marks, as an
+        // earlier version wrote it.
+        func report(_ session: String, _ used: Double, waited: Int, at offset: Double) throws -> ClaudeUsage.Snapshot {
+            let payload = #"{"session_id":"\#(session)","cost":{"total_api_duration_ms":\#(waited)},"rate_limits":{"five_hour":{"used_percentage":\#(used),"resets_at":\#(reset)}}}"#
+            return try ClaudeUsage.parse(Data(payload.utf8), now: now + offset)!
+        }
+        var cache = reading(98, resetsAt: reset, at: now)
+        func receive(_ fresh: ClaudeUsage.Snapshot) throws {
+            try ClaudeUsage.save(cache.updated(with: fresh, now: now + 60), at: file)
+            cache = try ClaudeUsage.load(from: file)!
+        }
+        try receive(report("private-a", 11, waited: 100, at: 10))
+        precondition(cache.windows.map(\.usedPercent) == [98], "an unknown session's lower reading may be old")
+        try receive(report("private-a", 11, waited: 200, at: 20))
+        precondition(cache.windows.map(\.usedPercent) == [11] && cache.updatedAt == now + 20,
+                     "a new reply's lower reading replaces a quota that was cleared early")
+        try receive(report("private-b", 98, waited: 500, at: 30))
+        try receive(report("private-a", 12, waited: 300, at: 40))
+        try receive(report("private-b", 98, waited: 500, at: 50))
+        precondition(cache.windows.map(\.usedPercent) == [12] && cache.updatedAt == now + 40,
+                     "an idle session cannot bring its old reading back")
+        for index in 0..<40 { try receive(report("private-\(index)", 12, waited: 1, at: 60)) }
+        precondition(cache.marks?.count == ClaudeUsage.Snapshot.maximumMarks)
+        let marked = try String(contentsOf: file, encoding: .utf8)
+        precondition(!marked.contains("private"))
         print("PASS Claude status line quota, sanitized cache, and nothing to save without limits")
 
         // A chained status line gets the same input, and its exit status is passed on.
