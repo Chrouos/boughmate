@@ -21,7 +21,7 @@ enum LocalizationCheck {
                 failures.append("\(language.rawValue): \"\(key)\" is no longer used")
             }
             for (key, value) in table where placeholders(in: key) != placeholders(in: value) {
-                failures.append("\(language.rawValue): \"\(value)\" must keep the placeholders of \"\(key)\"")
+                failures.append("\(language.rawValue): \"\(value)\" must keep the placeholders, in order, of \"\(key)\"")
             }
         }
 
@@ -68,7 +68,15 @@ enum LocalizationCheck {
         return found
     }
 
-    private static func placeholders(in text: String) -> Int {
-        text.components(separatedBy: "%@").count - 1
+    /// The arguments a format string takes, in argument order: `%@` and `%d` by where they stand,
+    /// `%2$@` by its number. Swapping `%@` and `%d` would read an argument as the wrong type.
+    private static func placeholders(in text: String) -> [String] {
+        var next = 0
+        return text.matches(of: #/%(?:(\d+)\$)?([@d])/#).map { match in
+            next += 1
+            return (match.1.flatMap { Int($0) } ?? next, String(match.2))
+        }
+        .sorted { $0.0 < $1.0 }
+        .map { "\($0.0)\($0.1)" }
     }
 }

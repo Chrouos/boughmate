@@ -27,7 +27,7 @@
 | 檢查 | 範圍 |
 | --- | --- |
 | `PreferencesCheck` | 偏好的遷移、優先順序、邊界、保存 |
-| `LocalizationCheck` | 翻譯完整、沒有多餘、`%@` 數量一致 |
+| `LocalizationCheck` | 翻譯完整、沒有多餘、`%@` 和 `%d` 的順序一致 |
 | `LyricsCheck` | 歌詞解析與對時 |
 | `StatusCheck` | 系統狀態採樣與格式化 |
 | `FanCheck` | 風扇設定、輔助程序的連線、過熱與失敗時交回系統 |
