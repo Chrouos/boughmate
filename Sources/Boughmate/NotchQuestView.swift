@@ -662,8 +662,10 @@ struct NotchQuestView: View {
     /// The bar along the bottom is the way from this level to the next, counted in finished turns.
     private func card(_ name: String, _ entry: QuestLog.Entry) -> some View {
         let turns = language.format("%d 輪", entry.wins)
-        let level = Text(verbatim: entry.level > entry.from ? "Lv.\(entry.from) → \(entry.level)" : "Lv.\(entry.level)")
-            .foregroundStyle(entry.level > entry.from ? Self.tint : .white.opacity(0.75))
+        let level = { (text: String) in
+            Text(verbatim: text).foregroundStyle(entry.level > entry.from ? Self.tint : .white.opacity(0.75))
+        }
+        let levels = level(entry.level > entry.from ? "Lv.\(entry.from) → \(entry.level)" : "Lv.\(entry.level)")
         let progress = controller.levelProgress(of: name) ?? ""
         let share = QuestLevel.share(wins: controller.finishedTurns(of: name) ?? 0)
         // On a narrow page the name needs its whole line, and the turns go beside the level if they fit.
@@ -684,12 +686,16 @@ struct NotchQuestView: View {
                     title.truncationMode(.middle)
                 }
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        level
-                        Spacer(minLength: 0)
-                        Text(verbatim: isWide ? progress : turns).foregroundStyle(.white.opacity(0.6))
+                    ForEach(isWide ? [progress, controller.levelProgress(of: name, isShort: true) ?? ""] : [turns], id: \.self) { note in
+                        HStack(spacing: 0) {
+                            levels
+                            Spacer(minLength: 6)
+                            Text(verbatim: note).foregroundStyle(.white.opacity(0.6))
+                        }
                     }
-                    level
+                    levels
+                    // Never cut short, or the new level is what goes missing.
+                    level("Lv.\(entry.level)")
                 }
                 .font(.system(size: 11).monospacedDigit())
             }
@@ -697,7 +703,7 @@ struct NotchQuestView: View {
         .lineLimit(1)
         .padding(.horizontal, 10)
         .padding(.bottom, 4)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.logHeight - 6)
         .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10))
         .overlay(alignment: .bottom) {
@@ -917,8 +923,9 @@ extension NotchController {
     var animatesAgents: Bool { motion != .off && isPanelInSight }
 
     /// "再 3 輪升級", from the finished turns saved for the project. Nothing says how far a turn has come.
-    func levelProgress(of project: String?) -> String? {
-        finishedTurns(of: project).map { settingsLanguage.format("再 %d 輪升級", QuestLevel.turnsLeft(wins: $0)) }
+    /// The short one is for beside a level, where it is clear what the turns lead to.
+    func levelProgress(of project: String?, isShort: Bool = false) -> String? {
+        finishedTurns(of: project).map { settingsLanguage.format(isShort ? "再 %d 輪" : "再 %d 輪升級", QuestLevel.turnsLeft(wins: $0)) }
     }
 
     /// What an animal on the page is called aloud.

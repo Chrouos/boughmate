@@ -25,6 +25,12 @@ enum LocalizationCheck {
             }
         }
 
+        // The tables have one form for every number, so a count before a plural would read "1 turns".
+        // Files are counted only from two on.
+        for (key, value) in SettingsLanguage.english.table where key != "%d 個檔案" && value.range(of: "%d [a-z ]*s\\b", options: .regularExpression) != nil {
+            failures.append("en: \"\(value)\" reads wrong for 1")
+        }
+
         if failures.isEmpty {
             precondition(SettingsLanguage.english.format("上次更新 %@", "now") == "Updated now")
             precondition(SettingsLanguage.japanese.format("新增%@", "CPU") == "CPUを追加")

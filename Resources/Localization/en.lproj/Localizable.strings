@@ -460,7 +460,7 @@
 "點圓環設定時間，或按住圓環轉動；也可以捲動調整。一圈是 60 分鐘" = "Click the ring to set the time, or hold it and turn. You can also scroll. One turn is 60 minutes.";
 
 /* Agents at work beside the collapsed notch */
-"%d 個工作階段進行中" = "%d sessions at work";
+"%d 個工作階段進行中" = "Sessions at work: %d";
 
 /* Keep awake */
 "保持喚醒" = "Keep Awake";
@@ -528,14 +528,14 @@
 "%@，打開冒險" = "%@, open Quest";
 "助理工作時顯示。「收合時顯示」選自動時，整個瀏海演出戰況；選其他內容時，只在左側顯示專案的動物。點一下打開冒險。" = "Shows while agents work. With Collapsed Content on Automatic, the whole notch shows the fight. With anything else, only the project's animal appears on the left. Click to open Quest.";
 "傳訊息給 %@" = "Messaging %@";
-"還有 %d 個助理" = "%d more agents";
-"%d 個助理在工作" = "%d agents at work";
+"還有 %d 個助理" = "More agents: %d";
+"%d 個助理在工作" = "Agents at work: %d";
 "%d 隻一起做" = "%d working together";
 "回到冒險" = "Back to Quest";
 "做完了，在休息" = "Done and resting";
-"本週完成 %d 輪" = "%d turns finished this week";
-"上週完成 %d 輪" = "%d turns finished last week";
-"%d 輪" = "%d turns";
+"本週完成 %d 輪" = "Turns this week: %d";
+"上週完成 %d 輪" = "Turns last week: %d";
+"%d 輪" = "Turns: %d";
 "升級了" = "Level up";
 "做完了" = "Done";
 "打敗%@" = "Beat the %@";
@@ -550,7 +550,8 @@
 "怪物圖鑑" = "Bestiary";
 "打敗 %d 次" = "Beaten ×%d";
 "還沒打敗過" = "Not beaten yet";
-"再 %d 輪升級" = "%d to level up";
+"再 %d 輪升級" = "Turns to next level: %d";
+"再 %d 輪" = "Turns left: %d";
 "貓頭鷹" = "Night Owl";
 "長耳兔" = "Long-Eared Rabbit";
 "營火狐狸" = "Campfire Fox";

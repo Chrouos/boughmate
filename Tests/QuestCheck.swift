@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// The quest page without a window: what a hook's input becomes, what crosses the socket, how a
 /// session follows its subagents and approvals, where everyone stands, and what a finished turn brings.
@@ -529,6 +529,16 @@ enum QuestCheck {
         quest.send("UserPromptSubmit", "web")
         quest.send("Stop", "web")
         precondition(controller.describe(controller.wins[0]).hasPrefix("做完了 · Lv."), "no monster, nothing beaten")
+
+        // Beside a new level, a card on the page's own width has room for the turns to the next one in every
+        // language: a third of the page without its margins, the animal and the padding.
+        let room = (NotchQuestView.width - 32 - 16) / 3 - 20 - 36, gap: CGFloat = 6
+        func measured(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)]).width }
+        for language in SettingsLanguage.allCases {
+            controller.settingsLanguage = language
+            let note = controller.levelProgress(of: "docs", isShort: true)!
+            precondition(note.contains("5") && measured("Lv.1 → 3") + gap + measured(note) <= room, "\(note) does not fit")
+        }
     }
 
     /// One bed, one owner at a time: whoever came home last. The level over the tent is the owner's.
