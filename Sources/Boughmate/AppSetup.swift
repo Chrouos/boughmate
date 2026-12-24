@@ -8,6 +8,12 @@ final class AppSetup: ObservableObject {
     private let defaults: UserDefaults
     let buildRevision: String?
     @Published private(set) var updateCheck: UpdateChecker.State = .idle
+    /// A result older than this is checked again the next time Settings shows it.
+    static let updateResultLifetime: TimeInterval = 60 * 60
+    private var updateCheckedAt: Date?
+    private var isFetchingUpdate = false
+    private let fetch: (URL) async throws -> Data
+    private let now: () -> Date
 
     /// The first launch opens Settings with a short checklist; it stays until the person finishes it.
     @Published private(set) var showsOnboarding: Bool
@@ -19,9 +25,12 @@ final class AppSetup: ObservableObject {
     @Published private(set) var loginItemState = LoginItem.State.unavailable
     @Published private(set) var loginItemFailed = false
 
-    init(defaults: UserDefaults, buildRevision: String?) {
+    init(defaults: UserDefaults, buildRevision: String?,
+         fetch: @escaping (URL) async throws -> Data = UpdateChecker.download, now: @escaping () -> Date = { .now }) {
         self.defaults = defaults
         self.buildRevision = buildRevision
+        self.fetch = fetch
+        self.now = now
         showsOnboarding = !defaults.bool(forKey: Self.onboardingKey)
     }
 
@@ -59,18 +68,31 @@ final class AppSetup: ObservableObject {
         refreshLoginItemState()
     }
 
+    /// Settings passes `onlyIfNeeded` when it appears. That recheck keeps the last answer on screen
+    /// until the new one arrives, so the section does not flicker; the button shows progress at once.
     func checkForUpdates(onlyIfNeeded: Bool = false) async {
-        if onlyIfNeeded {
-            guard case .idle = updateCheck else { return }
-        }
-        guard !updateCheck.isChecking else { return }
-        updateCheck = .checking
+        if onlyIfNeeded && !needsUpdateCheck { return }
+        if case .idle = updateCheck { updateCheck = .checking } else if !onlyIfNeeded { updateCheck = .checking }
+        guard !isFetchingUpdate else { return }
+        isFetchingUpdate = true
+        defer { isFetchingUpdate = false }
         do {
-            updateCheck = .finished(try await UpdateChecker.check(currentRevision: buildRevision, channel: .current))
+            updateCheck = .finished(try await UpdateChecker.check(currentRevision: buildRevision, channel: .current, fetch: fetch))
+            updateCheckedAt = now()
         } catch is CancellationError {
-            updateCheck = .idle
+            if updateCheck.isChecking { updateCheck = .idle }
         } catch {
+            // An old answer says more than a failed recheck, which is tried again next time.
+            if case .finished = updateCheck { return }
             updateCheck = .failed
+        }
+    }
+
+    private var needsUpdateCheck: Bool {
+        switch updateCheck {
+        case .idle, .failed: true
+        case .checking: false
+        case .finished: updateCheckedAt.map { now().timeIntervalSince($0) > Self.updateResultLifetime } ?? true
         }
     }
 }

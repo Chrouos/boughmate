@@ -169,7 +169,7 @@ enum UpdateChecker {
         revision.utf8.count == 40 && revision.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
-    private static func download(_ url: URL) async throws -> Data {
+    static func download(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Boughmate", forHTTPHeaderField: "User-Agent")
