@@ -1,10 +1,11 @@
 import Foundation
 
 /// The quest page without a window: what a hook's input becomes, what crosses the socket, how a
-/// session follows its subagents and approvals, and where everyone stands.
+/// session follows its subagents and approvals, where everyone stands, and what a finished turn brings.
 @main
 enum QuestCheck {
-    static func main() throws {
+    @MainActor
+    static func main() async throws {
         steps()
         sessions()
         places()
@@ -12,6 +13,11 @@ enum QuestCheck {
         levels()
         turnEnds()
         approvals()
+        wins()
+        await winsEnd()
+        departures()
+        bestiary()
+        pages()
         print("Quest checks passed")
     }
 
@@ -144,7 +150,7 @@ enum QuestCheck {
                              CompactBattleLayout.textWidth(side: (bar.minimumWidth - camera) / 2, height: height) == nil,
                              "the collapsed fight has words by default and only the fighters at its narrowest")
             }
-            for art in [Foe.slime(0), .bat, .golem, .mushroom, .ghost, .goldSlime, .dragon].map(\.art) {
+            for art in Foe.allCases.map(\.art) {
                 let unit = CompactBattleLayout.unit(height: height, rows: art.rows.count, columns: art.width)
                 precondition(CGFloat(art.rows.count) * unit <= height && CGFloat(art.width) * unit <= CompactBattleLayout.fightWidth(height: height),
                              "every monster fits a bar \(height) points high")
@@ -198,6 +204,15 @@ enum QuestCheck {
 
     private static func levels() {
         precondition([0, 1, 3, 4, 9].map(QuestLevel.level) == [1, 2, 2, 3, 4], "each level takes more turns than the last")
+        precondition([0, 1, 2, 3, 4, 8, 9, 15, 16].map(QuestLevel.turnsLeft) == [1, 3, 2, 1, 5, 1, 7, 1, 9],
+                     "the turns to the next level count down to 1 and start over at each of 1, 4, 9 and 16")
+        for wins in 0...200 {
+            precondition(QuestLevel.level(wins: wins + QuestLevel.turnsLeft(wins: wins)) == QuestLevel.level(wins: wins) + 1 &&
+                         QuestLevel.level(wins: wins + QuestLevel.turnsLeft(wins: wins) - 1) == QuestLevel.level(wins: wins),
+                         "\(wins) wins: exactly that many more turns raise the level, and not one fewer")
+        }
+        precondition([0, 1, 4, 9].map(QuestLevel.share) == [0, 0, 0, 0] && QuestLevel.share(wins: 3) > QuestLevel.share(wins: 2) &&
+                     QuestLevel.share(wins: 3) < 1, "the bar starts empty at each level and is never full")
         precondition(QuestLevel.key("boughmate") == QuestLevel.key("boughmate") && !QuestLevel.key("boughmate").contains("bough"))
         var calendar = Calendar(identifier: .iso8601)
         calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
@@ -320,5 +335,201 @@ enum QuestCheck {
                      "picking a row opens its request and keeps the other waiting")
         notices.review(session: "claude:none")
         precondition(notices.visible == first)
+    }
+
+    /// A controller that never opens its panel, fed the events its hooks would send.
+    @MainActor
+    private struct Quest {
+        let controller: NotchController
+        let defaults: UserDefaults
+        let suite: String
+
+        init(suite: String = "Boughmate.check." + UUID().uuidString, saved: [String: Any] = [:]) {
+            self.suite = suite
+            defaults = UserDefaults(suiteName: suite)!
+            for (key, value) in saved { defaults.set(value, forKey: key) }
+            for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
+            controller = NotchController(defaults: defaults)
+            controller.readHookState = { _ in .installed }
+            controller.refreshHookStates()
+        }
+
+        func send(_ kind: String, _ session: String, project: String? = nil, helpers: String? = nil) {
+            var info = ["kind": kind, "source": "claude", "session": session, "project": project ?? session]
+            info["helpers"] = helpers
+            controller.handleAgentEvent(info)
+        }
+        func step(_ session: String, _ step: AgentReport.Step) {
+            controller.receiveReport(AgentReport(session: "claude:" + session, step: step))
+        }
+        func edit(_ session: String) { step(session, .using(AgentActivity(kind: .edit, object: "a.swift")!, helper: nil)) }
+        func finish(_ sessions: String...) {
+            for session in sessions { send("UserPromptSubmit", session); edit(session) }
+            for session in sessions { send("Stop", session) }
+        }
+        var winners: [String] { controller.wins.map { String($0.id.dropFirst(7)) } }
+        func forget() { defaults.removePersistentDomain(forName: suite) }
+    }
+
+    @MainActor
+    private static func wins() {
+        let quest = Quest(), controller = quest.controller
+        defer { quest.forget() }
+        quest.send("UserPromptSubmit", "a")
+        quest.edit("a")
+        let faced = Foe.pick(for: controller.agentSessions["claude:a"]!)
+        quest.send("Stop", "a")
+        let win = controller.wins.first!
+        precondition(quest.winners == ["a"] && win.foe == faced && controller.bestiary.counts == [faced: 1],
+                     "a finished turn beats the monster it faced, once")
+        precondition(controller.agentSessions.isEmpty && controller.sleeper == nil, "the winner is on its way to the bed, not in it")
+        precondition(controller.showsCompactAgents, "the bar keeps the celebration of the last one at work")
+        controller.expireWins(now: win.at.addingTimeInterval(QuestWin.arrives))
+        precondition(quest.winners == ["a"])
+        controller.expireWins(now: win.ends)
+        precondition(controller.wins.isEmpty && controller.sleeper?.id == "claude:a" && !controller.showsCompactAgents)
+
+        for end in ["Interrupt", "StopFailure", "SessionEnd"] {
+            quest.send("UserPromptSubmit", "b")
+            quest.edit("b")
+            quest.send(end, "b")
+            precondition(controller.agentSessions.isEmpty && controller.wins.isEmpty && controller.bestiary.counts == [faced: 1] &&
+                         controller.finishedTurns(of: "b") == 0, "\(end) is not a win")
+        }
+        quest.send("Stop", "b")
+        precondition(controller.wins.isEmpty, "nor is a reply to a turn that never began")
+
+        // The agent's reply is not its last while a subagent works in the background.
+        quest.send("UserPromptSubmit", "c")
+        quest.step("c", .helperStarted(id: "h", name: nil))
+        quest.send("Stop", "c", helpers: "h")
+        precondition(controller.wins.isEmpty && controller.bestiary.count(.dragon) == 0)
+        quest.step("c", .helperStopped(id: "h"))
+        precondition(!controller.isThinking(controller.agentSessions["claude:c"]!), "it stays before the dragon instead of going back to the fire")
+        quest.send("Stop", "c")
+        precondition(quest.winners == ["c"] && controller.bestiary.count(.dragon) == 1, "a party's dragon falls to the agent that led it")
+
+        // Finishing together: each has its own time, and only a session's own prompt calls it back.
+        controller.expireWins(now: .distantFuture)
+        quest.finish("d", "e", "f")
+        precondition(quest.winners == ["d", "e", "f"])
+        quest.send("UserPromptSubmit", "e")
+        precondition(quest.winners == ["d", "f"] && controller.agentSessions["claude:e"] != nil && !controller.restingAgents.contains { $0.id == "claude:e" },
+                     "a new prompt sends its animal back to work and leaves the others to celebrate")
+        quest.send("PermissionRequest", "d")
+        precondition(quest.winners == ["f"] && controller.agentSessions["claude:d"]?.state == .askedForApproval,
+                     "a request from someone who celebrates comes at once")
+        quest.send("SessionEnd", "f")
+        precondition(quest.winners == ["f"] && !controller.restingAgents.contains { $0.id == "claude:f" }, "closing the window does not undo the win")
+
+        // Whoever waits for an answer comes first, in the bar and in a field full of winners.
+        let shown = { CompactBattleView.shown(controller.agentSessions.values, wins: controller.wins, thinks: controller.isThinking) }
+        precondition(shown()?.session.id == "claude:d" && shown()?.scene == .asking)
+        quest.send("Interrupt", "d")
+        precondition(shown()?.scene.win?.id == "claude:f", "then the winner")
+        controller.expireWins(now: .distantFuture)
+        precondition(shown()?.session.id == "claude:e", "then whoever still works")
+
+        let winners = (0..<6).map { session("claude:\($0)", started: Double($0)) }
+        let late = session("claude:9", started: 9), asking = session("claude:8", started: 8, state: .askedForApproval)
+        let working = Array(winners.dropFirst(2))
+        let field = QuestLayout(sessions: working + [late], winners: Array(winners.prefix(2)), width: 600)
+        precondition(field.places.map(\.id) == QuestLayout(sessions: winners, width: 600).places.map(\.id) && field.hidden == 1,
+                     "nobody moves up while a winner is still on the field, and only those at work are counted")
+        let crowded = QuestLayout(sessions: working + [asking], winners: Array(winners.prefix(2)), width: 600)
+        precondition(crowded.places.contains { $0.id == asking.id } && working.allSatisfy { agent in crowded.places.contains { $0.id == agent.id } },
+                     "a winner makes room for whoever asks, before anyone at work does")
+    }
+
+    /// Nobody has to ask: a celebration ends by itself, and one that starts later ends later.
+    @MainActor
+    private static func winsEnd() async {
+        let quest = Quest(saved: ["quest.wins": ["a", "b"].reduce(into: [String: Int]()) { $0[QuestLevel.key($1)] = 1 }]), controller = quest.controller
+        defer { quest.forget() }
+        // Every change is noted, so a slow machine cannot miss the moment only one is left.
+        var changes: [(wins: [QuestWin], at: Date)] = []
+        let watch = controller.$wins.sink { changes.append(($0, .now)) }
+        defer { watch.cancel() }
+        quest.finish("a")
+        let first = controller.wins[0]
+        try? await Task.sleep(for: .seconds(0.6))
+        quest.finish("b")
+        let second = controller.wins[1]
+        while !controller.wins.isEmpty, Date.now < second.ends.addingTimeInterval(20) { try? await Task.sleep(for: .milliseconds(50)) }
+        let left = changes.drop { $0.wins.count < 2 }.dropFirst()
+        precondition(left.map { $0.wins.map(\.id) } == [["claude:b"], []], "the first ends and leaves the second")
+        precondition(left.first!.at >= first.ends && left.last!.at >= second.ends, "each in its own time")
+        precondition(controller.wins.isEmpty && controller.sleeper?.id == "claude:b")
+    }
+
+    /// An animal walks into the field from where it was in the camp, and only then.
+    @MainActor
+    private static func departures() {
+        let quest = Quest(), controller = quest.controller
+        defer { quest.forget() }
+        let left = { (id: String) in controller.agentSessions["claude:" + id]?.departure }
+        quest.send("UserPromptSubmit", "a")
+        let first = left("a")
+        precondition(first?.from == .tent)
+        quest.send("UserPromptSubmit", "b")
+        quest.edit("b")
+        precondition(left("b")?.from == .tent, "the seat by the fire was taken, so it went straight to the field")
+        precondition(NotchQuestView.layout(controller).places.first { $0.id == "claude:a" }?.role == .thinker)
+        quest.edit("a")
+        let second = left("a")
+        precondition(second?.from == .fire && second!.at >= first!.at, "whoever thought by the fire leaves from there")
+        quest.edit("a")
+        precondition(left("a") == second, "the next step does not start the walk again")
+        quest.send("UserPromptSubmit", "a")
+        precondition(left("a") == nil, "a prompt to one already in the field does not take it back to the tent")
+        quest.send("Stop", "a")
+        quest.send("UserPromptSubmit", "a")
+        precondition(left("a")?.from == .tent, "after its turn it was home")
+    }
+
+    @MainActor
+    private static func bestiary() {
+        // Saved by a version without a bestiary: levels stay, and nobody claims to know what was beaten.
+        let quest = Quest(saved: ["quest.wins": [QuestLevel.key("a"): 3]]), controller = quest.controller
+        defer { quest.forget() }
+        precondition(controller.bestiary.found == 0 && controller.finishedTurns(of: "a") == 3)
+        quest.send("UserPromptSubmit", "a")
+        quest.send("UserPromptSubmit", "a2", project: "a")
+        precondition(controller.agentSessions["claude:a2"]?.level == 2)
+        quest.send("Stop", "a")
+        precondition(controller.levelUp?.level == 3 && controller.agentSessions["claude:a2"]?.level == 3,
+                     "a new level is the project's, so another agent at work in it has it too")
+        quest.send("UserPromptSubmit", "boss")
+        quest.step("boss", .helperStarted(id: "h", name: nil))
+        quest.send("Stop", "boss")
+        controller.handleAgentEvent(["kind": "UserPromptSubmit", "source": "claude", "session": "nameless"])
+        controller.handleAgentEvent(["kind": "Stop", "source": "claude", "session": "nameless"])
+        let counts = controller.bestiary.counts
+        precondition(counts.values.reduce(0, +) == 3 && counts[.dragon] == 1, "every finished turn counts one, with a project or without")
+
+        let reopened = Quest(suite: quest.suite).controller
+        precondition(reopened.bestiary.counts == counts && reopened.finishedTurns(of: "a") == 4, "the counts outlive the app")
+        precondition(quest.defaults.dictionary(forKey: "quest.bestiary")?.values.allSatisfy { $0 is Int } == true, "nothing but counts is saved")
+        let odd = QuestBestiary(saved: ["bat": 2, "kraken": 9, "ghost": "many", "golem": 0])
+        precondition(odd.counts == [.bat: 2], "what this version does not know is left out")
+
+        // Every kind but the dragon turns up by itself, and the gold slime is the rare one.
+        var met: [Foe: Int] = [:]
+        for index in 0..<2400 { met[.pick(for: session("claude:\(index)", started: Double(index))), default: 0] += 1 }
+        precondition(Set(met.keys) == Set(Foe.allCases).subtracting([.dragon]) && met[.goldSlime]! * 2 < met.filter { $0.key != .goldSlime }.values.min()!)
+    }
+
+    /// The resting page keeps its height whether someone celebrates or the monsters line up.
+    @MainActor
+    private static func pages() {
+        let quest = Quest(), controller = quest.controller
+        defer { quest.forget() }
+        for width in [600, 900, 480, 360] as [CGFloat] {
+            controller.agentsPageWidth = width
+            quest.finish("a", "b", "c", "d")
+            let celebrating = NotchQuestView.contentHeight(controller)
+            controller.expireWins(now: .distantFuture)
+            precondition(NotchQuestView.contentHeight(controller) == celebrating, "\(width) pt: the page does not jump when the celebration ends")
+        }
     }
 }

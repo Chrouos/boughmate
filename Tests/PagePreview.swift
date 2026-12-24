@@ -67,7 +67,7 @@ enum PagePreview {
 
         func page(_ tab: NotchTab, _ name: String) async throws {
             controller.selectedTab = tab
-            let size = CGSize(width: pageWidth(tab), height: NotchView.headerHeight + pageHeight(tab, controller))
+            let size = CGSize(width: tab == .agents ? controller.agentsPageWidth : pageWidth(tab), height: NotchView.headerHeight + pageHeight(tab, controller))
             try await write(NotchView(controller: controller), size: size, to: output.appendingPathComponent(name))
             print("wrote \(name)")
         }
@@ -91,10 +91,26 @@ enum PagePreview {
         for (project, turns) in [("lingtype", 5), ("mobile-app-android", 2), ("docs", 1)] {
             for _ in 0..<turns { for kind in ["UserPromptSubmit", "Stop"] { send(kind, project) } }
         }
-        try await page(.agents, "agents-log.png")
+        // The last to finish, while its win shows; then the camp with the week and the bestiary.
+        try await page(.agents, "agents-win-last.png")
         try await circles(controller, "circle-level.png", output)
-        controller.expireLevelUp()
+        controller.expireWins(now: .distantFuture)
         try await circles(controller, "circle-camp.png", output)
+        try await page(.agents, "agents-log.png")
+        for language in [SettingsLanguage.english, .japanese] {
+            controller.settingsLanguage = language
+            try await page(.agents, "agents-log-\(language.rawValue).png")
+        }
+        controller.settingsLanguage = .traditionalChinese
+        controller.readHookState = { _ in .outdated }
+        controller.refreshHookStates()
+        for width in [900, 480, 360] as [CGFloat] {
+            controller.agentsPageWidth = width
+            try await page(.agents, "agents-log-\(Int(width)).png")
+        }
+        controller.agentsPageWidth = NotchQuestView.width
+        controller.readHookState = { _ in .installed }
+        controller.refreshHookStates()
         send("UserPromptSubmit", "lingtype")
         try await page(.agents, "agents-thinking.png")
         for (index, (project, tool)) in [("lingtype", "Edit"), ("api", "Bash"), ("docs", "Read"), ("infra", "Bash"), ("blog", "Edit"),
@@ -104,12 +120,21 @@ enum PagePreview {
                 AgentActivity(tool: tool, input: ["file_path": "/a/b.swift", "command": "make", "pattern": "x"])!, helper: nil)))
             if index == 0 {
                 try await page(.agents, "agents-lone.png")
-                controller.expireLevelUp()
+                controller.expireWins(now: .distantFuture)
                 try await circles(controller, "circle-one.png", output)
             }
         }
         try await page(.agents, "agents-field.png")
         try await circles(controller, "circle-six.png", output)
+        // Two finish while the others work and one asks, which comes first.
+        send("Stop", "lingtype")
+        try await circles(controller, "circle-won.png", output)
+        send("Stop", "blog")
+        send("PermissionRequest", "api")
+        try await page(.agents, "agents-win.png")
+        controller.settingsLanguage = .english
+        try await page(.agents, "agents-win-en.png")
+        controller.settingsLanguage = .traditionalChinese
         controller.readHookState = { $0 == .codex ? .outdated : .installed }
         controller.refreshHookStates()
         fillAgents(controller, count: 2)
@@ -406,7 +431,7 @@ enum PagePreview {
         case .mirror: NotchMirrorView.width
         case .status: 520
         case .home, .aiUsage, .calendar: 488
-        case .agents: NotchQuestView.width
+        case .agents: 0
         }
     }
 

@@ -124,33 +124,39 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var agentSessions: [String: AgentSession] = [:] {
         didSet {
             // The circle beside the collapsed bar appears with the first session and leaves with the last.
-            if oldValue.isEmpty != agentSessions.isEmpty, levelUp == nil, compactAgentsEnabled { compactAgentsChanged() }
+            if oldValue.isEmpty != agentSessions.isEmpty, wins.isEmpty, compactAgentsEnabled { compactAgentsChanged() }
             if agentSessions.isEmpty, showsAllAgents { showsAllAgents = false }
             if oldValue != agentSessions { fitAgentsPage() }
         }
     }
-    /// A session whose last turn just raised its project's level, for the moment the circle shows it.
-    @Published private(set) var levelUp: AgentSession? {
+    /// Turns that just finished, the latest last, each for as long as its monster falls and its
+    /// animal goes home. Several can finish at once, and each keeps its own time.
+    @Published private(set) var wins: [QuestWin] = [] {
         didSet {
-            guard (oldValue == nil) != (levelUp == nil), agentSessions.isEmpty, compactAgentsEnabled else { return }
+            guard oldValue.isEmpty != wins.isEmpty, agentSessions.isEmpty, compactAgentsEnabled else { return }
             compactAgentsChanged()
         }
     }
-    static let levelUpDuration: TimeInterval = 4
-    private var levelUpEnd: Task<Void, Never>?
-    private func celebrate(_ session: AgentSession) {
-        guard session.leveledUp else { return }
-        levelUp = session
-        levelUpEnd?.cancel()
-        levelUpEnd = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.levelUpDuration))
-            guard !Task.isCancelled else { return }
-            self?.expireLevelUp()
+    /// The latest of them whose project just gained a level.
+    var levelUp: AgentSession? { wins.last { $0.session.leveledUp }?.session }
+    private var winEnd: Task<Void, Never>?
+
+    /// Drops the celebrations that are over, then waits for the next one to end.
+    func expireWins(now: Date = .now) {
+        winEnd?.cancel()
+        winEnd = nil
+        if wins.contains(where: { $0.ends <= now }) { wins.removeAll { $0.ends <= now } }
+        guard let next = wins.map(\.ends).min() else { return }
+        winEnd = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0.01, next.timeIntervalSinceNow))) } catch { return }
+            self?.expireWins()
         }
     }
-    func expireLevelUp() {
-        levelUpEnd?.cancel()
-        levelUp = nil
+
+    /// The session is at work again, so it neither celebrates nor rests.
+    private func setOut(_ key: String) {
+        rest(nil, id: key)
+        if wins.contains(where: { $0.id == key }) { wins.removeAll { $0.id == key } }
     }
     /// The fight takes the collapsed bar, or gives it back, so the readings behind it stop or start.
     private func compactAgentsChanged() {
@@ -174,6 +180,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// Sessions that finished their turn and wait for the next prompt, the latest last. The latest
     /// sleeps at the camp.
     @Published private(set) var restingAgents: [AgentSession] = []
+    /// Whoever sleeps at the camp: the last to finish. The bed is free while someone is on the way to it.
+    var sleeper: AgentSession? {
+        wins.isEmpty ? restingAgents.last { Date.now.timeIntervalSince($0.lastEvent) < Self.agentSessionTimeout } : nil
+    }
 
     private func rest(_ session: AgentSession?, id: String) {
         restingAgents.removeAll { $0.id == id }
@@ -193,18 +203,36 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Finished turns by project, which make its level. Keyed by a hash, so no project name is saved.
     private lazy var questWins = defaults.dictionary(forKey: "quest.wins") as? [String: Int] ?? [:]
-    private func level(of project: String?) -> Int? {
-        project.map { QuestLevel.level(wins: questWins[QuestLevel.key($0)] ?? 0) }
-    }
-    private func win(_ session: inout AgentSession) {
-        guard let project = session.project else { return }
-        let before = level(of: project)
-        questWins[QuestLevel.key(project), default: 0] += 1
-        defaults.set(questWins, forKey: "quest.wins")
-        session.level = level(of: project)
-        session.leveledUp = session.level != before
-        questLog.record(project, animal: session.animal, from: before ?? 1, level: session.level ?? 1)
-        defaults.set(try? JSONEncoder().encode(questLog), forKey: "quest.log")
+    /// The finished turns saved for a project, or nil when the session names none.
+    func finishedTurns(of project: String?) -> Int? { project.map { questWins[QuestLevel.key($0)] ?? 0 } }
+    private func level(of project: String?) -> Int? { finishedTurns(of: project).map(QuestLevel.level) }
+    @Published private(set) var bestiary = QuestBestiary()
+
+    /// A turn that really finished: its monster is beaten, its project one turn further, and its
+    /// animal goes home to rest.
+    private func win(_ finished: AgentSession) {
+        var session = finished
+        session.lastEvent = .now
+        session.isAwaitingHelpers = false
+        session.settleApprovals()
+        bestiary.beat(.pick(for: session))
+        defaults.set(bestiary.saved, forKey: "quest.bestiary")
+        if let project = session.project {
+            let before = level(of: project)
+            questWins[QuestLevel.key(project), default: 0] += 1
+            defaults.set(questWins, forKey: "quest.wins")
+            session.level = level(of: project)
+            session.leveledUp = session.level != before
+            // Others at work in the same project are at its new level too.
+            for key in agentSessions.keys where session.leveledUp && agentSessions[key]?.project == project {
+                agentSessions[key]?.level = session.level
+            }
+            questLog.record(project, animal: session.animal, from: before ?? 1, level: session.level ?? 1)
+            defaults.set(try? JSONEncoder().encode(questLog), forKey: "quest.log")
+        }
+        wins.append(QuestWin(session: session, at: .now))
+        expireWins()
+        rest(session, id: session.id)
     }
     /// Unlike the wins, it names its projects, since a list of hashes would tell nobody anything.
     @Published private(set) var questLog = QuestLog()
@@ -215,7 +243,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet { if oldValue != showsAllAgents { fitAgentsPage() } }
     }
     /// How wide the quest page is when open: its own width, or wider if the notch is set wider.
-    @Published private(set) var agentsPageWidth: CGFloat = NotchQuestView.width
+    @Published var agentsPageWidth: CGFloat = NotchQuestView.width
 
     /// The page grows with the requests below the field, so the panel follows it while it is open.
     private func fitAgentsPage() {
@@ -250,7 +278,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     func receiveReport(_ report: AgentReport) {
         guard var session = agentSessions[report.session] else { return }
         let wasAsking = session.state == .askedForApproval
+        let satByFire = isThinking(session) && NotchQuestView.layout(self).places.contains { $0.id == session.id && $0.role == .thinker }
         session.apply(report.step)
+        if satByFire, !isThinking(session) { session.departure = AgentSession.Departure(from: .fire, at: .now) }
         if !showsAgentActivity { session.hideActivity() }
         session.lastEvent = .now
         agentSessions[report.session] = session
@@ -763,19 +793,22 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 var session = AgentSession(id: key, source: source, project: project, appID: appID,
                                            state: .working, started: .now, lastEvent: .now)
                 // A new prompt while subagents work in the background leaves them at it.
-                if let earlier = agentSessions[key], earlier.isAwaitingHelpers { session.takeHelpers(from: earlier) }
+                if let earlier = agentSessions[key] {
+                    if earlier.isAwaitingHelpers { session.takeHelpers(from: earlier) }
+                } else {
+                    session.departure = AgentSession.Departure(from: .tent, at: .now)
+                }
                 session.animal = animal(for: project ?? key)
                 session.level = level(of: project)
                 questEvent = QuestEvent.roll()
-                rest(nil, id: key)
                 agentSessions[key] = session
+                setOut(key)
                 scheduleAgentSessionExpiry()
             case "PermissionRequest":
                 // A turn that began before Boughmate opened is still under way.
                 var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project,
                                                                  animal: animal(for: project ?? key), appID: appID,
                                                                  state: .working, started: .now, lastEvent: .now)
-                rest(nil, id: key)
                 // The new request has yet to take the card from one the notch still holds.
                 asking.ask(helper: info["agent"], call: info["call"],
                            besideOpen: pendingApprovals[key]?.asker == info["agent"] ?? "")
@@ -784,6 +817,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 asking.appID = appID ?? asking.appID
                 asking.level = level(of: asking.project)
                 agentSessions[key] = asking
+                setOut(key)
                 scheduleAgentSessionExpiry()
             case "Stop", "Interrupt", "StopFailure", "SessionEnd":
                 let helpers = (info["helpers"] ?? "").split(separator: ",").map(String.init)
@@ -795,11 +829,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                     // Only a finished turn earns a nap; a closed session is gone.
                     if rawKind == "SessionEnd" {
                         rest(nil, id: key)
-                    } else if rawKind == "Stop", var session = agentSessions[key] {
-                        session.lastEvent = .now
-                        win(&session)
-                        celebrate(session)
-                        rest(session, id: key)
+                    } else if rawKind == "Stop", let session = agentSessions[key] {
+                        win(session)
                     }
                     agentSessions[key] = nil
                 }
@@ -947,7 +978,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     var showsCompactTimer: Bool { countdown.timer.isActive }
-    var showsCompactAgents: Bool { compactAgentsEnabled && (!agentSessions.isEmpty || levelUp != nil) }
+    var showsCompactAgents: Bool { compactAgentsEnabled && (!agentSessions.isEmpty || !wins.isEmpty) }
     var showsCompactAgentCircle: Bool { showsCompactAgents && !showsCompactBattle }
     var showsCompactKeepAwake: Bool { compactKeepAwakeEnabled && keepAwake.isOn }
     var showsCompactMeeting: Bool { meetingReminder != nil }
@@ -1825,6 +1856,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hooksWrittenDates = savedDates("notifications.hooksWritten.")
         approvesInNotch = defaults.object(forKey: "notifications.approveInNotch") as? Bool ?? true
         questLog = defaults.data(forKey: "quest.log").flatMap { try? JSONDecoder().decode(QuestLog.self, from: $0) } ?? QuestLog()
+        bestiary = QuestBestiary(saved: defaults.dictionary(forKey: "quest.bestiary") ?? [:])
         petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")

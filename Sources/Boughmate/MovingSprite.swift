@@ -1,27 +1,53 @@
 import AppKit
 import SwiftUI
 
-/// How a sprite moves during one round of a fight. Every sprite follows the same clock, so a blow
-/// on one side of the camera lands on the other.
+/// How a sprite moves. Most motions repeat, and all of those follow the same clock, so a blow on
+/// one side of the camera lands on the other. One with a start plays once from that moment, so a
+/// panel opened halfway through shows it halfway through, and one opened later shows how it ended.
 struct SpriteMotion: Equatable {
     struct Track: Equatable {
         let path: String
-        /// Moments of the round from 0 to 1, and the value at each.
+        /// Moments from 0 to 1 of the motion, and the value at each.
         let times: [Double]
         let values: [Double]
+        /// Goes from value to value at one speed instead of easing in and out of each.
+        let isSteady: Bool
 
-        init(_ path: String, _ points: [(Double, Double)]) {
+        init(_ path: String, isSteady: Bool = false, _ points: [(Double, Double)]) {
             self.path = path
+            self.isSteady = isSteady
             times = points.map(\.0)
             values = points.map(\.1)
+        }
+
+        /// The same, with its moments in seconds.
+        init(_ path: String, isSteady: Bool = false, of duration: TimeInterval, _ points: [(Double, Double)]) {
+            self.init(path, isSteady: isSteady, points.map { ($0.0 / duration, $0.1) })
         }
     }
 
     static let round: CFTimeInterval = 1.6
+    /// 1 as drawn, -1 looking back. The picture turns inside its layer: a layer that also walks and
+    /// shrinks would take a mirror image for half a turn and land on its head.
+    static let facing = "facing"
 
     let tracks: [Track]
     /// The point it turns and stretches around, from the bottom left.
     var anchor = CGPoint(x: 0.5, y: 0)
+    /// A motion that repeats takes whole rounds, so it stays on the beat.
+    var duration = Self.round
+    /// Plays once from here and keeps its last picture. Without one it repeats.
+    var start: Date?
+    /// How far behind the beat it runs, so a party does not strike as one.
+    var delay: CFTimeInterval = 0
+    /// Frames each second. Scenery needs fewer than a blow does.
+    var pace: Float = 60
+
+    func delayed(by delay: CFTimeInterval) -> Self {
+        var motion = self
+        motion.delay = delay
+        return motion
+    }
 
     /// Leans back, jumps at the monster and settles.
     static func lunge(_ size: CGFloat) -> Self {
@@ -72,12 +98,153 @@ struct SpriteMotion: Equatable {
         Track("transform.scale.x", [(0, 0.3), (0.28, 0.3), (0.45, 1), (0.62, 1.15), (0.63, 0.3), (1, 0.3)])
     ], anchor: CGPoint(x: 1, y: 0.5))
 
-    /// Jumps for joy over a new level.
-    static func cheer(_ size: CGFloat) -> Self {
+    // MARK: Once
+
+    /// Comes hopping from `offset`, in the page's points, to where it stands.
+    static func arrive(from offset: CGSize, at start: Date) -> Self {
+        let duration = Self.journey(offset)
+        return Self(tracks: walk(from: offset, to: .zero, during: 0...duration, of: duration), duration: duration, start: start)
+    }
+
+    /// Fades in as whoever faces it arrives.
+    static func appear(during duration: TimeInterval, at start: Date) -> Self {
+        Self(tracks: [Track("opacity", [(0, 0), (0.55, 0), (1, 1)])], duration: duration, start: start)
+    }
+
+    /// Out of sight for as long as someone is on the way.
+    static func absent(during duration: TimeInterval, at start: Date) -> Self {
+        Self(tracks: [Track("opacity", [(0, 0), (1, 0)])], duration: duration, start: start)
+    }
+
+    /// Further takes longer, but nobody is kept waiting for a walk.
+    static func journey(_ offset: CGSize) -> TimeInterval {
+        min(1.5, 0.6 + hypot(offset.width, offset.height) / 400)
+    }
+
+    /// The last blow and two jumps for joy, all within the win, then home to `home` if there is one.
+    /// Whoever `rests` stays there; the others go into the tent.
+    static func triumph(_ size: CGFloat, jump: CGFloat, home: CGSize? = nil, scale: CGFloat = 1, rests: Bool = true, win: QuestWin) -> Self {
+        let all = win.duration, leaves = QuestWin.leaves, arrives = QuestWin.arrives
+        var x: [(Double, Double)] = [(0, 0), (0.12, -size * 0.05), (0.26, size * 0.18), (0.5, 0)]
+        var y: [(Double, Double)] = [(0, 0), (0.12, 0), (0.2, jump * 0.3), (0.3, 0), (0.55, 0), (0.72, jump), (0.88, 0), (0.94, 0), (1.1, jump * 0.8), (1.25, 0)]
+        var stretch: [(Double, Double)] = [(0, 1), (0.55, 1), (0.6, 0.88), (0.72, 1.06), (0.88, 0.9), (1, 1), (1.25, 1)]
+        var width: [(Double, Double)] = [(0, 1)], facing: [(Double, Double)] = [(0, 1)], opacity: [(Double, Double)] = [(0, 1)]
+        var ground = 0.0, jumps = 1.4
+        if let home {
+            let path = walk(from: .zero, to: home, during: leaves...arrives, of: all)
+            x += zip(path[0].times, path[0].values).map { ($0 * all, $1) }
+            y += zip(path[1].times, path[1].values).map { ($0 * all, $1) }
+            // It turns its back on the field, and grows as small as whoever sleeps at the tent.
+            facing += [(leaves - 0.01, 1), (leaves, -1), (arrives, -1), (arrives + 0.01, 1)]
+            width += [(leaves, 1), (arrives, scale)]
+            stretch += [(leaves, 1), (arrives, scale)]
+            if !rests { opacity += [(arrives - 0.25, 1), (arrives, 0)] }
+            ground = -home.height
+            jumps = arrives + 0.1
+        }
+        if win.session.leveledUp {
+            for start in stride(from: jumps, to: all - 0.45, by: 0.45) { y += [(start, ground), (start + 0.2, ground + jump * 0.7), (start + 0.4, ground)] }
+        }
+        func track(_ path: String, isSteady: Bool = false, _ points: [(Double, Double)]) -> Track {
+            Track(path, isSteady: isSteady, of: all, points + [(all, points.last!.1)])
+        }
+        return Self(tracks: [track("transform.translation.x", x), track("transform.translation.y", y), track("transform.scale.x", width),
+                             track("transform.scale.y", stretch), track(Self.facing, isSteady: true, facing), track("opacity", opacity)],
+                    duration: all, start: win.at)
+    }
+
+    /// The weapon's last swing. It is put away before the walk home.
+    static func lastSwing(_ size: CGFloat, jump: CGFloat, win: QuestWin) -> Self {
+        let all = win.duration
+        return Self(tracks: [
+            Track("transform.translation.x", of: all, [(0, 0), (0.12, -size * 0.06), (0.26, size * 0.18), (0.5, 0), (all, 0)]),
+            Track("transform.translation.y", of: all, [(0, 0), (0.55, 0), (0.72, jump), (0.88, 0), (all, 0)]),
+            Track("transform.rotation.z", of: all, [(0, 0), (0.12, 0.5), (0.26, -1), (0.5, 0.06), (0.72, 0.3), (0.88, 0), (all, 0)]),
+            Track("opacity", of: all, [(0, 1), (0.95, 1), (1.15, 0), (all, 0)])
+        ], anchor: CGPoint(x: 0.1, y: 0.1), duration: all, start: win.at)
+    }
+
+    /// Knocked back by the last blow, it tumbles and is gone behind the puff.
+    static func fall(back: CGFloat, up: CGFloat, win: QuestWin) -> Self {
+        let all = win.duration
+        return Self(tracks: [
+            Track("transform.translation.x", of: all, [(0, 0), (0.24, 0), (0.62, back), (all, back)]),
+            Track("transform.translation.y", of: all, [(0, 0), (0.24, 0), (0.4, up), (0.62, up * 0.6), (all, up * 0.6)]),
+            Track("transform.rotation.z", of: all, [(0, 0), (0.24, 0), (0.62, -0.75), (all, -0.75)]),
+            Track("transform.scale", of: all, [(0, 1), (0.24, 1), (0.28, 0.9), (0.4, 0.95), (0.62, 0.75), (0.75, 0.3), (all, 0.3)]),
+            Track("opacity", of: all, [(0, 1), (0.6, 1), (0.72, 0), (all, 0)])
+        ], duration: all, start: win.at)
+    }
+
+    /// The cloud a beaten monster leaves.
+    static func puff(_ size: CGFloat, win: QuestWin) -> Self {
         Self(tracks: [
-            Track("transform.translation.y", [(0, 0), (0.08, 0), (0.24, size * 0.16), (0.4, 0), (0.5, 0), (0.64, size * 0.1), (0.78, 0), (1, 0)]),
-            Track("transform.scale.y", [(0, 1), (0.08, 0.88), (0.2, 1.05), (0.42, 0.9), (0.5, 0.95), (0.64, 1.03), (0.8, 0.94), (0.9, 1), (1, 1)])
-        ])
+            Track("opacity", of: win.duration, [(0, 0), (0.52, 0), (0.6, 1), (0.9, 0.9), (1.15, 0), (win.duration, 0)]),
+            Track("transform.scale", of: win.duration, [(0, 0.3), (0.52, 0.3), (0.72, 1), (1.15, 1.25), (win.duration, 1.25)]),
+            Track("transform.translation.y", of: win.duration, [(0, 0), (0.6, 0), (1.15, size * 0.16), (win.duration, size * 0.16)])
+        ], anchor: CGPoint(x: 0.5, y: 0.3), duration: win.duration, start: win.at)
+    }
+
+    /// Springs up at `moment` seconds into the win, once the monster is out of the way.
+    static func pop(after moment: TimeInterval, win: QuestWin) -> Self {
+        Self(tracks: [
+            Track("opacity", of: win.duration, [(0, 0), (moment, 0), (moment + 0.1, 1), (win.duration, 1)]),
+            Track("transform.scale", of: win.duration, [(0, 0.2), (moment, 0.2), (moment + 0.2, 1.3), (moment + 0.34, 0.92), (moment + 0.46, 1),
+                                                         (win.duration, 1)])
+        ], anchor: CGPoint(x: 0.5, y: 0.5), duration: win.duration, start: win.at)
+    }
+
+    /// Two tracks that walk in short hops at one speed. The page counts down its height, a layer counts up.
+    private static func walk(from: CGSize, to: CGSize, during span: ClosedRange<TimeInterval>, of duration: TimeInterval) -> [Track] {
+        let length = span.upperBound - span.lowerBound, hops = max(1, Int((length / 0.22).rounded()))
+        let steps = (0...hops * 2).map { step -> (time: Double, share: Double, lift: Double) in
+            let share = Double(step) / Double(hops * 2)
+            return (span.lowerBound + share * length, share, step % 2 == 1 ? 5 : 0)
+        }
+        return [
+            Track("transform.translation.x", isSteady: true, of: duration, steps.map { ($0.time, from.width + (to.width - from.width) * $0.share) }),
+            Track("transform.translation.y", of: duration, steps.map { ($0.time, -(from.height + (to.height - from.height) * $0.share) + $0.lift) })
+        ]
+    }
+
+    // MARK: Joy and scenery
+
+    /// Breathes, for whoever stands and thinks.
+    static let breathing = Self(tracks: [Track("transform.scale.y", [(0, 1), (0.5, 0.95), (1, 1)])], duration: 2 * round, pace: 20)
+
+    /// Floats a little up and down.
+    static let bob = Self(tracks: [Track("transform.translation.y", [(0, 0), (0.5, 3), (1, 0)])], duration: round, pace: 30)
+
+    /// Dims and lights up again.
+    static let twinkle = Self(tracks: [
+        Track("opacity", [(0, 1), (0.45, 1), (0.6, 0.15), (0.75, 1), (1, 1)])
+    ], anchor: CGPoint(x: 0.5, y: 0.5), duration: 3 * round, pace: 20)
+
+    /// Flashes for a moment, then waits.
+    static let glint = Self(tracks: [
+        Track("opacity", [(0, 0), (0.06, 1), (0.16, 1), (0.24, 0), (1, 0)]),
+        Track("transform.scale", [(0, 0.2), (0.12, 1.2), (0.24, 0.2), (1, 0.2)]),
+        Track("transform.rotation.z", [(0, 0), (0.24, 0.8), (1, 0.8)])
+    ], anchor: CGPoint(x: 0.5, y: 0.5), duration: 2 * round, pace: 30)
+
+    /// Hangs from its top and swings.
+    static let sway = Self(tracks: [Track("transform.rotation.z", [(0, 0.3), (0.5, -0.3), (1, 0.3)])],
+                           anchor: CGPoint(x: 0.5, y: 1), duration: 2 * round, pace: 30)
+
+    /// Takes off, climbs away and is gone; then the next one goes.
+    static let fly = Self(tracks: [
+        Track("opacity", [(0, 0), (0.08, 1), (0.6, 1), (0.8, 0), (1, 0)]),
+        Track("transform.translation.x", [(0, -8), (0.1, -6), (0.8, 34), (1, 34)]),
+        Track("transform.translation.y", [(0, -5), (0.1, -4), (0.8, 16), (1, 16)])
+    ], duration: round)
+
+    /// Crosses the sky once in a while.
+    static func shoot(_ distance: CGFloat) -> Self {
+        Self(tracks: [
+            Track("opacity", [(0, 0), (0.012, 1), (0.05, 1), (0.075, 0), (1, 0)]),
+            Track("transform.translation.x", isSteady: true, [(0, distance * 0.5), (0.075, -distance * 0.5), (1, -distance * 0.5)]),
+            Track("transform.translation.y", isSteady: true, [(0, distance * 0.125), (0.075, -distance * 0.125), (1, -distance * 0.125)])
+        ], duration: 8 * round, pace: 30)
     }
 }
 
@@ -88,6 +255,8 @@ struct MovingSprite<Content: View>: View {
     /// Changes whenever the content would look different, so the picture is drawn again.
     let key: AnyHashable
     let motion: SpriteMotion
+    /// Plays once first; the motion joins in on the next beat after it.
+    var entrance: SpriteMotion?
     let moves: Bool
     /// Seen only while it moves, like sparks.
     var isEffect = false
@@ -96,7 +265,7 @@ struct MovingSprite<Content: View>: View {
     var body: some View {
         // The still content gives the size and takes over when motion stops.
         content().opacity(moves || isEffect ? 0 : 1).overlay {
-            if moves { MovingLayer(key: key, motion: motion, content: content) }
+            if moves { MovingLayer(key: key, motion: motion, entrance: entrance, content: content) }
         }
     }
 }
@@ -104,13 +273,14 @@ struct MovingSprite<Content: View>: View {
 private struct MovingLayer<Content: View>: NSViewRepresentable {
     let key: AnyHashable
     let motion: SpriteMotion
+    let entrance: SpriteMotion?
     let content: () -> Content
 
     func makeNSView(context: Context) -> MovingLayerView { MovingLayerView() }
 
     func updateNSView(_ view: MovingLayerView, context: Context) {
         let content = content
-        view.update(key: key, motion: motion) { size, scale in
+        view.update(key: key, motion: motion, entrance: entrance) { size, scale in
             let renderer = ImageRenderer(content: content().frame(width: size.width, height: size.height))
             renderer.scale = scale
             return renderer.cgImage
@@ -119,10 +289,13 @@ private struct MovingLayer<Content: View>: NSViewRepresentable {
 }
 
 final class MovingLayerView: NSView {
+    /// Moves the picture inside it, which only ever turns to look back.
     private let sprite = CALayer()
+    private let picture = CALayer()
     private var key: AnyHashable?
     private var drawn: (size: CGSize, scale: CGFloat)?
     private var motion: SpriteMotion?
+    private var entrance: SpriteMotion?
     private var render: ((CGSize, CGFloat) -> CGImage?)?
 
     override init(frame: NSRect) {
@@ -130,6 +303,7 @@ final class MovingLayerView: NSView {
         wantsLayer = true
         clipsToBounds = false
         layer?.addSublayer(sprite)
+        sprite.addSublayer(picture)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -154,15 +328,16 @@ final class MovingLayerView: NSView {
         animate()
     }
 
-    func update(key: AnyHashable, motion: SpriteMotion, render: @escaping (CGSize, CGFloat) -> CGImage?) {
+    func update(key: AnyHashable, motion: SpriteMotion, entrance: SpriteMotion?, render: @escaping (CGSize, CGFloat) -> CGImage?) {
         self.render = render
         if key != self.key {
             self.key = key
             drawn = nil
         }
         redrawIfNeeded()
-        if motion != self.motion {
+        if motion != self.motion || entrance != self.entrance {
             self.motion = motion
+            self.entrance = entrance
             place()
             animate()
         }
@@ -174,6 +349,7 @@ final class MovingLayerView: NSView {
             sprite.anchorPoint = anchor
             sprite.bounds = CGRect(origin: .zero, size: bounds.size)
             sprite.position = CGPoint(x: bounds.width * anchor.x, y: bounds.height * anchor.y)
+            picture.frame = sprite.bounds
         }
     }
 
@@ -183,28 +359,47 @@ final class MovingLayerView: NSView {
         if let drawn, drawn.size == bounds.size, drawn.scale == scale { return }
         drawn = (bounds.size, scale)
         withoutActions {
-            sprite.contentsScale = scale
-            sprite.contents = render(bounds.size, scale)
+            picture.contentsScale = scale
+            picture.contents = render(bounds.size, scale)
         }
     }
 
     private func animate() {
         sprite.removeAllAnimations()
+        picture.removeAllAnimations()
         guard window != nil, let motion else { return }
-        let ease = CAMediaTimingFunction(name: .easeInEaseOut)
-        // All rounds begin on the same beat, whenever a sprite joins.
-        let beat = (CACurrentMediaTime() / SpriteMotion.round).rounded(.down) * SpriteMotion.round
+        let now = CACurrentMediaTime()
+        func moment(_ date: Date) -> CFTimeInterval { now + date.timeIntervalSinceNow }
+        var joins = now
+        if let entrance, let start = entrance.start, moment(start) + entrance.duration > now {
+            joins = moment(start) + entrance.duration
+            add(entrance, from: moment(start), as: "entrance")
+        }
+        if let start = motion.start {
+            add(motion, from: moment(start), as: "motion")
+        } else {
+            // All rounds begin on the same beat, whenever a sprite joins.
+            let beat = ((joins - motion.delay) / motion.duration).rounded(joins > now ? .up : .down) * motion.duration
+            add(motion, from: beat + motion.delay, as: "motion")
+        }
+    }
+
+    private func add(_ motion: SpriteMotion, from begin: CFTimeInterval, as name: String) {
         for track in motion.tracks {
-            let move = CAKeyframeAnimation(keyPath: track.path)
+            let turns = track.path == SpriteMotion.facing, layer = turns ? picture : sprite
+            let move = CAKeyframeAnimation(keyPath: turns ? "transform.scale.x" : track.path)
             move.values = track.values
             move.keyTimes = track.times.map { NSNumber(value: $0) }
-            move.timingFunctions = Array(repeating: ease, count: max(0, track.values.count - 1))
-            move.duration = SpriteMotion.round
-            move.beginTime = sprite.convertTime(beat, from: nil)
-            move.repeatCount = .infinity
+            move.timingFunctions = Array(repeating: CAMediaTimingFunction(name: track.isSteady ? .linear : .easeInEaseOut),
+                                         count: max(0, track.values.count - 1))
+            move.duration = motion.duration
+            move.beginTime = layer.convertTime(begin, from: nil)
+            move.repeatCount = motion.start == nil ? .infinity : 1
+            // An entrance hands over to the motion after it; a motion that plays once has nothing after it.
+            move.fillMode = motion.start != nil && name == "motion" ? .both : .removed
             move.isRemovedOnCompletion = false
-            move.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-            sprite.add(move, forKey: track.path)
+            move.preferredFrameRateRange = CAFrameRateRange(minimum: motion.pace / 2, maximum: motion.pace, preferred: motion.pace)
+            layer.add(move, forKey: name + "." + track.path)
         }
     }
 

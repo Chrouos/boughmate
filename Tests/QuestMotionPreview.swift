@@ -31,16 +31,80 @@ enum QuestMotionPreview {
         let page = CGSize(width: NotchQuestView.width, height: QuestLayout.height)
         let round = SpriteMotion.round
 
-        // One alone and a party, through one round of the fight.
+        /// Seconds of the layers' clock after something that happens now.
+        func later(_ seconds: [Double]) -> [CFTimeInterval] {
+            let now = CACurrentMediaTime()
+            return seconds.map { now + $0 }
+        }
+        func write(_ name: String, crop: CGRect? = nil, at moments: [CFTimeInterval]) async throws {
+            try await film(NotchQuestView(controller: controller), size: page, crop: crop, at: moments, to: output.appendingPathComponent(name))
+        }
+        func writeBar(_ name: String, at moments: [CFTimeInterval]) async throws {
+            try await film(CompactBattleView(controller: controller).background(.black), size: CGSize(width: 260, height: 32),
+                           at: moments, to: output.appendingPathComponent(name))
+        }
+        let whole = CGRect(origin: .zero, size: page)
+
+        // The first thinks by the fire; the second goes past it into the field.
         send("UserPromptSubmit", "lingtype")
-        work("lingtype", .edit)
         send("UserPromptSubmit", "boughmate")
+        try await write("arrival.png", at: later([0, 0.25, 0.5, 0.75, 1, 1.4]))
+
+        // It takes up its sword and leaves the fire.
+        work("lingtype", .edit)
+        try await write("setting-out.png", at: later([0, 0.2, 0.4, 0.6, 0.8, 1.2]))
+
+        // One alone and a party, through one round of the fight.
         for helper in 0..<4 {
             controller.receiveReport(AgentReport(session: "claude:boughmate", step: .helperStarted(id: "h\(helper)", name: "Explore")))
         }
+        try await Task.sleep(for: .seconds(1.2))
         let beat = (CACurrentMediaTime() / round).rounded(.up) * round
-        try await film(NotchQuestView(controller: controller), size: page, crop: CGRect(x: 130, y: 60, width: 470, height: 104),
-                       at: [0, 0.16, 0.3, 0.4, 0.5, 0.6, 0.8].map { beat + $0 * round }, to: output.appendingPathComponent("fight.png"))
+        try await write("fight.png", crop: CGRect(x: 130, y: 60, width: 470, height: 104), at: [0, 0.16, 0.3, 0.4, 0.5, 0.6, 0.8].map { beat + $0 * round })
+
+        // Its first win raises its level; the second does not.
+        let win = [0.1, 0.26, 0.45, 0.62, 0.75, 1, 1.4, 1.9, 2.4]
+        send("Stop", "lingtype")
+        try await write("win-level.png", crop: whole, at: later(win + [2.6, 2.9, 3.4]))
+        controller.expireWins(now: .distantFuture)
+        send("UserPromptSubmit", "lingtype")
+        work("lingtype", .run)
+        try await Task.sleep(for: .seconds(1.5))
+        send("Stop", "lingtype")
+        try await write("win.png", crop: whole, at: later(win))
+        controller.expireWins(now: .distantFuture)
+
+        // The subagents are back, so the agent is alone with the dragon, and beats it as another starts.
+        for helper in 0..<4 { controller.receiveReport(AgentReport(session: "claude:boughmate", step: .helperStopped(id: "h\(helper)"))) }
+        work("boughmate", .edit)
+        for project in ["api", "docs"] { send("UserPromptSubmit", project); work(project, .read) }
+        try await Task.sleep(for: .seconds(1.6))
+        for project in ["boughmate", "api"] { send("Stop", project) }
+        try await write("win-two.png", crop: whole, at: later(win))
+        controller.expireWins(now: .distantFuture)
+
+        // What only passes by now and then, and the plane an agent sends.
+        for event in QuestEvent.allCases {
+            // The star is quick and rare: it crosses at the start of every eighth round.
+            let cycle = (CACurrentMediaTime() / (8 * round)).rounded(.up) * 8 * round
+            let length = event == .shootingStar ? 1 : 2 * round
+            try await film(QuestScenery(width: page.width, event: event, moves: true).frame(maxHeight: .infinity, alignment: .top).background(.black),
+                           size: page, crop: CGRect(x: 0, y: 0, width: page.width, height: 90),
+                           at: stride(from: 0, to: 1, by: 0.1).map { cycle + $0 * length }, to: output.appendingPathComponent("scenery-\(event).png"))
+        }
+        send("UserPromptSubmit", "docs")
+        work("docs", .message)
+        try await Task.sleep(for: .seconds(1.2))
+        let flight = (CACurrentMediaTime() / round).rounded(.up) * round
+        try await write("plane.png", at: stride(from: 0, to: 2, by: 0.2).map { flight + $0 * round })
+        work("docs", .edit)
+        send("Stop", "docs")
+        try await writeBar("bar-win-level.png", at: later(win + [2.9]))
+        controller.expireWins(now: .distantFuture)
+        send("UserPromptSubmit", "docs")
+        work("docs", .edit)
+        send("Stop", "docs")
+        try await writeBar("bar-win.png", at: later(win))
         exit(0)
     }
 

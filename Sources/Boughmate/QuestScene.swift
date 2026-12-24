@@ -25,19 +25,34 @@ private func rgb(_ red: Double, _ green: Double, _ blue: Double) -> Color {
     Color(red: red / 255, green: green / 255, blue: blue / 255)
 }
 
-/// What an agent fights. It changes with every turn and says nothing about the work.
-enum Foe: Equatable {
-    case slime(Int), bat, golem, mushroom, ghost, goldSlime, dragon
+/// What an agent fights. It changes with every turn and says nothing about the work. The bestiary
+/// lists the kinds in this order and saves them by these names.
+enum Foe: String, CaseIterable {
+    case blueSlime, pinkSlime, bat, mushroom, ghost, golem, goldSlime, dragon
 
-    static func pick(for session: AgentSession, isBoss: Bool) -> Self {
-        if isBoss { return .dragon }
+    /// The same one from the turn's first step to its last, so the monster that falls is the one that stood there.
+    static func pick(for session: AgentSession) -> Self {
+        if session.facesBoss { return .dragon }
         let roll = Int(QuestLayout.hash(session.id + "\(Int(session.started.timeIntervalSince1970))") >> 8)
         // Rare enough to be worth pointing at.
         if roll % 24 == 0 { return .goldSlime }
-        return [.slime(0), .bat, .golem, .mushroom, .ghost, .slime(1)][roll % 6]
+        return [.blueSlime, .bat, .golem, .mushroom, .ghost, .pinkSlime][roll % 6]
     }
 
     var flies: Bool { self == .bat || self == .ghost }
+
+    var name: String {
+        switch self {
+        case .blueSlime: "藍色史萊姆"
+        case .pinkSlime: "粉紅史萊姆"
+        case .bat: "蝙蝠"
+        case .mushroom: "蘑菇怪"
+        case .ghost: "幽靈"
+        case .golem: "石頭人"
+        case .goldSlime: "金色史萊姆"
+        case .dragon: "巨龍"
+        }
+    }
 
     var art: PixelArt {
         let dark = rgb(24, 20, 30)
@@ -45,10 +60,10 @@ enum Foe: Equatable {
             ["#": main, "s": shade, "l": light, "o": dark, "w": .white]
         }
         switch self {
-        case .slime(let index):
-            return PixelArt(rows: Self.slime, colors: index == 0
-                ? coat(rgb(92, 178, 232), rgb(52, 122, 186), rgb(190, 232, 255))
-                : coat(rgb(236, 118, 136), rgb(178, 70, 98), rgb(255, 204, 210)))
+        case .blueSlime:
+            return PixelArt(rows: Self.slime, colors: coat(rgb(92, 178, 232), rgb(52, 122, 186), rgb(190, 232, 255)))
+        case .pinkSlime:
+            return PixelArt(rows: Self.slime, colors: coat(rgb(236, 118, 136), rgb(178, 70, 98), rgb(255, 204, 210)))
         case .goldSlime:
             return PixelArt(rows: ["...l..#..l..#...", "...##.##.##.#..."] + Self.slime,
                             colors: coat(rgb(248, 200, 78), rgb(196, 138, 40), rgb(255, 244, 180)))
@@ -113,7 +128,7 @@ enum Weapon: Equatable {
     }
 }
 
-/// The monster and the weapon between it and the agent.
+/// The monster and the weapon between it and the agent, until the last blow of a win.
 struct Duel: View {
     let foe: Foe
     /// A party's boss breathes fire instead.
@@ -121,27 +136,37 @@ struct Duel: View {
     let isBack: Bool
     let foeOffset: CGFloat
     let fights: Bool
+    /// The agent's walk from the camp. Its weapon comes along, and the monster shows up to meet it.
+    let arrival: SpriteMotion?
+    let win: QuestWin?
 
     var body: some View {
-        let unit: CGFloat = isBack ? 1.5 : 2, art = foe.art
-        let width = CGFloat(art.width) * unit, reach = unit * 14
+        let unit: CGFloat = isBack ? 1.5 : 2, reach = unit * 14
         ZStack(alignment: .bottomLeading) {
             Color.clear
-            MovingSprite(key: [AnyHashable("\(foe)"), unit], motion: .recoil(reach, flies: foe.flies), moves: fights) {
-                PixelSprite(art: art, unit: unit)
-            }
-            .offset(x: foeOffset - width / 2, y: foe.flies ? -6 : 0)
-            if let weapon {
+            // Alone before a boss there is less room than a party has.
+            FoeSprite(foe: foe, unit: foe == .dragon && weapon != nil ? unit - 0.5 : unit, reach: reach, back: reach * 0.5, moves: fights,
+                      entrance: arrival.flatMap { walk in walk.start.map { .appear(during: walk.duration, at: $0) } }, win: win)
+                .frame(width: 0, alignment: .center)
+                .offset(x: foeOffset, y: foe.flies && (win == nil || fights) ? -6 : 0)
+            // Won and at rest, there is nothing left to fight with.
+            if let weapon, win == nil || fights {
                 let held = CGFloat(weapon.art.width) * unit
-                MovingSprite(key: [AnyHashable("\(weapon)"), unit], motion: .swing(reach), moves: fights) {
+                MovingSprite(key: [AnyHashable("\(weapon)"), unit], motion: win.map { .lastSwing(reach, jump: reach * 0.5, win: $0) } ?? .swing(reach),
+                             entrance: arrival, moves: fights) {
                     PixelSprite(art: weapon.art, unit: unit)
                 }
                 .offset(x: (isBack ? 21 : 26) - held / 2, y: -unit * 5)
-                MovingSprite(key: unit, motion: .burst, moves: fights, isEffect: true) { PixelSprite(art: .sparks, unit: unit) }
-                    .offset(x: foeOffset - 13 * unit, y: -unit * 4)
-            } else {
-                MovingSprite(key: unit, motion: .breath, moves: fights, isEffect: true) { PixelSprite(art: .flame, unit: unit) }
-                    .offset(x: foeOffset - 46, y: -14)
+            }
+            if win == nil {
+                if weapon != nil {
+                    MovingSprite(key: unit, motion: .burst, entrance: arrival.flatMap { walk in walk.start.map { .absent(during: walk.duration, at: $0) } },
+                                 moves: fights, isEffect: true) { PixelSprite(art: .sparks, unit: unit) }
+                        .offset(x: foeOffset - 13 * unit, y: -unit * 4)
+                } else {
+                    MovingSprite(key: unit, motion: .breath, moves: fights, isEffect: true) { PixelSprite(art: .flame, unit: unit) }
+                        .offset(x: foeOffset - 46, y: -14)
+                }
             }
         }
         .accessibilityHidden(true)
@@ -149,7 +174,41 @@ struct Duel: View {
     }
 }
 
+/// A monster that takes blows, and once it is beaten tumbles into a puff. At rest a beaten one is
+/// only the puff, so a still picture tells the same story.
+struct FoeSprite: View {
+    let foe: Foe
+    let unit: CGFloat
+    let reach: CGFloat
+    /// How far the last blow throws it.
+    let back: CGFloat
+    let moves: Bool
+    var entrance: SpriteMotion?
+    let win: QuestWin?
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if win == nil || moves {
+                MovingSprite(key: [AnyHashable(foe), unit], motion: win.map { .fall(back: back, up: reach * 0.4, win: $0) } ?? .recoil(reach, flies: foe.flies),
+                             entrance: entrance, moves: moves) {
+                    PixelSprite(art: foe.art, unit: unit)
+                }
+            }
+            if let win {
+                MovingSprite(key: unit, motion: .puff(reach, win: win), moves: moves) { PixelSprite(art: .puff, unit: max(1, unit - 0.5)) }
+                    .offset(x: moves ? back * 0.8 : 0)
+            }
+        }
+        .fixedSize()
+    }
+}
+
 extension PixelArt {
+    static let puff = PixelArt(rows: [".....www........", "...wwwwwww.www..", "..wwwwwwwwwwwww.", ".wwwwlwwwwwwwwww", "wwwwllwwwwlwwwww",
+                                      "wwwlllwwwllwwwl.", ".wwllllwllllwll.", "..lllllllllllll.", "...llll..llll..."],
+                               colors: ["w": rgb(236, 238, 246), "l": rgb(170, 178, 204)])
+    static let star = PixelArt(rows: ["...l...", "...w...", "..www..", "lwwwwwl", "..www..", "...w...", "...l..."],
+                               colors: ["w": .white, "l": rgb(255, 244, 200)])
     private static let hot: [Character: Color] = ["w": rgb(255, 250, 220), "y": rgb(255, 232, 150), "o": rgb(250, 146, 60)]
     static let sparks = PixelArt(rows: ["y..y..y", ".y...y.", "...w...", "y.www.y", "...w...", ".y...y.", "y..y..y"], colors: hot)
     static let slash = PixelArt(rows: ["yy...", ".yy..", "..wy.", "..wwy", "..wwy", "..wwy", "..wy.", ".yy..", "yy..."], colors: hot)
@@ -184,15 +243,17 @@ struct QuestScene: View, Equatable {
     let layout: QuestLayout
     let showsField: Bool
     let event: QuestEvent?
+    /// Those on their way home, who leave no shadow where they stood.
+    let away: Set<String>
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.layout == rhs.layout && lhs.showsField == rhs.showsField && lhs.event == rhs.event
+        lhs.layout == rhs.layout && lhs.showsField == rhs.showsField && lhs.event == rhs.event && lhs.away == rhs.away
     }
 
     var body: some View {
         Canvas { drawing, size in
             var scene = Painter(drawing: drawing, size: size, layout: layout)
-            scene.paint(showsField: showsField, event: event)
+            scene.paint(showsField: showsField, event: event, away: away)
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
@@ -227,7 +288,7 @@ struct QuestScene: View, Equatable {
             drawing.fill(Path(ellipseIn: CGRect(x: x - width / 2, y: y - 4, width: width, height: 8)), with: .color(.black.opacity(0.32)))
         }
 
-        mutating func paint(showsField: Bool, event: QuestEvent?) {
+        mutating func paint(showsField: Bool, event: QuestEvent?, away: Set<String>) {
             let horizon = showsField ? QuestLayout.horizon : size.height
             // The sky starts clear, so the panel's own background carries on from the header.
             func edge(_ step: Int) -> CGFloat { (CGFloat(step) * horizon / 12).rounded() * 2 }
@@ -237,11 +298,6 @@ struct QuestScene: View, Equatable {
             guard showsField else { return }
             for _ in 0..<Int(size.width / 14) {
                 pixel(random() * size.width, random() * horizon * 0.8, 2, 2, .white.opacity(0.15 + 0.45 * random()))
-            }
-            if event == .shootingStar {
-                for step in 0..<14 {
-                    pixel(size.width * 0.46 + CGFloat(step) * 4, 20 - CGFloat(step), 4, 2, rgb(255, 244, 200).opacity(1 - Double(step) / 14))
-                }
             }
             for column in 0...Int(size.width / 2) {
                 let x = CGFloat(column) * 2, tall = 10 + 6 * sin(x / 47) + 3 * sin(x / 17)
@@ -253,10 +309,10 @@ struct QuestScene: View, Equatable {
                 as [(CGFloat, CGFloat, CGFloat)] { tree(size.width * x, y, tall) }
             glow(QuestLayout.fire.x, QuestLayout.fire.y - 6, 92, 0.42)
             tent(44, 106)
-            if event == .chest { chest(120, 88) }
-            if event == .merchant { merchant(size.width * 0.52, 56) }
+            if event == .chest { chest(QuestLayout.chest.x, QuestLayout.chest.y) }
+            if event == .merchant { merchant(size.width * QuestLayout.merchant.x, QuestLayout.merchant.y) }
             shadow(QuestLayout.fire.x, QuestLayout.fire.y, 30)
-            for place in layout.places {
+            for place in layout.places where !away.contains(place.id) {
                 shadow(place.x, place.y - 1, place.size * 0.85)
                 if place.role != .thinker { shadow(place.foeX, place.y - 1, place.role == .party ? 50 : place.size * 0.75) }
             }
@@ -373,10 +429,63 @@ struct QuestScene: View, Equatable {
         /// Far up the road, a hooded figure under a pack.
         private func merchant(_ x: CGFloat, _ y: CGFloat) {
             shadow(x, y, 18)
-            PixelArt(rows: ["...bbbb....", "..bbbbbb...", "..bggbbhhh.", "..bbbbhhhhh", "..bbbbhhffh", "..bbbbhhffl", "...hhhhhh.l", "...hhhhhhyy", "...hhhhhhyy", "...hh..hh.."],
-                     colors: ["b": rgb(150, 106, 66), "g": rgb(232, 184, 80), "h": rgb(94, 78, 142), "f": rgb(240, 210, 176), "l": rgb(120, 82, 54), "y": rgb(255, 214, 122)])
+            PixelArt(rows: ["...bbbb....", "..bbbbbb...", "..bggbbhhh.", "..bbbbhhhhh", "..bbbbhhffh", "..bbbbhhffl", "...hhhhhh..", "...hhhhhh..", "...hhhhhh..", "...hh..hh.."],
+                     colors: ["b": rgb(150, 106, 66), "g": rgb(232, 184, 80), "h": rgb(94, 78, 142), "f": rgb(240, 210, 176), "l": rgb(120, 82, 54)])
                 .draw(in: drawing, x: x, y: y, unit: 1.5)
             glow(x + 7, y - 3, 14, 0.4)
         }
+    }
+}
+
+/// What moves in the scenery: some stars, and whatever the turn brought along. Each is one small
+/// picture over the still scene.
+struct QuestScenery: View {
+    let width: CGFloat
+    let event: QuestEvent?
+    let moves: Bool
+
+    /// Where they stand, as a part of the width and points from the top.
+    private static let stars: [(CGFloat, CGFloat)] = [(0.075, 14), (0.21, 25), (0.36, 9), (0.49, 22), (0.62, 7), (0.735, 17)]
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(Self.stars.indices, id: \.self) { index in
+                MovingSprite(key: index, motion: .twinkle.delayed(by: Double(index) * 0.77), moves: moves) {
+                    PixelSprite(art: .star, unit: 1).opacity(index % 2 == 0 ? 0.9 : 0.6)
+                }
+                .position(x: Self.stars[index].0 * width, y: Self.stars[index].1)
+            }
+            switch event {
+            case .shootingStar:
+                MovingSprite(key: 0, motion: .shoot(150), moves: moves) { ShootingStar() }.position(x: width * 0.46 + 28, y: 14)
+            case .chest:
+                MovingSprite(key: 0, motion: .glint, moves: moves, isEffect: true) { PixelSprite(art: .star, unit: 1.5) }
+                    .position(x: QuestLayout.chest.x + 7, y: QuestLayout.chest.y - 14)
+            case .merchant:
+                MovingSprite(key: 0, motion: .sway, moves: moves) { PixelSprite(art: Self.lantern, unit: 1.5) }
+                    .position(x: width * QuestLayout.merchant.x + 7.5, y: QuestLayout.merchant.y - 2.5)
+            case nil: EmptyView()
+            }
+        }
+        .frame(width: width, height: QuestLayout.height)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private static let lantern = PixelArt(rows: [".l.", ".l.", "yyy", "ywy", "yyy"],
+                                          colors: ["l": rgb(120, 82, 54), "y": rgb(255, 214, 122), "w": .white])
+}
+
+/// Its head at the lower left and its tail behind it.
+private struct ShootingStar: View {
+    var body: some View {
+        Canvas { drawing, size in
+            for step in 0..<14 {
+                drawing.fill(Path(CGRect(x: CGFloat(step) * 4, y: size.height - 2 - CGFloat(step), width: 4, height: 2)),
+                             with: .color(rgb(255, 244, 200).opacity(1 - Double(step) / 14)), style: FillStyle(antialiased: false))
+            }
+        }
+        .frame(width: 56, height: 16)
     }
 }

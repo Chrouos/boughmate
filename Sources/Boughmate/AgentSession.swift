@@ -10,6 +10,12 @@ struct AgentSession: Equatable, Identifiable {
         case askedForApproval
     }
 
+    struct Departure: Equatable {
+        enum Spot { case tent, fire }
+        let from: Spot
+        let at: Date
+    }
+
     /// "source:session", the same key a notice's `sessionID` uses.
     let id: String
     let source: NotchNotice.Source
@@ -29,10 +35,16 @@ struct AgentSession: Equatable, Identifiable {
     let started: Date
     /// When the last event arrived.
     var lastEvent: Date
+    /// Where it last left the camp from, and when. Nil when it was in the field already.
+    var departure: Departure?
     /// What the agent itself is doing, until its next tool.
     var activity: AgentActivity?
     /// The subagents at work, in the order they were sent out.
-    var helpers: [AgentHelper] = []
+    var helpers: [AgentHelper] = [] {
+        didSet { if !helpers.isEmpty { facesBoss = true } }
+    }
+    /// The turn sent out a subagent. It holds after the last one is back, which is before the turn ends.
+    private(set) var facesBoss = false
     /// The agent finished its turn while subagents it sent out still work in the background.
     var isAwaitingHelpers = false
     /// Who asked for approval, by subagent ID ("" for the agent itself), and the calls each asked

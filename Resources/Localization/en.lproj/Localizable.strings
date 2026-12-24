@@ -529,6 +529,16 @@
 "上週完成 %d 輪" = "%d turns finished last week";
 "%d 輪" = "%d turns";
 "升級了" = "Level up";
+"做完了" = "Done";
+"打敗%@" = "Beat the %@";
+"藍色史萊姆" = "Blue Slime";
+"粉紅史萊姆" = "Pink Slime";
+"蝙蝠" = "Bat";
+"蘑菇怪" = "Mushroom";
+"幽靈" = "Ghost";
+"石頭人" = "Golem";
+"金色史萊姆" = "Golden Slime";
+"巨龍" = "Dragon";
 "貓頭鷹" = "Night Owl";
 "長耳兔" = "Long-Eared Rabbit";
 "營火狐狸" = "Campfire Fox";
