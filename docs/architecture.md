@@ -42,8 +42,8 @@
 ### AI 額度與通知
 
 - [CodexUsage](../Sources/Boughmate/CodexUsage.swift) 透過本機 `codex app-server` 讀取帳號與額度。AI 額度頁面、首頁卡片或收合摘要顯示 Codex 時，控制器按設定的間隔更新；面板收起或螢幕睡眠時不更新。收合摘要只顯示 AI 額度時不啟動系統採樣。
-- [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知。控制器重新讀取後，AI 額度頁面與首頁卡片共用同一份資料。
-- [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，附上工作資料夾的名稱，透過 macOS 分散式通知交給執行中的 App。
+- [ClaudeUsage](../Sources/Boughmate/ClaudeUsage.swift) 接收 Claude Code 狀態列回報的額度，寫入本機快取，再送出分散式通知。多個工作階段會同時回報，所以讀寫快取時鎖住旁邊的 `claude-usage.json.lock`。控制器重新讀取後，AI 額度頁面與首頁卡片共用同一份資料。
+- [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，附上工作資料夾的名稱，透過 macOS 分散式通知交給執行中的 App。批准請求和動作走下面兩項的 socket。
 - [NotchNotices](../Sources/Boughmate/NotchNotice.swift) 一次顯示一則通知，其餘依批准優先、時間新者優先排隊，同一工作階段的新事件取代舊的。控制器依來源開關顯示提示，並依 `UserPromptSubmit` 與結束事件追蹤進行中的工作階段，超過 3 小時未結束就自動清除。
 - [AgentApproval](../Sources/Boughmate/AgentApproval.swift) 讓 `PermissionRequest` hook 透過只有使用者能連的 Unix socket 把請求交給 App，等瀏海上的允許或拒絕再印出助理要的回答；App 沒開、功能關閉、會議中或逾時都印出 `{}`，交回助理自己詢問。Claude Code 的 hook 同時追蹤工作階段紀錄，在終端機答覆後就離開。
 - [AgentReport](../Sources/Boughmate/AgentActivity.swift) 把 `PreToolUse`、`SubagentStart`、`SubagentStop` 縮成動作與檔名，把 `PostToolBatch`（Codex 是 `PostToolUse`）當成等待中的請求已有結果，走同一個 socket。它們會提到檔名與程式名稱，所以不用任何程式都收得到的分散式通知。hook 在背景執行、可能晚到，因此只更新已有的[工作階段](../Sources/Boughmate/AgentSession.swift)，不會新增。[QuestLayout](../Sources/Boughmate/QuestLayout.swift) 決定每個助理站在哪裡，[NotchQuestView](../Sources/Boughmate/NotchQuestView.swift) 放上動物與文字，[QuestScene](../Sources/Boughmate/QuestScene.swift) 畫出場景、怪物和武器。

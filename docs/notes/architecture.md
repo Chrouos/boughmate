@@ -7,11 +7,11 @@
 `Sources/Boughmate/Boughmate.swift` 的 `main()` 先看命令列參數：
 
 - `--claude-usage`：當作 Claude Code 的狀態列命令。讀標準輸入的 JSON，存下額度後結束。
-- `--codex-notify` 或 `--claude-notify`：當作 hook 命令。讀標準輸入的事件，轉成 macOS 分散式通知送給執行中的 App，印出 `{}` 後結束。
+- `--codex-notify` 或 `--claude-notify`：當作 hook 命令。讀標準輸入的事件，送給執行中的 App 後結束。批准請求會等 App 回答，再印出助理要的決定；其他事件印出 `{}`。
 - `--fan-helper <socket>`：以 root 身分執行的風扇輔助程序，由 App 在輸入管理員密碼後啟動。App 結束時它跟著結束，並把風扇交回系統。
 - 沒有參數：啟動 App 本身，建立 `NotchController`，以 `.accessory` 身分執行，不出現在 Dock。
 
-同一個執行檔兼任這些身分，所以使用者只要一個路徑就能設定 hook 和狀態列。hook 程序和 App 程序之間只靠分散式通知溝通。App 沒開時，hook 照樣成功結束，不會卡住助理。
+同一個執行檔兼任這些身分，所以使用者只要一個路徑就能設定 hook 和狀態列。hook 程序和 App 程序之間有兩條路：回合的開始與結束用分散式通知；批准請求，以及工具與子代理的動作，走只有同一個使用者能連的 Unix socket，因為它們會提到指令、檔名和檔案內容，而分散式通知任何程式都收得到。App 沒開，或批准請求必須留在助理那邊回答時，批准請求改用分散式通知送出，不含請求內容。App 沒開時，hook 照樣成功結束，不會卡住助理。
 
 ## AppKit 管視窗，SwiftUI 畫內容
 
@@ -55,9 +55,9 @@ SwiftUI 的 `ViewThatFits` 是主要工具：列出由寬到窄的幾種排法�
 ## 通知的資料流
 
 1. 助理執行 hook 命令，例如 `Boughmate --claude-notify`，把事件 JSON 從標準輸入傳進來。
-2. `NotchNotice` 解讀事件，附上工作資料夾的名稱，用分散式通知送出。
+2. `NotchNotice` 解讀事件，附上工作資料夾的名稱，用分散式通知送出。批准請求連同內容走本機 socket，在瀏海回答不了時才改用分散式通知，而且不含內容。
 3. 執行中的 App 收到後，記下這個來源最後一次事件的時間（`notifications.lastEvent.<來源>`），再交給 `NotchNotices` 排隊。
-4. `NotchNotices` 一次顯示一則：批准優先，其次時間新的優先，同一工作階段的新事件取代舊的。
+4. `NotchNotices` 一次顯示一則：批准優先，其次時間新的優先，同一工作階段的新事件取代舊的。背景子代理的請求還在等瀏海回答時，助理的回覆不送進佇列，以免蓋掉請求。
 5. 控制器依 `UserPromptSubmit` 和結束事件追蹤進行中的工作階段，讓寵物跳步。3 小時沒有新事件就自動清除。Claude Code 的 `Stop` 若列出還在背景的子代理，工作階段會保留到它們結束。
 6. 工具與子代理的事件走本機 socket，更新冒險頁那隻動物的動作。
 
