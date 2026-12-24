@@ -445,6 +445,67 @@ enum QuestCheck {
         second = 1890; quest.send("Stop", "woken")
         precondition(time("woken") == [1890, 0, 0])
 
+        // From here as the hooks send it, with the name each agent gives its turns.
+        func hook(_ kind: String, _ session: String, turn: String?, agent: String? = nil, _ more: [String: Any] = [:], source: NotchNotice.Source = .claude) {
+            var input: [String: Any] = ["hook_event_name": kind, "session_id": session, "cwd": "/tmp/" + session]
+            input[source == .codex ? "turn_id" : "prompt_id"] = turn
+            input["agent_id"] = agent
+            let data = try! JSONSerialization.data(withJSONObject: input.merging(more) { $1 })
+            if let info = NotchNotice.eventInfo(from: source, input: data, app: nil) {
+                controller.handleAgentEvent(info)
+            } else if let report = AgentReport(source: source, input: data) {
+                controller.receiveReport(AgentReport(message: report.message)!)
+            }
+        }
+        let tool: [String: Any] = ["tool_name": "Edit", "tool_input": ["file_path": "/tmp/a.swift"]]
+        func state(_ session: String, _ source: String = "claude") -> AgentSession.State? { controller.agentSessions[source + ":" + session]?.state }
+
+        // Killed in the middle and resumed two hours later: that prompt has another name, so it begins anew.
+        second = 0; hook("UserPromptSubmit", "killed", turn: "1"); hook("PreToolUse", "killed", turn: "1", tool)
+        second = 7200; hook("UserPromptSubmit", "killed", turn: "2")
+        second = 7260; hook("Stop", "killed", turn: "2")
+        precondition(time("killed") == [60, 0, 0])
+
+        // Typed while Claude Code writes its last words, it becomes a turn that no prompt event announces.
+        second = 0; hook("UserPromptSubmit", "queued", turn: "1")
+        second = 5; hook("UserPromptSubmit", "queued", turn: "1")
+        second = 20; hook("Stop", "queued", turn: "1")
+        hook("PreToolUse", "queued", turn: "1", tool)
+        precondition(state("queued") == nil, "a late step of the turn that ended does not bring it back")
+        hook("PreToolUse", "queued", turn: "2", tool)
+        precondition(state("queued") == .working)
+        second = 1220; hook("Stop", "queued", turn: "2")
+        precondition(time("queued") == [1220, 0, 0] && controller.questLog.shown()?.week.projects["queued"]?.wins == 2)
+
+        // Someone stops a subagent that waits. Only the prompt that wakes its agent tells.
+        second = 0; hook("UserPromptSubmit", "stopped", turn: "1"); hook("SubagentStart", "stopped", turn: "1", agent: "h")
+        second = 10; hook("Stop", "stopped", turn: "1", ["background_tasks": [["id": "h", "type": "subagent"]]])
+        hook("PermissionRequest", "stopped", turn: nil, agent: "h")
+        precondition(state("stopped") == .askedForApproval)
+        second = 60; hook("UserPromptSubmit", "stopped", turn: "2", ["prompt": "<task-notification>\n<task-id>h</task-id>\n<status>killed</status>"])
+        precondition(state("stopped") == .working)
+        second = 100; hook("Stop", "stopped", turn: "2")
+        precondition(time("stopped") == [50, 0, 50])
+
+        // After Esc one subagent asks and another comes back. The first still waits.
+        hook("UserPromptSubmit", "esc", turn: "1"); hook("Interrupt", "esc", turn: "1")
+        hook("PermissionRequest", "esc", turn: nil, agent: "h1")
+        hook("SubagentStop", "esc", turn: "1", agent: "h2")
+        hook("UserPromptSubmit", "esc", turn: "2", ["prompt": "<task-notification>\n<task-id>h2</task-id>"])
+        precondition(state("esc") == .askedForApproval)
+        hook("SessionEnd", "esc", turn: "2")
+
+        // A Codex subagent outlives its agent's turn and asks. Once it is back nobody is at work.
+        second = 0; hook("UserPromptSubmit", "outlived", turn: "1", source: .codex)
+        hook("UserPromptSubmit", "outlived", turn: "sub", agent: "h", source: .codex)
+        second = 60; hook("Stop", "outlived", turn: "1", source: .codex)
+        hook("PermissionRequest", "outlived", turn: "sub", agent: "h", source: .codex)
+        hook("SubagentStop", "outlived", turn: "sub", agent: "h", source: .codex)
+        precondition(state("outlived", "codex") == nil)
+        second = 7260; hook("UserPromptSubmit", "outlived", turn: "2", source: .codex)
+        second = 7270; hook("Stop", "outlived", turn: "2", source: .codex)
+        precondition(time("outlived") == [70, 0, 0])
+
         // A subagent waits in the terminal through a reply and a prompt.
         controller.approvesInNotch = false
         second = 0; quest.send("UserPromptSubmit", "away")

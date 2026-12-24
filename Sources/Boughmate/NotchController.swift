@@ -332,9 +332,17 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    /// A step inside a turn. Hooks in the background can arrive late, so a step never starts a
-    /// session: one that already ended would come back with nothing left to end it.
+    /// A step inside a turn. Hooks in the background can arrive late, so a step of a turn that has ended does
+    /// not start a session: it would come back with nothing left to end it.
     func receiveReport(_ report: AgentReport) {
+        // What someone types while Claude Code writes its last words becomes a turn of its own, without a prompt
+        // event. Its first tool has the new turn's name.
+        if agentSessions[report.session] == nil, case .using(_, nil) = report.step, let turn = report.turn,
+           let earlier = restingAgents.last(where: { $0.id == report.session }), let ended = earlier.turn, ended != turn {
+            keepingStep {
+                begin(earlier.id, source: earlier.source, project: earlier.project, appID: earlier.appID, turn: turn, now: turnClock())
+            }
+        }
         guard var session = agentSessions[report.session] else { return }
         let wasAsking = session.state == .askedForApproval
         let now = turnClock()
@@ -345,7 +353,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         if !showsAgentActivity { session.hideActivity() }
         session.lastEvent = .now
-        keepingStep { agentSessions[report.session] = session }
+        keepingStep { agentSessions[report.session] = session.isOver ? nil : session }
         if report.session.hasPrefix("codex:"), case .resolved = report.step { noteCodexTrust() }
         // Answered in the agent: its buttons go, and once nobody waits the hand and the notice too.
         guard wasAsking else { return }
@@ -845,43 +853,54 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         handleAgentEvent(info)
     }
 
+    /// A turn begins.
+    private func begin(_ key: String, source: NotchNotice.Source, project: String?, appID: String?, turn: String?, now: TurnMeter.Instant) {
+        var session = AgentSession(id: key, source: source, project: project, animal: animal(for: project ?? key), level: level(of: project),
+                                   appID: appID, state: .working, started: .now, lastEvent: .now, turn: turn, meter: TurnMeter(at: now))
+        let win = wins.first { $0.id == key }
+        if let earlier = agentSessions[key] ?? win?.session {
+            // It keeps its place. While it still stands in the field it thinks there too.
+            session.inLineSince = earlier.inLineSince ?? earlier.started
+            session.beganInField = win.map { Date.now < $0.turns } ?? true && questPlace(of: key)?.role != .thinker
+        }
+        session.departure = agentSessions[key].map(\.departure) ?? AgentSession.Departure(from: .tent, at: .now)
+        questEvent = QuestEvent.roll()
+        agentSessions[key] = session
+        setOut(key)
+        // Whoever finds the seat by the fire taken thinks in the field, also once it is free.
+        if questPlace(of: key)?.role != .thinker { agentSessions[key]?.beganInField = true }
+        scheduleAgentSessionExpiry()
+    }
+
     /// The turn begins, asks, goes on or ends.
     private func takeTurnEvent(_ info: [String: String], kind: String, source: NotchNotice.Source, key: String,
                                project: String?, appID: String?, now: TurnMeter.Instant) {
         switch kind {
         case "UserPromptSubmit":
-            var session = agentSessions[key] ?? AgentSession(id: key, source: source, state: .working, started: .now,
-                                                             lastEvent: .now, meter: TurnMeter(at: now))
-            if agentSessions[key] != nil {
+            let turn = info["turn"]
+            if var session = agentSessions[key], session.goesOn(with: turn) {
                 // A message sent while the agent works, or Claude Code waking it when a subagent is back.
                 // Neither ends the turn: one `Stop` follows for all of it.
+                for helper in (info["ended"] ?? "").split(separator: ",") { session.apply(.helperStopped(id: String(helper)), at: now) }
                 if questPlace(of: key)?.role != .thinker { session.beganInField = true }
-                session.goOn(at: now)
+                session.goOn(turn: turn, at: now)
                 session.lastEvent = .now
+                session.project = project ?? session.project
+                session.appID = appID ?? session.appID
+                session.animal = animal(for: session.project ?? key)
+                session.level = level(of: session.project)
+                agentSessions[key] = session
+                scheduleAgentSessionExpiry()
             } else {
-                session.departure = AgentSession.Departure(from: .tent, at: .now)
-                if let win = wins.first(where: { $0.id == key }) {
-                    // Called back, it keeps its place. While it still celebrates in the field it thinks there too.
-                    session.inLineSince = win.session.inLineSince ?? win.session.started
-                    session.beganInField = Date.now < win.turns && questPlace(of: key)?.role != .thinker
-                }
-                questEvent = QuestEvent.roll()
+                begin(key, source: source, project: project, appID: appID, turn: turn, now: now)
             }
-            session.project = project ?? session.project
-            session.appID = appID ?? session.appID
-            session.animal = animal(for: session.project ?? key)
-            session.level = level(of: session.project)
-            agentSessions[key] = session
-            setOut(key)
-            // Whoever finds the seat by the fire taken thinks in the field, also once it is free.
-            if questPlace(of: key)?.role != .thinker { agentSessions[key]?.beganInField = true }
-            scheduleAgentSessionExpiry()
         case "PermissionRequest":
             // A turn that began before Boughmate opened is still under way.
             var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project,
                                                              animal: animal(for: project ?? key), appID: appID,
                                                              state: .working, started: .now, lastEvent: .now,
-                                                             meter: TurnMeter(at: now))
+                                                             isOnlyHelpers: info["agent"] != nil, meter: TurnMeter(at: now))
+            asking.turn = asking.turn ?? info["turn"]
             // The new request has yet to take the card from one the notch still holds.
             asking.ask(helper: info["agent"], call: info["call"],
                        besideOpen: pendingApprovals[key]?.asker == info["agent"] ?? "", at: now)

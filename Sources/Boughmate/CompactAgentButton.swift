@@ -22,8 +22,8 @@ struct CompactAgentButton: View {
     /// Whoever waits for approval, or the last to begin. The last to act would change with every
     /// step when several work at once.
     static func shown(_ sessions: some Collection<AgentSession>) -> AgentSession? {
-        let ordered = QuestLayout.ordered(sessions)
-        return ordered.first { $0.state == .askedForApproval } ?? ordered.last
+        QuestLayout.ordered(sessions).first { $0.state == .askedForApproval }
+            ?? sessions.max { ($0.started, $0.id) < ($1.started, $1.id) }
     }
 
     var body: some View {

@@ -134,10 +134,13 @@ struct AgentReport: Equatable {
     /// "source:session", the key of the session it belongs to.
     let session: String
     let step: Step
+    /// The turn an agent's own step belongs to.
+    let turn: String?
 
-    init(session: String, step: Step) {
+    init(session: String, step: Step, turn: String? = nil) {
         self.session = session
         self.step = step
+        self.turn = turn
     }
 
     private static func identifier(_ value: Any?) -> String? {
@@ -170,6 +173,7 @@ struct AgentReport: Equatable {
         default: return nil
         }
         self.session = source.rawValue + ":" + session
+        turn = helper == nil ? Self.identifier(object["turn_id"]) ?? Self.identifier(object["prompt_id"]) : nil
     }
 
     private static func name(_ value: Any?) -> String? {
@@ -182,6 +186,7 @@ struct AgentReport: Equatable {
 
     var message: [String: Any] {
         var fields = ["session": session]
+        fields["turn"] = turn
         switch step {
         case .using(let activity, let helper):
             fields["activity"] = activity.kind.rawValue
@@ -203,6 +208,7 @@ struct AgentReport: Equatable {
         guard let fields = message[Self.messageKey] as? [String: String],
               let session = Self.identifier(fields["session"]) else { return nil }
         self.session = session
+        turn = Self.identifier(fields["turn"])
         if let kind = fields["activity"].flatMap(AgentActivity.Kind.init(rawValue:)),
            let activity = AgentActivity(kind: kind, object: fields["object"] ?? "") {
             step = .using(activity, helper: Self.identifier(fields["helper"]))

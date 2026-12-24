@@ -54,6 +54,14 @@ struct AgentSession: Equatable, Identifiable {
     private(set) var facesBoss = false
     /// The agent finished its turn while subagents it sent out still work in the background.
     var isAwaitingHelpers = false
+    /// What the hooks call the turn, or nil if they did not say.
+    var turn: String?
+    /// The agent has replied, with subagents still out. They wake it with a prompt that has a new name for the turn.
+    private var hasReplied = false
+    /// Nothing is known of the agent itself: a subagent asked after its turn had ended.
+    var isOnlyHelpers = false
+    /// Whoever was left has come back.
+    var isOver: Bool { isOnlyHelpers && helpers.isEmpty }
     /// Who asked for approval, by subagent ID ("" for the agent itself), and the calls each asked
     /// about. One asker can wait on several calls it made side by side.
     private(set) var askers: [String: [String]] = [:]
@@ -66,6 +74,8 @@ struct AgentSession: Equatable, Identifiable {
     /// A new request usually means the asker's earlier ones were answered: one declined in Codex's own
     /// window sends no result. `besideOpen` says an earlier one still waits, so these came side by side.
     mutating func ask(helper: String?, call: String?, besideOpen: Bool = false, at now: TurnMeter.Instant = .now) {
+        // It may have been sent out before anything was known of the session.
+        if let helper { apply(.helperStarted(id: helper, name: nil), at: now) }
         state = .askedForApproval
         if !besideOpen { askers[helper ?? ""] = nil }
         askers[helper ?? "", default: []].append(call ?? "")
@@ -94,6 +104,7 @@ struct AgentSession: Equatable, Identifiable {
         case .using(let activity, nil):
             self.activity = named(activity)
             lastMover = nil
+            isOnlyHelpers = false
             // A finished subagent wakes its agent, which goes on without a new prompt.
             isAwaitingHelpers = false
         case .using(let activity, let helper?):
@@ -146,12 +157,23 @@ struct AgentSession: Equatable, Identifiable {
         activity = nil
         keepApprovals(askers, at: now)
         isAwaitingHelpers = true
+        hasReplied = true
+    }
+
+    /// Whether a prompt is part of this turn. One with another name means that the turn stopped without a word,
+    /// as when the agent was killed, unless a subagent wakes the agent.
+    func goesOn(with turn: String?) -> Bool {
+        guard let turn else { return true }
+        return turn == self.turn || hasReplied || (self.turn == nil && !helpers.isEmpty)
     }
 
     /// Another prompt before the turn has ended is part of it, so its monster and its time stay. The
     /// subagents are still at work, their requests open.
-    mutating func goOn(at now: TurnMeter.Instant = .now) {
+    mutating func goOn(turn: String? = nil, at now: TurnMeter.Instant = .now) {
+        self.turn = turn ?? self.turn
         isAwaitingHelpers = false
+        hasReplied = false
+        isOnlyHelpers = false
         keepApprovals(askers, at: now)
     }
 

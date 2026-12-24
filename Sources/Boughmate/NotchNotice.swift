@@ -103,6 +103,14 @@ struct NotchNotice: Equatable {
         }
     }
 
+    /// The subagents a prompt reports on. Claude Code wakes its agent with one that begins with this tag, and
+    /// tells of a subagent someone stopped in no other way. A prompt that a person wrote is not looked into.
+    private static func endedHelpers(_ input: Data) -> [String] {
+        let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any]
+        guard let prompt = object?["prompt"] as? String, prompt.hasPrefix("<task-notification>") else { return [] }
+        return prompt.matches(of: #/<task-id>([A-Za-z0-9_-]{1,256})</task-id>/#).prefix(AgentSession.helperLimit).map { String($0.output.1) }
+    }
+
     /// What the app needs from a hook event, or nil for an event it does not read. Codex
     /// identifies each turn; Claude Code only identifies the session, so each of its events is unique.
     static func eventInfo(from source: Source, input: Data, app: String?) -> [String: String]? {
@@ -110,6 +118,8 @@ struct NotchNotice: Equatable {
             let hook_event_name: String
             let session_id: String
             let turn_id: String?
+            /// The same for Claude Code.
+            let prompt_id: String?
             let cwd: String?
             let agent_id: String?
         }
@@ -118,10 +128,17 @@ struct NotchNotice: Equatable {
         let kind = Kind(hookEvent: event.hook_event_name)
         guard kind != nil || ["UserPromptSubmit", "Interrupt", "StopFailure", "SessionEnd"].contains(event.hook_event_name)
         else { return nil }
+        // A Codex subagent gets a prompt of its own, in the session of its agent.
+        if event.hook_event_name == "UserPromptSubmit", event.agent_id != nil { return nil }
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
         if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
         if let app { info["app"] = app }
         if kind == .approval, let agent = event.agent_id, agent.utf8.count <= 256 { info["agent"] = agent }
+        if event.agent_id == nil, let turn = event.turn_id ?? event.prompt_id, !turn.isEmpty, turn.utf8.count <= 256 { info["turn"] = turn }
+        if event.hook_event_name == "UserPromptSubmit" {
+            let ended = endedHelpers(input)
+            if !ended.isEmpty { info["ended"] = ended.joined(separator: ",") }
+        }
         if kind == .reply {
             let helpers = backgroundHelpers(input)
             if !helpers.isEmpty { info["helpers"] = helpers.joined(separator: ",") }
