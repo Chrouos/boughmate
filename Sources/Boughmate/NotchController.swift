@@ -338,10 +338,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// A step inside a turn. Hooks in the background can arrive late, so a step of a turn that has ended does
     /// not start a session: it would come back with nothing left to end it.
     func receiveReport(_ report: AgentReport) {
-        // What someone types while Claude Code writes its last words becomes a turn of its own, without a prompt
-        // event. Its first tool has the new turn's name.
+        // What someone types while Claude Code writes its last words, or just before they press Esc, becomes a
+        // turn of its own, without a prompt event. Its first tool has the new turn's name.
         if agentSessions[report.session] == nil, case .using(_, nil) = report.step, let turn = report.turn,
-           let earlier = restingAgents.last(where: { $0.id == report.session }), let ended = earlier.turn, ended != turn {
+           let earlier = endedTurns[report.session], let ended = earlier.turn, ended != turn {
             keepingStep {
                 begin(earlier.id, source: earlier.source, project: earlier.project, appID: earlier.appID, turn: turn, now: turnClock())
             }
@@ -350,6 +350,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let wasAsking = session.state == .askedForApproval
         let now = turnClock()
         session.apply(report.step, at: now)
+        if case .using(_, nil) = report.step { session.enter(report.turn) }
         // While the notch holds a request, whoever asked can only be on a call made beside it.
         if case .using(_, let helper) = report.step, pendingApprovals[report.session]?.asker != helper ?? "" {
             session.meter.stepped(helper ?? "", at: now)
@@ -365,6 +366,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if answered { passPendingApproval(session: report.session) }
         settleAnsweredApproval(session: report.session)
     }
+    /// The last turn of each session that has ended one and not begun another.
+    private var endedTurns: [String: AgentSession] = [:]
     var activeAgentSessions: Set<String> { Set(agentSessions.keys) }
     private var agentSessionExpiry: Task<Void, Never>?
     static let agentSessionTimeout: TimeInterval = 3 * 60 * 60
@@ -859,7 +862,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// A turn begins.
     private func begin(_ key: String, source: NotchNotice.Source, project: String?, appID: String?, turn: String?, now: TurnMeter.Instant) {
         var session = AgentSession(id: key, source: source, project: project, animal: animal(for: project ?? key), level: level(of: project),
-                                   appID: appID, state: .working, started: .now, lastEvent: .now, turn: turn, meter: TurnMeter(at: now))
+                                   appID: appID, state: .working, started: .now, lastEvent: .now, meter: TurnMeter(at: now))
+        session.enter(turn)
+        endedTurns[key] = nil
         let win = wins.first { $0.id == key }
         if let earlier = agentSessions[key] ?? win?.session {
             // It keeps its place. While it still stands in the field it thinks there too.
@@ -882,7 +887,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         switch kind {
         case "UserPromptSubmit":
             let turn = info["turn"]
-            if var session = agentSessions[key], session.goesOn(with: turn) {
+            // Codex does not tell of a subagent's request that was cancelled in its own window.
+            let isLeftOver = source == .codex && agentSessions[key]?.isOnlyHelpers == true && pendingApprovals[key] == nil
+            if var session = agentSessions[key], !isLeftOver, session.goesOn(with: turn) {
                 // A message sent while the agent works, or Claude Code waking it when a subagent is back.
                 // Neither ends the turn: one `Stop` follows for all of it.
                 for helper in (info["ended"] ?? "").split(separator: ",") { session.apply(.helperStopped(id: String(helper)), at: now) }
@@ -904,7 +911,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                                              animal: animal(for: project ?? key), appID: appID,
                                                              state: .working, started: .now, lastEvent: .now,
                                                              isOnlyHelpers: info["agent"] != nil, meter: TurnMeter(at: now))
-            asking.turn = asking.turn ?? info["turn"]
+            asking.enter(info["turn"])
             // The new request has yet to take the card from one the notch still holds.
             asking.ask(helper: info["agent"], call: info["call"],
                        besideOpen: pendingApprovals[key]?.asker == info["agent"] ?? "", at: now)
@@ -929,7 +936,18 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 } else if kind == "Stop", let session = agentSessions[key] {
                     win(session)
                 }
-                agentSessions[key] = nil
+                let ended = agentSessions.removeValue(forKey: key)
+                endedTurns = endedTurns.filter { Date.now.timeIntervalSince($0.value.lastEvent) < Self.agentSessionTimeout }
+                endedTurns[key] = kind == "SessionEnd" ? nil : ended ?? endedTurns[key]
+                // Codex does not say which subagents are still out, but one whose request the notch holds is.
+                if source == .codex, kind == "Stop", let ended, let pending = pendingApprovals[key], !pending.asker.isEmpty {
+                    var left = AgentSession(id: key, source: source, project: ended.project, animal: ended.animal, level: level(of: ended.project),
+                                            appID: ended.appID, state: .working, started: ended.started, lastEvent: .now,
+                                            isOnlyHelpers: true, meter: TurnMeter(at: now))
+                    left.ask(helper: pending.asker, call: pending.call, at: now)
+                    agentSessions[key] = left
+                    setOut(key)
+                }
             }
             scheduleAgentSessionExpiry()
         default: break

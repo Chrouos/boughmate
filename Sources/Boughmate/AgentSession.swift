@@ -58,7 +58,8 @@ struct AgentSession: Equatable, Identifiable {
     /// The agent finished its turn while subagents it sent out still work in the background.
     var isAwaitingHelpers = false
     /// What the hooks call the turn, or nil if they did not say.
-    var turn: String?
+    private(set) var turn: String?
+    private var formerTurn: String?
     /// The agent has replied, with subagents still out. They wake it with a prompt that has a new name for the turn.
     private var hasReplied = false
     /// Nothing is known of the agent itself: a subagent asked after its turn had ended.
@@ -163,6 +164,14 @@ struct AgentSession: Equatable, Identifiable {
         hasReplied = true
     }
 
+    /// The turn may get another name without a prompt, as when someone has Claude Code send a waiting message
+    /// now. A late step still has the former one.
+    mutating func enter(_ turn: String?) {
+        guard let turn, turn != self.turn, turn != formerTurn else { return }
+        formerTurn = self.turn
+        self.turn = turn
+    }
+
     /// Whether a prompt is part of this turn. One with another name means that the turn stopped without a word,
     /// as when the agent was killed, unless a subagent wakes the agent.
     func goesOn(with turn: String?) -> Bool {
@@ -173,7 +182,7 @@ struct AgentSession: Equatable, Identifiable {
     /// Another prompt before the turn has ended is part of it, so its monster and its time stay. The
     /// subagents are still at work, their requests open.
     mutating func goOn(turn: String? = nil, at now: TurnMeter.Instant = .now) {
-        self.turn = turn ?? self.turn
+        enter(turn)
         isAwaitingHelpers = false
         hasReplied = false
         isOnlyHelpers = false

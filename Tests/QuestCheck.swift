@@ -506,6 +506,36 @@ enum QuestCheck {
         second = 7270; hook("Stop", "outlived", turn: "2", source: .codex)
         precondition(time("outlived") == [70, 0, 0])
 
+        // Typed before Esc, it runs at once as a turn of its own. No prompt event has its name.
+        second = 0; hook("UserPromptSubmit", "redirected", turn: "1"); hook("PreToolUse", "redirected", turn: "1", tool)
+        hook("UserPromptSubmit", "redirected", turn: "1"); hook("Interrupt", "redirected", turn: "1")
+        hook("PreToolUse", "redirected", turn: "1", tool)
+        precondition(state("redirected") == nil)
+        hook("PreToolUse", "redirected", turn: "2", tool)
+        second = 600; hook("Stop", "redirected", turn: "2")
+        precondition(time("redirected") == [600, 0, 0] && controller.questLog.shown()?.week.projects["redirected"]?.wins == 1)
+
+        // Sent now instead of after the turn, a message gives the turn another name. The next one goes on with that.
+        second = 0; hook("UserPromptSubmit", "now", turn: "1"); hook("PreToolUse", "now", turn: "1", tool)
+        second = 500; hook("PreToolUse", "now", turn: "2", tool); hook("PreToolUse", "now", turn: "1", tool)
+        second = 900; hook("UserPromptSubmit", "now", turn: "2")
+        second = 1000; hook("Stop", "now", turn: "2")
+        precondition(time("now") == [1000, 0, 0])
+
+        // A Codex subagent's request outlives the reply while the notch holds it. Cancelled in Codex, it is gone
+        // with the next prompt.
+        second = 0; hook("UserPromptSubmit", "left", turn: "1", source: .codex)
+        quest.ask("left", .codex, agent: "h")
+        second = 10; hook("Stop", "left", turn: "1", source: .codex)
+        precondition(state("left", "codex") == .askedForApproval && controller.pendingApprovals["codex:left"] != nil &&
+                     controller.wins.allSatisfy { $0.id != "codex:left" } && controller.questLog.shown()?.week.projects["left"]?.wins == 1)
+        controller.answerApprovalInAgent(controller.notices.current!)
+        let before = time("left")!
+        second = 7200; hook("UserPromptSubmit", "left", turn: "2", source: .codex)
+        precondition(state("left", "codex") == .working)
+        second = 7800; hook("Stop", "left", turn: "2", source: .codex)
+        precondition(time("left") == [before[0] + 600, before[1], before[2]])
+
         // A subagent waits in the terminal through a reply and a prompt.
         controller.approvesInNotch = false
         second = 0; quest.send("UserPromptSubmit", "away")
