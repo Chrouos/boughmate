@@ -47,6 +47,15 @@
 
 執行 `bash Tests/run.sh DocScreenshots`。它用範例資料產生 `docs/images/` 的首頁、系統狀態、AI 額度、收合預覽和通知截圖。後兩張要用真實面板，會在有瀏海的螢幕上出現幾秒；沒有這種螢幕時會略過。
 
+## 不開視窗看畫面
+
+改了版面或動畫時，先用這兩支程式產生圖片。它們都在背景繪製，不會出現在螢幕上。用 `BOUGHMATE_PREVIEW_DIR` 指定輸出資料夾。
+
+- `bash Tests/run.sh PagePreview`：每個展開頁面和收合預覽。只看冒險頁時加上 `BOUGHMATE_PREVIEW_ONLY=agents`。
+- `bash Tests/run.sh QuestMotionPreview`：冒險的 Core Animation 動作。把同一段動作的幾個時間點由上到下排成一張圖。
+
+`PagePreview` 沒有加上 `BOUGHMATE_PREVIEW_ONLY=agents` 時，最後會短暫顯示真正的收合面板。
+
 ## 在實際 App 驗證
 
 改了使用者看得到的行為後，用 `.claude/skills/verify-boughmate/` 證明改動在實際 App 生效。它啟動一份偏好和你自己那份分開的實例，用輔助使用 API 操作，留下截圖和 UI 結構。
