@@ -1020,7 +1020,9 @@ enum InteractionCheck {
         let savedUsageFile = controller.claudeUsageFile
         controller.claudeUsageFile = usageFile
         controller.reloadClaudeUsage()
-        check(controller.armedQuotaResets.count == 1 && controller.armedQuotaResets.values.first?.source == .claude,
+        // This Mac's own Codex limits may be armed too.
+        func armedClaudeResets() -> Int { controller.armedQuotaResets.values.filter { $0.source == .claude }.count }
+        check(armedClaudeResets() == 1,
               "only the nearly spent window waits for its reset")
         controller.dismissNotice()
         controller.announceQuotaResets(now: resetsAt.addingTimeInterval(-1))
@@ -1030,7 +1032,7 @@ enum InteractionCheck {
               "the reset of a nearly spent quota is announced")
         controller.dismissNotice()
         controller.reloadClaudeUsage()
-        check(controller.armedQuotaResets.isEmpty, "an announced reset is not armed again")
+        check(armedClaudeResets() == 0, "an announced reset is not armed again")
         controller.claudeUsageFile = savedUsageFile
         controller.reloadClaudeUsage()
 

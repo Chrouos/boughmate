@@ -21,6 +21,8 @@ enum MotionCheck {
         // The pet's column grows with the expanded panel on one side only; these checks follow the
         // panel's own motion, so they leave the pet out. InteractionCheck covers the pet's size.
         defaults.set(false, forKey: "pet.enabled")
+        // Agents at work on this Mac must not reach the checks, nor the checks' notices a running app.
+        NotchNotice.agentEvent = Notification.Name("Boughmate.check." + UUID().uuidString)
         let controller = NotchController(defaults: defaults)
         controller.autoHide = false
         controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
