@@ -209,6 +209,22 @@ enum CalendarCheck {
                                                               eventIdentifier: "ABC:123"))?.absoluteString
                      == "ical://ekevent/ABC:123?method=show&options=more", "an event opens in Calendar by its identifier")
 
+        // One occurrence of a series is named by its start too: in UTC, or for an all-day event by
+        // its local date, whatever the Mac's own calendar and time zone.
+        let taipei = TimeZone(identifier: "Asia/Taipei")!
+        var weekly = CalendarEvent(id: "x", title: "", start: Date(timeIntervalSince1970: 1_798_131_600),
+                                   end: Date(timeIntervalSince1970: 1_798_135_200),
+                                   eventIdentifier: "ABC:123", itemIdentifier: "ITEM-1", repeats: true)
+        precondition(CalendarModel.showURL(for: weekly, timeZone: taipei)?.absoluteString
+                     == "ical://ekevent/20261224T170000Z/ITEM-1?method=show&options=more",
+                     "a repeating event opens on the occurrence clicked")
+        weekly = CalendarEvent(id: "x", title: "", start: Date(timeIntervalSince1970: 1_798_128_000),
+                               end: Date(timeIntervalSince1970: 1_798_214_399),
+                               eventIdentifier: "ABC:123", itemIdentifier: "ITEM-1", repeats: true, isAllDay: true)
+        precondition(CalendarModel.showURL(for: weekly, timeZone: taipei)?.absoluteString
+                     == "ical://ekevent/20261225T000000Z/ITEM-1?method=show&options=more",
+                     "a repeating all-day event keeps its local date")
+
         // Settings lists calendars by account, and keeps two accounts of one name apart.
         let accounts = CalendarSource.grouped([
             CalendarSource(id: "3", title: "Work", accountID: "b", account: "iCloud"),

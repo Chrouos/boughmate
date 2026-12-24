@@ -13,6 +13,10 @@ struct CalendarEvent: Equatable, Identifiable {
     var meeting: MeetingLink?
     /// EventKit's identifier, which Calendar uses to show the event.
     var eventIdentifier: String?
+    /// EventKit's calendar item identifier, which Calendar pairs with a date to show one occurrence.
+    var itemIdentifier: String?
+    /// One of a series, including an occurrence edited on its own.
+    var repeats = false
     /// All-day events have no start time, so they never count down or remind, and lead only on a
     /// day without a timed event.
     var isAllDay = false
@@ -317,9 +321,20 @@ final class CalendarModel: ObservableObject {
         NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
     }
 
-    static func showURL(for event: CalendarEvent) -> URL? {
+    static func showURL(for event: CalendarEvent, timeZone: TimeZone = .current) -> URL? {
         // Identifiers read "calendar:event"; Calendar expects the colon as it is.
         let allowed = CharacterSet.urlPathAllowed.union(CharacterSet(charactersIn: ":"))
+        // An identifier alone names the series and opens its first occurrence, so the start names
+        // this one. The form is undocumented and follows Calendr's: UTC for a timed event, and the
+        // local date for an all-day one, which has no time zone, still written with a Z.
+        if event.repeats, let item = event.itemIdentifier?.addingPercentEncoding(withAllowedCharacters: allowed) {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.timeZone = event.isAllDay ? timeZone : .gmt
+            formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+            return URL(string: "ical://ekevent/\(formatter.string(from: event.start))/\(item)?method=show&options=more")
+        }
         guard let identifier = event.eventIdentifier?.addingPercentEncoding(withAllowedCharacters: allowed)
         else { return nil }
         return URL(string: "ical://ekevent/\(identifier)?method=show&options=more")
@@ -415,6 +430,8 @@ final class CalendarModel: ObservableObject {
             color: event.calendar.map { Color(cgColor: $0.cgColor) } ?? .white,
             meeting: MeetingLink.find(in: [event.url?.absoluteString, event.location, event.notes]),
             eventIdentifier: event.eventIdentifier,
+            itemIdentifier: event.calendarItemIdentifier,
+            repeats: event.hasRecurrenceRules || event.isDetached,
             isAllDay: event.isAllDay
         )
     }
