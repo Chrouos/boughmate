@@ -157,8 +157,9 @@ enum StatusCheck {
                      "the usage from before a pause is not shown, or added to the trend, after resuming")
         guard let disk = status.snapshot?.disk else { fatalError("Missing disk capacity") }
         precondition(disk.total > 0 && disk.free <= disk.total)
-        try await Task.sleep(for: .milliseconds(2300))
-        precondition(status.snapshot?.network != nil)
+        try await Task.sleep(for: .milliseconds(1200))
+        precondition(status.snapshot?.cpu != nil && status.snapshot?.network != nil,
+                     "a fresh CPU and network reading comes soon after resuming")
         status.setActive(true)
         precondition(status.snapshot?.disk == nil && status.snapshot?.network == nil)
         precondition(status.snapshot?.temperature == nil, "the sensors are left alone until something shows them")

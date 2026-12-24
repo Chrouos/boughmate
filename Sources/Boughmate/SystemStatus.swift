@@ -131,10 +131,13 @@ final class SystemStatus: ObservableObject {
         if active {
             sample()
             sampling = Task { [weak self] in
+                // CPU and network need two samples, so the second comes soon.
+                var wait = Duration.milliseconds(300)
                 while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    do { try await Task.sleep(for: wait) } catch { return }
                     guard !Task.isCancelled, let self else { return }
                     self.sample()
+                    wait = .seconds(2)
                 }
             }
         } else {
