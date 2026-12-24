@@ -35,21 +35,25 @@ struct AgentSession: Equatable, Identifiable {
     var helpers: [AgentHelper] = []
     /// The agent finished its turn while subagents it sent out still work in the background.
     var isAwaitingHelpers = false
-    /// Who asked for approval, by subagent ID ("" for the agent itself), and the call each asked about.
-    private(set) var askers: [String: String] = [:]
+    /// Who asked for approval, by subagent ID ("" for the agent itself), and the calls each asked
+    /// about. One asker can wait on several calls it made side by side.
+    private(set) var askers: [String: [String]] = [:]
 
     static let helperLimit = 32
 
     mutating func ask(helper: String?, call: String?) {
         state = .askedForApproval
-        askers[helper ?? ""] = call ?? ""
+        askers[helper ?? "", default: []].append(call ?? "")
     }
 
-    /// Someone answered this one; others may still wait.
-    mutating func answer(asker: String) {
-        withdraw { waiting, _ in waiting == asker }
+    /// Someone answered this one; others may still wait, even one that asks for the same call.
+    mutating func answer(asker: String, call: String) {
+        if let index = askers[asker]?.firstIndex(of: call) { askers[asker]?.remove(at: index) }
+        if askers[asker]?.isEmpty == true { askers[asker] = nil }
         if askers.isEmpty { state = .working }
     }
+
+    func isWaiting(asker: String, call: String) -> Bool { askers[asker]?.contains(call) == true }
 
     mutating func settleApprovals() {
         state = .working
@@ -92,8 +96,12 @@ struct AgentSession: Equatable, Identifiable {
     }
 
     private mutating func withdraw(_ isAnswered: (_ asker: String, _ call: String) -> Bool) {
-        let waiting = askers.filter { !isAnswered($0.key, $0.value) }
-        guard waiting.count < askers.count else { return }
+        var waiting: [String: [String]] = [:]
+        for (asker, calls) in askers {
+            let open = calls.filter { !isAnswered(asker, $0) }
+            if !open.isEmpty { waiting[asker] = open }
+        }
+        guard waiting != askers else { return }
         askers = waiting
         if waiting.isEmpty { state = .working }
     }
@@ -104,12 +112,23 @@ struct AgentSession: Equatable, Identifiable {
     }
 
     /// The turn ended with these subagents still running in the background. The agent's own list
-    /// settles any whose start or end was missed.
+    /// settles any whose start or end was missed. Those still out may be waiting for an answer.
     mutating func awaitHelpers(_ ids: [String]) {
         helpers = ids.prefix(Self.helperLimit).map { id in helpers.first { $0.id == id } ?? AgentHelper(id: id) }
         activity = nil
-        settleApprovals()
+        keepApprovals(askers)
         isAwaitingHelpers = true
+    }
+
+    /// A new prompt while subagents work in the background leaves them at it, their requests open.
+    mutating func takeHelpers(from earlier: AgentSession) {
+        helpers = earlier.helpers
+        keepApprovals(earlier.askers)
+    }
+
+    private mutating func keepApprovals(_ open: [String: [String]]) {
+        askers = open.filter { asker, _ in helpers.contains { $0.id == asker } }
+        state = askers.isEmpty ? .working : .askedForApproval
     }
 
     /// Sessions waiting for approval first, then the most recent.

@@ -249,11 +249,34 @@ enum QuestCheck {
 
         agent.ask(helper: "h1", call: "x")
         agent.ask(helper: "h2", call: "y")
-        agent.answer(asker: "h2")
+        agent.answer(asker: "h2", call: "y")
         precondition(agent.state == .askedForApproval && agent.askers.keys.sorted() == ["h1"],
                      "answering one subagent leaves the other waiting")
-        agent.answer(asker: "h1")
+        agent.answer(asker: "h1", call: "x")
         precondition(agent.state == .working)
+
+        // One asker can wait on two calls it made side by side.
+        agent.ask(helper: "h1", call: "x")
+        agent.ask(helper: "h1", call: "y")
+        agent.answer(asker: "h1", call: "y")
+        precondition(agent.state == .askedForApproval && agent.isWaiting(asker: "h1", call: "x") &&
+                     !agent.isWaiting(asker: "h1", call: "y"), "answering one call leaves the asker's other one open")
+        agent.ask(helper: "h1", call: "y")
+        agent.apply(.resolved(helper: "h1", call: nil))
+        precondition(agent.state == .working && agent.askers.isEmpty, "a whole batch of results answers every call")
+
+        // The turn ends, and a new one begins, with h1 still out and waiting.
+        agent.ask(helper: nil, call: "own")
+        agent.ask(helper: "h1", call: "x")
+        agent.ask(helper: "h2", call: "y")
+        agent.awaitHelpers(["h1"])
+        precondition(agent.state == .askedForApproval && Array(agent.askers.keys) == ["h1"],
+                     "only a subagent still out keeps its hand up")
+        var next = session("claude:a")
+        next.takeHelpers(from: agent)
+        precondition(next.state == .askedForApproval && next.helpers.map(\.id) == ["h1"] && next.askers == agent.askers)
+        next.apply(.helperStopped(id: "h1"))
+        precondition(next.state == .working)
 
         // Codex names the call, since others may finish beside it. Only the request gives a reason.
         let asked = AgentApproval.callID(tool: "Bash", input: ["command": "make", "description": "Build"])

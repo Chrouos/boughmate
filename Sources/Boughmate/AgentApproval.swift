@@ -238,6 +238,8 @@ struct PendingApproval: Equatable {
     let request: AgentApproval.Request
     /// Who asked, as in `AgentSession.askers`.
     let asker: String
+    /// The call it asked about, since one asker can wait on several.
+    let call: String
     /// When the hook stops waiting.
     let deadline: Date
     /// The agent asks in its own window only after the hook returns (Codex), so the card says when.

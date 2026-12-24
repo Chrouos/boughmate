@@ -10,7 +10,89 @@ enum ApprovalCheck {
         checkRequests()
         try checkTranscript()
         try checkSocket()
+        checkSessions()
         print("Approval checks passed")
+    }
+
+    /// Requests as the socket brings them, to a controller that never opens its panel.
+    @MainActor
+    private static func checkSessions() {
+        let suite = "Boughmate.check." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = NotchController(defaults: defaults)
+        controller.sounds.isEnabled = false
+        controller.claudeNoticesEnabled = true
+        controller.codexNoticesEnabled = true
+        controller.approvalHookWaits = { _ in true }
+        var connection = 0
+        func ask(_ session: String, source: String = "claude", agent: String? = nil, call: String = "x") {
+            connection += 1
+            var info = ["kind": "PermissionRequest", "source": source, "session": session,
+                        "id": "\(session):\(connection)", "call": call]
+            info["agent"] = agent
+            controller.receiveApproval(ApprovalServer.Incoming(
+                connection: connection, info: info,
+                request: AgentApproval.Request(tool: "Bash", summary: call), wait: 60))
+        }
+        func event(_ kind: String, _ session: String, helpers: String? = nil) {
+            var info = ["kind": kind, "source": "claude", "session": session]
+            info["helpers"] = helpers
+            if kind == "Stop" { info["id"] = session + ":" + UUID().uuidString }
+            controller.handleAgentEvent(info)
+        }
+        func isAsking(_ key: String) -> Bool {
+            controller.agentSessions[key]?.state == .askedForApproval && controller.pendingApprovals[key] != nil &&
+                controller.notices.current?.sessionID == key && controller.notices.current?.kind == .approval
+        }
+
+        // A subagent in the background still waits when its agent's turn ends and a new one begins.
+        event("UserPromptSubmit", "a")
+        ask("a", agent: "h1")
+        event("Stop", "a", helpers: "h1,h2")
+        precondition(isAsking("claude:a") && controller.agentSessions["claude:a"]?.isAwaitingHelpers == true &&
+                     controller.notices.waiting.isEmpty, "the reply neither replaces nor settles the subagent's request")
+        event("UserPromptSubmit", "a")
+        precondition(isAsking("claude:a"), "nor does a new prompt")
+        event("Stop", "a", helpers: "h1")
+        controller.answerApproval(session: "claude:a", allow: true)
+        precondition(controller.agentSessions["claude:a"]?.state == .working && controller.notices.current == nil)
+        event("Stop", "a")
+        precondition(controller.notices.current?.kind == .reply, "the agent's last reply is announced")
+        controller.dismissNotice()
+
+        // Its subagent is back, or the agent itself asked: the end of the turn settles it.
+        for asker in ["h1", nil] {
+            event("UserPromptSubmit", "b")
+            ask("b", agent: asker)
+            event("Stop", "b", helpers: "h2")
+            precondition(controller.pendingApprovals.isEmpty && controller.agentSessions["claude:b"]?.state == .working &&
+                         controller.notices.current?.kind == .reply, "a request nobody waits on goes with the turn")
+            controller.dismissNotice()
+        }
+        // The hook already went back to the terminal, so the turn's end settles it too.
+        event("UserPromptSubmit", "c")
+        ask("c", agent: "h1")
+        controller.approvesInNotch = false
+        precondition(controller.pendingApprovals.isEmpty && controller.agentSessions["claude:c"]?.state == .askedForApproval)
+        controller.approvesInNotch = true
+        event("Stop", "c", helpers: "h1")
+        precondition(controller.agentSessions["claude:c"]?.state == .working && controller.notices.current?.kind == .reply)
+        controller.dismissNotice()
+
+        // Two calls side by side from one asker: the second takes the card and the first goes to the terminal.
+        ask("d", source: "codex", call: "one")
+        ask("d", source: "codex", call: "two")
+        precondition(controller.pendingApprovals["codex:d"]?.call == "two")
+        controller.answerApproval(session: "codex:d", allow: true)
+        precondition(controller.agentSessions["codex:d"]?.state == .askedForApproval && controller.notices.current?.kind == .approval,
+                     "the hand stays up for the call left in the terminal")
+        ask("d", source: "codex", call: "three")
+        controller.receiveReport(AgentReport(session: "codex:d", step: .resolved(helper: nil, call: "one")))
+        precondition(isAsking("codex:d"), "a result for one call leaves the other's buttons")
+        controller.receiveReport(AgentReport(session: "codex:d", step: .resolved(helper: nil, call: "three")))
+        precondition(controller.agentSessions["codex:d"]?.state == .working && controller.pendingApprovals.isEmpty &&
+                     controller.notices.current == nil)
     }
 
     private static func object(_ data: Data) -> [String: Any]? {

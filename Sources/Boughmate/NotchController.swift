@@ -257,10 +257,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if report.session.hasPrefix("codex:"), case .resolved = report.step { noteCodexTrust() }
         // Answered in the agent: its buttons go, and once nobody waits the hand and the notice too.
         guard wasAsking else { return }
-        let answered = pendingApprovals[report.session].flatMap { session.askers[$0.asker] == nil ? $0.asker : nil }
-        guard session.state == .working || answered != nil else { return }
-        if answered != nil { passPendingApproval(session: report.session) }
-        settleAnsweredApproval(session: report.session, asker: answered)
+        let answered = pendingApprovals[report.session].map { !session.isWaiting(asker: $0.asker, call: $0.call) } ?? false
+        guard session.state == .working || answered else { return }
+        if answered { passPendingApproval(session: report.session) }
+        settleAnsweredApproval(session: report.session)
     }
     var activeAgentSessions: Set<String> { Set(agentSessions.keys) }
     private var agentSessionExpiry: Task<Void, Never>?
@@ -419,7 +419,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         passPendingApproval(session: key)
         pendingApprovals[key] = PendingApproval(connection: incoming.connection, request: incoming.request,
-                                                asker: incoming.info["agent"] ?? "",
+                                                asker: incoming.info["agent"] ?? "", call: incoming.info["call"] ?? "",
                                                 deadline: .now.addingTimeInterval(incoming.wait),
                                                 handsOver: source == .codex)
         refreshNotice()
@@ -433,7 +433,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     func answerApproval(session key: String, allow: Bool) {
         guard let pending = pendingApprovals.removeValue(forKey: key) else { return }
         approvalServer?.reply(pending.connection, allow ? .allow : .deny)
-        settleAnsweredApproval(session: key, asker: pending.asker)
+        settleAnsweredApproval(session: key, answering: pending)
     }
 
     /// Opens the card with the whole request, for one a row has no room to show in full.
@@ -464,12 +464,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if !switchToAgent(appID: notice.appID, dismissing: notice) { dismissNotice() }
     }
 
-    private func settleAnsweredApproval(session key: String, asker: String?) {
+    /// `pending` is the request just answered, unless the session's own step already settled it.
+    private func settleAnsweredApproval(session key: String, answering pending: PendingApproval? = nil) {
         if var session = agentSessions[key] {
-            if let asker { session.answer(asker: asker) }
+            if let pending { session.answer(asker: pending.asker, call: pending.call) }
             session.lastEvent = .now
             agentSessions[key] = session
-            // Another subagent of the session still waits in the agent's window.
+            // Another request of the session still waits in the agent's window.
             if session.state == .askedForApproval { return refreshNotice() }
         }
         cancelNoticeExit()
@@ -482,7 +483,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         guard let (key, pending) = pendingApprovals.first(where: { $0.value.connection == connection }) else { return }
         pendingApprovals[key] = nil
         if answered {
-            settleAnsweredApproval(session: key, asker: pending.asker)
+            settleAnsweredApproval(session: key, answering: pending)
         } else {
             refreshNotice()
         }
@@ -745,7 +746,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     /// A hook event, arriving as news or with an approval request.
-    private func handleAgentEvent(_ info: [String: String]) {
+    func handleAgentEvent(_ info: [String: String]) {
         guard let rawKind = info["kind"] else { return }
         let source = info["source"].flatMap(NotchNotice.Source.init(rawValue:)) ?? .codex
         lastAgentEventDates[source] = .now
@@ -754,6 +755,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             name.isEmpty || name.count > NotchNotice.projectNameLimit ? nil : name
         }
         let appID = info["app"].flatMap { AgentApp.isValid($0) ? $0 : nil }
+        var keepsApproval = false
         if let session = info["session"], !session.isEmpty, session.utf8.count <= 256 {
             let key = source.rawValue + ":" + session
             switch rawKind {
@@ -761,7 +763,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 var session = AgentSession(id: key, source: source, project: project, appID: appID,
                                            state: .working, started: .now, lastEvent: .now)
                 // A new prompt while subagents work in the background leaves them at it.
-                if let earlier = agentSessions[key], earlier.isAwaitingHelpers { session.helpers = earlier.helpers }
+                if let earlier = agentSessions[key], earlier.isAwaitingHelpers { session.takeHelpers(from: earlier) }
                 session.animal = animal(for: project ?? key)
                 session.level = level(of: project)
                 questEvent = QuestEvent.roll()
@@ -802,14 +804,21 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 scheduleAgentSessionExpiry()
             default: break
             }
-            // Any later event from the session means the approval was answered or is no longer needed.
-            if rawKind != "PermissionRequest" {
+            // Any later event from the session means the approval was answered or is no longer needed,
+            // unless a subagent still in the background asked and its hook still waits for the notch.
+            if rawKind != "PermissionRequest", let pending = pendingApprovals[key],
+               agentSessions[key]?.isWaiting(asker: pending.asker, call: pending.call) == true {
+                keepsApproval = true
+            } else if rawKind != "PermissionRequest" {
                 passPendingApproval(session: key)
+                agentSessions[key]?.settleApprovals()
                 if notices.settleApproval(session: key) { refreshNotice() }
             }
         }
         guard let id = info["id"], !id.isEmpty, id.utf8.count <= 256,
               let kind = NotchNotice.Kind(hookEvent: rawKind), noticesEnabled(for: source) else { return }
+        // The reply would take the approval's place. The agent replies again once its subagents are back.
+        guard !keepsApproval else { return }
         receiveNotice(id: id, kind: kind, source: source, project: project, appID: appID)
     }
 
