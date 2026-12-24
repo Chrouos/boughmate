@@ -542,6 +542,7 @@
 "怪物圖鑑" = "Bestiary";
 "打敗 %d 次" = "Beaten ×%d";
 "還沒打敗過" = "Not beaten yet";
+"再 %d 輪升級" = "%d to level up";
 "貓頭鷹" = "Night Owl";
 "長耳兔" = "Long-Eared Rabbit";
 "營火狐狸" = "Campfire Fox";

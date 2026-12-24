@@ -344,7 +344,7 @@ struct NotchQuestView: View {
         if let animal = last?.animal ?? (controller.agentSessions.isEmpty && controller.wins.isEmpty ? "napBear" : nil) {
             let title = last.map { rested in
                 let level = rested.level.map { rested.leveledUp ? language.text("升級了") + " Lv.\($0)" : "Lv.\($0)" }
-                return [rested.title, language.text("做完了，在休息"), level]
+                return [rested.title, language.text("做完了，在休息"), level, controller.levelProgress(of: rested.project)]
                     .compactMap { $0 }.joined(separator: " · ")
             } ?? ""
             Button { controller.switchToAgent(appID: last?.appID) } label: {
@@ -418,12 +418,12 @@ struct NotchQuestView: View {
     private func says(_ session: AgentSession, timed: Bool) -> String {
         let doing = controller.agentDoing(session)
         guard timed else { return doing }
-        return [doing, AgentSession.elapsed(since: session.started, now: .now, language: language)]
-            .joined(separator: " · ")
+        return [doing, AgentSession.elapsed(since: session.started, now: .now, language: language), controller.levelProgress(of: session.project)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     private func says(_ win: QuestWin) -> String {
-        [language.format("打敗%@", language.text(win.foe.name)), win.session.level.map { "Lv.\($0)" }]
+        [language.format("打敗%@", language.text(win.foe.name)), win.session.level.map { "Lv.\($0)" }, controller.levelProgress(of: win.session.project)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -594,30 +594,60 @@ struct NotchQuestView: View {
     private func log(_ week: QuestLog.Week) -> some View {
         HStack(spacing: 8) {
             ForEach(week.ranked.prefix(Self.logLimit), id: \.name) { name, entry in
-                HStack(spacing: 8) {
-                    QuestSprite(controller: controller, animal: entry.animal, pose: .walk, size: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: name)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .truncationMode(.middle)
-                        HStack(spacing: 6) {
-                            Text(verbatim: language.format("%d 輪", entry.wins)).foregroundStyle(.white.opacity(0.75))
-                            Text(verbatim: entry.level > entry.from ? "Lv.\(entry.from) → \(entry.level)" : "Lv.\(entry.level)")
-                                .foregroundStyle(entry.level > entry.from ? Self.tint : .white.opacity(0.75))
-                        }
-                        .font(.system(size: 11).monospacedDigit())
-                    }
-                    Spacer(minLength: 0)
-                }
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity)
-                .frame(height: Self.logHeight - 6)
-                .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityElement(children: .combine)
+                card(name, entry)
             }
         }
         .frame(height: Self.logHeight, alignment: .top)
+    }
+
+    /// The bar along the bottom is the way from this level to the next, counted in finished turns.
+    private func card(_ name: String, _ entry: QuestLog.Entry) -> some View {
+        let turns = language.format("%d 輪", entry.wins)
+        let level = Text(verbatim: entry.level > entry.from ? "Lv.\(entry.from) → \(entry.level)" : "Lv.\(entry.level)")
+            .foregroundStyle(entry.level > entry.from ? Self.tint : .white.opacity(0.75))
+        let progress = controller.levelProgress(of: name) ?? ""
+        let share = QuestLevel.share(wins: controller.finishedTurns(of: name) ?? 0)
+        // On a narrow page the name needs its whole line, and the turns go beside the level if they fit.
+        let isWide = controller.agentsPageWidth >= 540
+        return HStack(spacing: 8) {
+            QuestSprite(controller: controller, animal: entry.animal, pose: .walk, size: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(verbatim: name).font(.system(size: 12, weight: .semibold, design: .rounded)).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if isWide {
+                        Text(verbatim: turns).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.75)).fixedSize()
+                    }
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        level
+                        Spacer(minLength: 0)
+                        Text(verbatim: isWide ? progress : turns).foregroundStyle(.white.opacity(0.6))
+                    }
+                    level
+                }
+                .font(.system(size: 11).monospacedDigit())
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.logHeight - 6)
+        .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(alignment: .bottom) {
+            GeometryReader { geometry in
+                Capsule().fill(.white.opacity(0.14))
+                Capsule().fill(Self.tint).frame(width: max(share > 0 ? 3 : 0, geometry.size.width * share))
+            }
+            .frame(height: 3)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 5)
+        }
+        .help([name, turns, "Lv.\(entry.level)", progress].joined(separator: " · "))
+        .accessibilityElement()
+        .accessibilityLabel([name, turns, "Lv.\(entry.level)", progress].joined(separator: " · "))
     }
 }
 
@@ -633,7 +663,7 @@ private struct AgentDescription: ViewModifier {
         content
             .accessibilityLabel([session.title, session.source.fullName, win == nil ? controller.agentDoing(session) : language.text("做完了"),
                                  AgentSession.elapsed(since: session.started, now: .now, language: language),
-                                 session.level.map { "Lv.\($0)" }]
+                                 session.level.map { "Lv.\($0)" }, controller.levelProgress(of: session.project)]
                 .compactMap { $0 }.joined(separator: " · ")
                 + (session.helpers.isEmpty ? "" : " · " + language.format("%d 隻一起做", session.helpers.count + 1)))
             .accessibilityHint(app.map { language.format("切換到 %@", $0.localizedName ?? $0.bundleIdentifier ?? "") } ?? "")
@@ -819,6 +849,11 @@ extension NotchController {
     }
 
     var animatesAgents: Bool { motion != .off && isPanelInSight }
+
+    /// "再 3 輪升級", from the finished turns saved for the project. Nothing says how far a turn has come.
+    func levelProgress(of project: String?) -> String? {
+        finishedTurns(of: project).map { settingsLanguage.format("再 %d 輪升級", QuestLevel.turnsLeft(wins: $0)) }
+    }
 
     func agentDoing(_ session: AgentSession) -> String {
         let language = settingsLanguage
