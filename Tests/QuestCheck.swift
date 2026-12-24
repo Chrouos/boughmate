@@ -531,5 +531,18 @@ enum QuestCheck {
             controller.expireWins(now: .distantFuture)
             precondition(NotchQuestView.contentHeight(controller) == celebrating, "\(width) pt: the page does not jump when the celebration ends")
         }
+
+        for width in stride(from: 320, through: 1400, by: 20) {
+            guard let shelf = BestiaryLayout(width: CGFloat(width)) else {
+                precondition(width < 340, "\(width) pt: room for the bestiary")
+                continue
+            }
+            precondition(shelf.rows.flatMap { $0 } == Foe.allCases, "every kind is there, once")
+            for foe in Foe.allCases { precondition(CGFloat(foe.art.width) * shelf.unit <= shelf.cell, "\(width) pt: \(foe) keeps to its cell") }
+            let height = BestiaryLayout.titleHeight + CGFloat(shelf.rows.count) * shelf.rowHeight
+            precondition(height <= QuestLayout.height - QuestLayout.horizon, "\(width) pt: it stays in the field")
+            precondition(CGFloat(shelf.columns) * shelf.cell <= CGFloat(width) - QuestLayout.campWidth, "\(width) pt: and out of the camp")
+        }
+        precondition(BestiaryLayout(width: 600)?.rows.count == 1 && BestiaryLayout(width: 480)?.rows.count == 2)
     }
 }

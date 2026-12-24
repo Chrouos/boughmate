@@ -122,6 +122,13 @@ struct NotchQuestView: View {
         let sessions = controller.agentSessions, wins = Self.celebrated(controller)
         return ZStack(alignment: .topLeading) {
             Color.clear
+            // Once the last celebration is over, the monsters line up where the fights were.
+            if sessions.isEmpty, wins.isEmpty, let shelf = BestiaryLayout(width: layout.width) {
+                BestiaryView(bestiary: controller.bestiary, layout: shelf, language: language)
+                    .padding(.trailing, BestiaryLayout.margin)
+                    .padding(.bottom, 6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
             sleeper
             // Whoever stands further away is drawn first.
             ForEach(layout.places.sorted { $0.y < $1.y }) { place in
