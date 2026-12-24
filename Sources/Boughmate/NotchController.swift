@@ -1330,7 +1330,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// When a Claude Code window resets, so the summary redraws then and drops the stale reading.
     var compactAIResetDates: [Date] {
         (claudeUsage?.windows ?? []).compactMap { $0.resetsAt.map(Date.init(timeIntervalSince1970:)) }
-            .filter { $0 > .now }.sorted()
+            .filter { $0 > .now }
     }
 
     /// Codex is asked for its quota only while the collapsed summary shows it and someone can read it.

@@ -27,6 +27,13 @@ extension TimelineSchedule where Self == SteadySchedule {
     }
 }
 
+extension TimelineSchedule where Self == ExplicitTimelineSchedule<[Date]> {
+    /// Draws again at each of these moments. SwiftUI draws nothing new for the first and the last date of an
+    /// explicit schedule, so one before and one after make every moment count. What is drawn has to read the
+    /// clock itself, since until the first moment it is given the distant past.
+    static func moments(_ dates: [Date]) -> Self { .explicit([.distantPast] + dates.sorted() + [.distantFuture]) }
+}
+
 /// A `TimelineView` for quarter-second steps and shorter. SwiftUI wakes with the display for any
 /// timeline stepping that fast, about a hundred times a second however rarely it redraws; a sleep
 /// between steps wakes only for the step.

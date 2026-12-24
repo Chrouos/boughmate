@@ -1054,11 +1054,9 @@ struct NotchView: View {
                 .allowsHitTesting(false)
         } else if controller.showsStatusSummary {
             // Redraws only when a Claude Code window resets, so an expired reading leaves on time.
-            TimelineView(.explicit(controller.compactAIResetDates)) { context in
+            TimelineView(.moments(controller.compactAIResetDates)) { context in
                 var readings = controller.compactAIReadings
-                // The schedule only triggers the redraw: before its first entry SwiftUI may report
-                // a future date, which would drop a window that has not reset yet.
-                let _ = readings.now = min(context.date, .now)
+                let _ = readings.now = max(context.date, .now)
                 CompactStatusPreview(status: controller.systemStatus,
                                      layout: controller.compactStatusLayout,
                                      cameraInset: controller.cameraInset,

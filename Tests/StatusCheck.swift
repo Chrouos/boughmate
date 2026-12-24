@@ -225,6 +225,7 @@ enum StatusCheck {
 
         checkPetGround()
         try await checkPetMood()
+        try await checkQuotaLeavesOnReset()
     }
 
     /// A pet that starts to cheer, or is poked, stays on the ground it stood on, and jumps up from there.
@@ -358,5 +359,61 @@ enum StatusCheck {
         try await settle(cheer / 2 + 1)
         precondition(!mood.wantsToCheer(), "and it cheers once")
         controller.dismissNotice()
+    }
+
+    /// Claude Code reports its limits only while it is used, so the collapsed bar has to drop a reading by
+    /// itself when its window resets. The bar in a window that is never shown looks like one opened then.
+    @MainActor
+    private static func checkQuotaLeavesOnReset() async throws {
+        let suite = "Boughmate.check.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set([CompactStatusMetric.claude.rawValue], forKey: "notch.compactStatusMetrics")
+        let controller = NotchController(defaults: defaults)
+        controller.compactContent = .status
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let start = Date.now, resets = [2.0, 4.0].map { start.addingTimeInterval($0) }
+        try ClaudeUsage.save(ClaudeUsage.Snapshot(updatedAt: start, windows: [
+            AIUsageWindow(usedPercent: 88, windowDurationMins: 300, resetsAt: resets[0].timeIntervalSince1970),
+            AIUsageWindow(usedPercent: 34, windowDurationMins: 10_080, resetsAt: resets[1].timeIntervalSince1970)
+        ]), at: file)
+        controller.claudeUsageFile = file
+        controller.reloadClaudeUsage()
+        precondition(controller.showsStatusSummary && controller.claudeUsage?.windows.count == 2)
+
+        func open() -> NSWindow {
+            let frame = NSRect(x: 0, y: 0, width: 300, height: 60)
+            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: NotchView(controller: controller))
+            return window
+        }
+        func picture(_ window: NSWindow) async throws -> Data {
+            let view = window.contentView!
+            for _ in 0..<8 {
+                view.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            return bitmap.tiffRepresentation!
+        }
+        let bar = open()
+        defer { bar.close() }
+        var pictures = [try await picture(bar)]
+        for (index, reset) in resets.enumerated() {
+            precondition(Date.now < reset, "the reading was drawn before its reset")
+            try await Task.sleep(for: .seconds(reset.timeIntervalSinceNow + 0.3))
+            // First, since a bar that opens reads the file again, and that draws every bar anew.
+            let own = try await picture(bar)
+            let later = open()
+            defer { later.close() }
+            let fresh = try await picture(later)
+            pictures.append(own)
+            precondition(own == fresh, "reset \(index + 1) of 2: the expired reading left the bar")
+        }
+        precondition(Set(pictures).count == 3, "88%, then 34%, then nothing")
+        print("PASS an expired Claude Code reading leaves the collapsed bar when its window resets")
     }
 }

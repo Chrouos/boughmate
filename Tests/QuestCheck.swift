@@ -651,13 +651,13 @@ enum QuestCheck {
         let quest = Quest(), controller = quest.controller
         defer { quest.forget() }
         func points(moves: Bool = true) -> [Date] { NotchQuestView.turningPoints(controller, NotchQuestView.layout(controller), moves: moves) }
-        precondition(points() == [.distantPast, .distantFuture], "an empty field waits for nobody")
+        precondition(points().isEmpty, "an empty field waits for nobody")
         quest.send("UserPromptSubmit", "a")
         quest.finish("b")
         let win = controller.wins[0], place = NotchQuestView.layout(controller).places.first { $0.id == "claude:a" }!
         let walk = controller.agentSessions["claude:a"]!.walk(to: place.spot)!
-        precondition(points() == [.distantPast] + [walk.ends, win.turns, win.home].sorted() + [.distantFuture])
-        precondition(points(moves: false) == [.distantPast, .distantFuture], "still pictures are complete from the start")
+        precondition(points() == [walk.ends, win.turns, win.home].sorted())
+        precondition(points(moves: false).isEmpty, "still pictures are complete from the start")
         // Whoever asks stands in its place at once, so its name and its question do too.
         quest.send("PermissionRequest", "a")
         precondition(controller.agentSessions["claude:a"]!.walk(to: place.spot) == nil)

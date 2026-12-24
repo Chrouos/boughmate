@@ -98,7 +98,7 @@ struct NotchQuestView: View {
                 everyone
             } else {
                 // Drawn again when someone arrives or leaves; the walking itself needs no drawing.
-                TimelineView(.explicit(Self.turningPoints(controller, layout, moves: moves))) { context in
+                TimelineView(.moments(Self.turningPoints(controller, layout, moves: moves))) { context in
                     field(layout, now: max(context.date, .now))
                 }
             }
@@ -125,13 +125,12 @@ struct NotchQuestView: View {
 
     // MARK: The field
 
-    /// When someone reaches its place, turns for home, or takes the bed. SwiftUI draws nothing new for the
-    /// first and the last date of a schedule, so one before and one after make every point in between count.
+    /// When someone reaches its place, turns for home, or takes the bed.
     @MainActor
     static func turningPoints(_ controller: NotchController, _ layout: QuestLayout, moves: Bool) -> [Date] {
-        guard moves else { return [.distantPast, .distantFuture] }
+        guard moves else { return [] }
         let arrivals = layout.places.compactMap { place in controller.agentSessions[place.id]?.walk(to: place.spot)?.ends }
-        return [.distantPast] + (arrivals + celebrated(controller).flatMap { [$0.turns, $0.home] }).sorted() + [.distantFuture]
+        return (arrivals + celebrated(controller).flatMap { [$0.turns, $0.home] }).sorted()
     }
 
     private func field(_ layout: QuestLayout, now: Date) -> some View {
