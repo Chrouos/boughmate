@@ -3,7 +3,7 @@ import SwiftUI
 /// What fits in the collapsed bar beside the fight. The fighters always show; the names join them
 /// once there is room to read them.
 struct CompactBattleLayout: Equatable {
-    private static let textRoom: CGFloat = 76
+    private static let textRoom: CGFloat = 80
     private static let minimumTextWidth: CGFloat = 40
 
     let cameraWidth: CGFloat
@@ -66,24 +66,23 @@ struct CompactBattleView: View {
                 let side = max(0, (geometry.size.width - controller.cameraWidth) / 2)
                 let height = geometry.size.height
                 let text = CompactBattleLayout.showsText(height: height) ? CompactBattleLayout.textWidth(side: side, height: height) : nil
-                SteadyTimeline(every: 0.4, paused: scene != .fighting || !moves) { date in
-                    let step = scene == .fighting && moves ? abs(Int(date.timeIntervalSinceReferenceDate / 0.4)) % 4 : 0
+                HStack(spacing: 0) {
                     HStack(spacing: 0) {
-                        HStack(spacing: 0) {
-                            if let text { name(shown, others: max(0, sessions.count - 1), height: height).frame(width: text, alignment: .leading) }
-                            hero(shown, scene: scene, step: step, height: height)
-                        }
-                        .padding(.leading, text == nil ? CompactBattleLayout.edge : 12)
-                        .frame(width: side)
-                        Color.clear.frame(width: controller.cameraWidth)
-                        HStack(spacing: 0) {
-                            foe(shown, scene: scene, step: step, height: height)
-                            if let text { doing(shown, scene: scene).frame(width: text, alignment: .leading) }
-                        }
-                        .padding(.trailing, text == nil ? CompactBattleLayout.edge : 12)
-                        .frame(width: side)
+                        if let text { name(shown, others: max(0, sessions.count - 1), height: height).frame(width: text, alignment: .leading) }
+                        hero(shown, scene: scene, height: height)
                     }
+                    .padding(.leading, text == nil ? CompactBattleLayout.edge : 12)
+                    .frame(width: side)
+                    Color.clear.frame(width: controller.cameraWidth)
+                    HStack(spacing: 0) {
+                        foe(shown, scene: scene, height: height)
+                        if let text { doing(shown, scene: scene).padding(.leading, 5).frame(width: text, alignment: .leading) }
+                    }
+                    .padding(.trailing, text == nil ? CompactBattleLayout.edge : 12)
+                    .frame(width: side)
                 }
+                .animation(moves ? .easeInOut(duration: 0.25) : nil, value: scene)
+                .animation(moves ? .easeInOut(duration: 0.25) : nil, value: shown.id)
             }
             .foregroundStyle(.white)
             .accessibilityElement()
@@ -147,71 +146,69 @@ struct CompactBattleView: View {
 
     // MARK: The fight
 
-    /// Steps: ready, strike, the blow lands, back.
-    private func hero(_ session: AgentSession, scene: Scene, step: Int, height: CGFloat) -> some View {
+    private func hero(_ session: AgentSession, scene: Scene, height: CGFloat) -> some View {
         let size = CompactBattleLayout.animalSize(height: height)
         let unit = CompactBattleLayout.unit(height: height, rows: 18, columns: 1)
-        let reach = size + 3 * unit
         let pose: NotchPetPose = scene == .asking ? .poke : session.isAwaitingHelpers ? .sleep : .walk
+        let strikes = scene == .fighting && !session.isAwaitingHelpers
         return ZStack(alignment: .bottomLeading) {
-            QuestSprite(controller: controller, animal: session.animal, pose: pose, size: size,
-                        tint: scene == .asking ? StatusTone.warning.tint : nil, holdsStill: true)
-                .offset(x: step == 1 ? size / 8 : 0, y: step == 1 ? -size / 14 : 0)
-            if scene == .fighting, !session.isAwaitingHelpers {
-                Canvas { drawing, canvas in
-                    let floor = canvas.height
-                    Weapon(session.activity?.kind).art.draw(in: drawing, x: reach + (step == 1 ? 4 : 0) * unit,
-                                                            y: floor - (step == 1 ? 1 : 4) * unit, unit: unit)
-                    if step == 1 {
-                        // The swing leaves for the other side.
-                        for (x, y) in [(5, 13), (3, 11), (2, 8), (3, 5), (5, 3)] as [(CGFloat, CGFloat)] {
-                            drawing.fill(Path(CGRect(x: canvas.width - x * unit, y: floor - y * unit, width: unit * 1.5, height: unit * 1.5)),
-                                         with: .color(Self.spark))
-                        }
-                    }
+            Color.clear
+            MovingSprite(key: [AnyHashable(session.animal), "\(pose)"], motion: scene == .levelUp ? .cheer(size) : .lunge(size),
+                         moves: moves && (strikes || scene == .levelUp)) {
+                QuestSprite(controller: controller, animal: session.animal, pose: pose, size: size,
+                            tint: scene == .asking ? StatusTone.warning.tint : nil, holdsStill: true)
+            }
+            if strikes {
+                let weapon = Weapon(session.activity?.kind)
+                MovingSprite(key: [AnyHashable("\(weapon)"), unit], motion: .swing(size), moves: moves) {
+                    PixelSprite(art: weapon.art, unit: unit)
                 }
+                .offset(x: size + 3 * unit - CGFloat(weapon.art.width) * unit / 2, y: -4 * unit)
+                .transition(.opacity)
+                MovingSprite(key: unit, motion: .slash(size), moves: moves, isEffect: true) { PixelSprite(art: .slash, unit: unit) }
+                    .offset(x: size + 6 * unit, y: -3 * unit)
             } else if scene == .asking {
                 Text(verbatim: "!")
                     .font(.system(size: size * 0.7, weight: .black, design: .rounded))
                     .foregroundStyle(StatusTone.warning.tint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     .padding(.trailing, 5)
+                    .transition(.scale.combined(with: .opacity))
             }
         }
         .frame(width: CompactBattleLayout.fightWidth(height: height), height: size, alignment: .bottomLeading)
-        .clipped()
     }
 
-    private static let spark = Color(red: 1, green: 0.91, blue: 0.59)
-
-    @ViewBuilder
-    private func foe(_ session: AgentSession, scene: Scene, step: Int, height: CGFloat) -> some View {
-        Group {
+    private func foe(_ session: AgentSession, scene: Scene, height: CGFloat) -> some View {
+        let size = CompactBattleLayout.animalSize(height: height)
+        return ZStack {
             switch scene {
             case .thinking:
-                Campfire(burns: moves).scaleEffect(CompactBattleLayout.animalSize(height: height) / 34)
+                Campfire(burns: moves).scaleEffect(size / 34).transition(.opacity)
             case .levelUp:
-                Image(systemName: "star.fill")
-                    .font(.system(size: CompactBattleLayout.animalSize(height: height) * 0.62))
-                    .foregroundStyle(NotchQuestView.tint)
+                MovingSprite(key: size, motion: .cheer(size), moves: moves) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: size * 0.62))
+                        .foregroundStyle(NotchQuestView.tint)
+                }
+                .transition(.scale.combined(with: .opacity))
             case .fighting, .asking:
-                Canvas { drawing, canvas in
-                    let foe = Foe.pick(for: session, isBoss: !session.helpers.isEmpty)
-                    let unit = CompactBattleLayout.unit(height: height, rows: foe.art.rows.count, columns: foe.art.width)
-                    let hit = step == 2
-                    foe.art.draw(in: drawing, x: canvas.width / 2 + (hit ? 3 : 0), y: canvas.height, unit: unit,
-                                 lift: foe.flies && step % 2 == 0 ? min(2, unit) : 0)
-                    if hit {
-                        let left = canvas.width / 2 - CGFloat(foe.art.width) * unit / 2 + 2, middle = canvas.height * 0.55
-                        for (x, y) in [(0, 0), (-2, -3), (2, -4), (-2, 3), (2, 4), (4, 0)] as [(CGFloat, CGFloat)] {
-                            drawing.fill(Path(CGRect(x: left + x * 1.5, y: middle + y * 1.5, width: 2, height: 2)), with: .color(Self.spark))
-                        }
+                let foe = Foe.pick(for: session, isBoss: !session.helpers.isEmpty), art = foe.art
+                let unit = CompactBattleLayout.unit(height: height, rows: art.rows.count, columns: art.width)
+                let fights = moves && scene == .fighting
+                ZStack(alignment: .bottom) {
+                    Color.clear
+                    MovingSprite(key: [AnyHashable("\(foe)"), unit], motion: .recoil(size, flies: foe.flies), moves: fights) {
+                        PixelSprite(art: art, unit: unit)
                     }
+                    MovingSprite(key: size, motion: .burst, moves: fights, isEffect: true) { PixelSprite(art: .sparks, unit: max(1, size / 20)) }
+                        .offset(x: -CGFloat(art.width) * unit / 2 + 2, y: -size * 0.25)
                 }
                 .opacity(scene == .asking ? 0.55 : 1)
+                .transition(.opacity)
             }
         }
-        .frame(width: CompactBattleLayout.fightWidth(height: height), height: CompactBattleLayout.animalSize(height: height))
+        .frame(width: CompactBattleLayout.fightWidth(height: height), height: size)
     }
 
     // MARK: Words

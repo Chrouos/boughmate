@@ -113,7 +113,7 @@ enum Weapon: Equatable {
     }
 }
 
-/// The monster and the weapon between it and the agent, in two steps: raise, strike.
+/// The monster and the weapon between it and the agent.
 struct Duel: View {
     let foe: Foe
     /// A party's boss breathes fire instead.
@@ -123,31 +123,37 @@ struct Duel: View {
     let fights: Bool
 
     var body: some View {
-        SteadyTimeline(every: 0.5, paused: !fights) { date in
-            let strikes = fights && Int(date.timeIntervalSinceReferenceDate / 0.5) % 2 != 0
-            Canvas { drawing, size in
-                let unit: CGFloat = isBack ? 1.5 : 2, floor = size.height
-                foe.art.draw(in: drawing, x: foeOffset + (strikes ? unit : 0), y: floor, unit: unit,
-                             lift: (foe.flies ? 6 : 0) + (strikes && foe != .dragon ? unit : 0))
-                if let weapon {
-                    weapon.art.draw(in: drawing, x: (isBack ? 21 : 26) + (strikes ? unit * 2 : 0), y: floor - unit * (strikes ? 3 : 5), unit: unit)
-                    if strikes {
-                        for (x, y) in [(0, 0), (3, -3), (3, 3), (-2, -4)] as [(CGFloat, CGFloat)] {
-                            let spark = CGRect(x: foeOffset - 9 * unit + x * unit, y: floor - 9 * unit + y * unit, width: unit, height: unit)
-                            drawing.fill(Path(spark), with: .color(rgb(255, 232, 150)))
-                        }
-                    }
-                } else if strikes {
-                    for (x, y, wide) in [(0, 0, 3), (-4, 1, 3), (-7, 0, 2)] as [(CGFloat, CGFloat, CGFloat)] {
-                        let flame = CGRect(x: foeOffset - 30 + x * unit, y: floor - 19 + y * unit, width: wide * unit, height: 2 * unit)
-                        drawing.fill(Path(flame), with: .color(x == 0 ? rgb(255, 230, 140) : rgb(250, 146, 60)))
-                    }
+        let unit: CGFloat = isBack ? 1.5 : 2, art = foe.art
+        let width = CGFloat(art.width) * unit, reach = unit * 14
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+            MovingSprite(key: [AnyHashable("\(foe)"), unit], motion: .recoil(reach, flies: foe.flies), moves: fights) {
+                PixelSprite(art: art, unit: unit)
+            }
+            .offset(x: foeOffset - width / 2, y: foe.flies ? -6 : 0)
+            if let weapon {
+                let held = CGFloat(weapon.art.width) * unit
+                MovingSprite(key: [AnyHashable("\(weapon)"), unit], motion: .swing(reach), moves: fights) {
+                    PixelSprite(art: weapon.art, unit: unit)
                 }
+                .offset(x: (isBack ? 21 : 26) - held / 2, y: -unit * 5)
+                MovingSprite(key: unit, motion: .burst, moves: fights, isEffect: true) { PixelSprite(art: .sparks, unit: unit) }
+                    .offset(x: foeOffset - 13 * unit, y: -unit * 4)
+            } else {
+                MovingSprite(key: unit, motion: .breath, moves: fights, isEffect: true) { PixelSprite(art: .flame, unit: unit) }
+                    .offset(x: foeOffset - 48, y: -14)
             }
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
+}
+
+extension PixelArt {
+    private static let hot: [Character: Color] = ["w": rgb(255, 250, 220), "y": rgb(255, 232, 150), "o": rgb(250, 146, 60)]
+    static let sparks = PixelArt(rows: ["y..y..y", ".y...y.", "...w...", "y.www.y", "...w...", ".y...y.", "y..y..y"], colors: hot)
+    static let slash = PixelArt(rows: ["yy...", ".yy..", "..wy.", "..wwy", "..wwy", "..wwy", "..wy.", ".yy..", "yy..."], colors: hot)
+    static let flame = PixelArt(rows: ["...oo..oo.", ".ooyyooyyo", "ooyywwyywy", ".ooyyooyyo", "...oo..oo."], colors: hot)
 }
 
 /// Green crosses rising from whoever recovers at the tent.
