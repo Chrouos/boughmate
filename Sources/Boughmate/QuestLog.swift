@@ -54,7 +54,7 @@ struct QuestLog: Codable, Equatable {
         entry.level = level
         entry.time = (entry.time ?? TurnTime()) + time
         week.projects[project] = entry
-        if let day = Self.day(date, calendar) { week.days = (week.days ?? [:]).merging([day: time], uniquingKeysWith: +) }
+        week.days = (week.days ?? [:]).merging([Self.day(date, calendar): time], uniquingKeysWith: +)
         latest = week
     }
 
@@ -72,7 +72,8 @@ struct QuestLog: Codable, Equatable {
         calendar.dateInterval(of: .weekOfYear, for: date)?.start
     }
 
-    private static func day(_ date: Date, _ calendar: Calendar) -> Int? {
-        weekStart(date, calendar).flatMap { calendar.dateComponents([.day], from: $0, to: calendar.startOfDay(for: date)).day }
+    /// By the weekday's name: a week can begin with a day of 23 hours, so counting hours would be a day off.
+    private static func day(_ date: Date, _ calendar: Calendar) -> Int {
+        (calendar.component(.weekday, from: date) - calendar.firstWeekday + 7) % 7
     }
 }
