@@ -62,28 +62,17 @@ struct CompactBattleView: View {
         let shown = working?.state == .askedForApproval ? working : controller.levelUp ?? working
         if let shown {
             let scene = Self.scene(shown, levelUp: controller.levelUp, thinks: controller.isThinking(shown))
-            GeometryReader { geometry in
-                let side = max(0, (geometry.size.width - controller.cameraWidth) / 2)
-                let height = geometry.size.height
-                let text = CompactBattleLayout.showsText(height: height) ? CompactBattleLayout.textWidth(side: side, height: height) : nil
-                HStack(spacing: 0) {
-                    HStack(spacing: 0) {
-                        if let text { name(shown, others: max(0, sessions.count - 1), height: height).frame(width: text, alignment: .leading) }
-                        hero(shown, scene: scene, height: height)
-                    }
-                    .padding(.leading, text == nil ? CompactBattleLayout.edge : 12)
-                    .frame(width: side)
-                    Color.clear.frame(width: controller.cameraWidth)
-                    HStack(spacing: 0) {
-                        foe(shown, scene: scene, height: height)
-                        if let text { doing(shown, scene: scene).padding(.leading, 5).frame(width: text, alignment: .leading) }
-                    }
-                    .padding(.trailing, text == nil ? CompactBattleLayout.edge : 12)
-                    .frame(width: side)
-                }
-                .animation(moves ? .easeInOut(duration: 0.25) : nil, value: scene)
-                .animation(moves ? .easeInOut(duration: 0.25) : nil, value: shown.id)
+            row { height in
+                name(shown, others: max(0, sessions.count - 1), height: height)
+            } hero: { height in
+                hero(shown, scene: scene, height: height)
+            } foe: { height in
+                foe(shown, scene: scene, height: height)
+            } words: { _ in
+                doing(shown, scene: scene)
             }
+            .animation(moves ? .easeInOut(duration: 0.25) : nil, value: scene)
+            .animation(moves ? .easeInOut(duration: 0.25) : nil, value: shown.id)
             .foregroundStyle(.white)
             .accessibilityElement()
             .accessibilityLabel([shown.source.fullName, shown.title, says(shown, scene)].joined(separator: " · "))
@@ -98,48 +87,54 @@ struct CompactBattleView: View {
         let log = controller.questLog.shown()
         let summary = log.map { language.format($0.isLast ? "上週完成 %d 輪" : "本週完成 %d 輪", $0.week.wins) }
             ?? language.text("休息中")
-        return GeometryReader { geometry in
-            let side = max(0, (geometry.size.width - controller.cameraWidth) / 2)
-            let height = geometry.size.height, size = CompactBattleLayout.animalSize(height: height)
-            let fight = CompactBattleLayout.fightWidth(height: height)
-            let text = CompactBattleLayout.showsText(height: height) ? CompactBattleLayout.textWidth(side: side, height: height) : nil
-            HStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    if let text {
-                        Group {
-                            if let last {
-                                name(last, others: 0, height: height)
-                            } else {
-                                Text(language.text("營地")).font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(NotchQuestView.tint)
-                            }
-                        }
-                            .frame(width: text, alignment: .leading)
-                    }
-                    QuestSprite(controller: controller, animal: last?.animal ?? "napBear", pose: .sleep, size: size, holdsStill: true)
-                        .frame(width: fight, height: size)
-                }
-                .padding(.leading, text == nil ? CompactBattleLayout.edge : 12)
-                .frame(width: side)
-                Color.clear.frame(width: controller.cameraWidth)
-                HStack(spacing: 0) {
-                    Campfire(burns: false).scaleEffect(size / 34).frame(width: fight, height: size)
-                    if let text {
-                        Text(verbatim: summary)
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.8))
-                            .lineLimit(CompactBattleLayout.showsLevel(height: height) ? 2 : 1)
-                            .frame(width: text, alignment: .leading)
-                    }
-                }
-                .padding(.trailing, text == nil ? CompactBattleLayout.edge : 12)
-                .frame(width: side)
+        return row { height in
+            if let last {
+                name(last, others: 0, height: height)
+            } else {
+                Text(language.text("營地")).font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(NotchQuestView.tint)
             }
-            .frame(maxHeight: .infinity)
+        } hero: { height in
+            QuestSprite(controller: controller, animal: last?.animal ?? "napBear", pose: .sleep,
+                        size: CompactBattleLayout.animalSize(height: height), holdsStill: true)
+        } foe: { height in
+            Campfire(burns: false).scaleEffect(CompactBattleLayout.animalSize(height: height) / 34)
+        } words: { height in
+            Text(verbatim: summary)
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundStyle(.white.opacity(0.8))
+                .lineLimit(CompactBattleLayout.showsLevel(height: height) ? 2 : 1)
         }
         .foregroundStyle(.white)
         .accessibilityElement()
         .accessibilityLabel([last?.title ?? language.text("營地"), summary].joined(separator: " · "))
+    }
+
+    /// Words and a fighter on each side of the camera; the words go when there is no room for them.
+    private func row(@ViewBuilder name: @escaping (CGFloat) -> some View, @ViewBuilder hero: @escaping (CGFloat) -> some View,
+                     @ViewBuilder foe: @escaping (CGFloat) -> some View, @ViewBuilder words: @escaping (CGFloat) -> some View) -> some View {
+        GeometryReader { geometry in
+            let height = geometry.size.height, side = max(0, (geometry.size.width - controller.cameraWidth) / 2)
+            let text = CompactBattleLayout.showsText(height: height) ? CompactBattleLayout.textWidth(side: side, height: height) : nil
+            let margin = text == nil ? CompactBattleLayout.edge : 12
+            let fight = CompactBattleLayout.fightWidth(height: height), size = CompactBattleLayout.animalSize(height: height)
+            HStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    if let text { name(height).frame(width: text, alignment: .leading) }
+                    hero(height).frame(width: fight, height: size)
+                }
+                .padding(.leading, margin)
+                .frame(width: side)
+                Color.clear.frame(width: controller.cameraWidth)
+                HStack(spacing: 0) {
+                    foe(height).frame(width: fight, height: size)
+                    if let text { words(height).padding(.leading, 5).frame(width: text, alignment: .leading) }
+                }
+                .padding(.trailing, margin)
+                .frame(width: side)
+            }
+            .frame(maxHeight: .infinity)
+        }
     }
 
     private var moves: Bool { controller.animatesAgents && !reduceMotion }
@@ -176,7 +171,6 @@ struct CompactBattleView: View {
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        .frame(width: CompactBattleLayout.fightWidth(height: height), height: size, alignment: .bottomLeading)
     }
 
     private func foe(_ session: AgentSession, scene: Scene, height: CGFloat) -> some View {
@@ -208,7 +202,6 @@ struct CompactBattleView: View {
                 .transition(.opacity)
             }
         }
-        .frame(width: CompactBattleLayout.fightWidth(height: height), height: size)
     }
 
     // MARK: Words
