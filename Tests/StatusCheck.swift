@@ -260,13 +260,13 @@ enum StatusCheck {
         mood.cheered()
         precondition(!mood.wantsToCheer(at: finished), "it cheers once")
 
-        try checkPetFollowsAgents()
+        try await checkPetFollowsAgents()
         print("PASS the pet stays awake after work, mail and pokes, and cheers finished turns once")
     }
 
     /// What the agents' hook events make of the pet.
     @MainActor
-    private static func checkPetFollowsAgents() throws {
+    private static func checkPetFollowsAgents() async throws {
         let suite = "Boughmate.check.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -300,9 +300,31 @@ enum StatusCheck {
         send("UserPromptSubmit")
         send("Stop", id: "s:t1")
         precondition(controller.notices.mail?.kind == .reply && mood.isBusy && mood.wantsToCheer())
+
+        // The badge itself, in a window that is never shown.
+        let pet = controller.petCatalog.pets.first { $0.id == NotchController.defaultPetID }!
+        let host = NSHostingView(rootView: NotchPetBadge(controller: controller, status: controller.systemStatus,
+                                                         diameter: 40, theme: controller.backgroundTheme, pet: pet))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless],
+                              backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        let cheer = pet.motion(.cheer)!.duration(for: .cheer)
+        func settle(_ seconds: Double) async throws {
+            for _ in 0..<Int(seconds / 0.05) {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .seconds(0.05))
+            }
+        }
+        try await settle(cheer + 0.5)
+        precondition(mood.wantsToCheer(), "the cheer waits while the pet carries the letter")
         controller.openNotice()
-        precondition(controller.notices.mail == nil && !mood.isBusy && mood.isAwake && mood.wantsToCheer(),
-                     "an opened letter leaves it awake, with a cheer to give")
+        precondition(controller.notices.mail == nil && !mood.isBusy && mood.isAwake, "an opened letter leaves it awake")
+        try await settle(cheer / 2)
+        precondition(mood.wantsToCheer(), "it is cheering")
+        try await settle(cheer / 2 + 1)
+        precondition(!mood.wantsToCheer(), "and it cheers once")
         controller.dismissNotice()
     }
 }
