@@ -131,13 +131,15 @@ final class SystemStatus: ObservableObject {
         if active {
             sample()
             sampling = Task { [weak self] in
-                // CPU and network need two samples, so the second comes soon.
-                var wait = Duration.milliseconds(300)
+                // CPU and network need two samples, so the second comes soon. macOS may answer with the same CPU
+                // counts for up to a second, so a few more follow until they have changed.
+                var wait = Duration.milliseconds(300), soon = 5
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: wait) } catch { return }
                     guard !Task.isCancelled, let self else { return }
                     self.sample()
-                    wait = .seconds(2)
+                    soon -= 1
+                    if self.lastCPUUsage != nil || soon == 0 { wait = .seconds(2) }
                 }
             }
         } else {
