@@ -227,7 +227,8 @@ struct NotchTreehouseView: View {
             if doing || pointed != nil || hovered == session.id || session.state == .askedForApproval {
                 speech(speaker.map { says(shown[$0]) } ?? says(session, timed: hovered == session.id),
                        x: speaker.map { TreehouseLayout.helperX(place, $0) } ?? place.x,
-                       y: place.y - (speaker == nil ? TreehouseLayout.animalSize : TreehouseLayout.helperSize), layout)
+                       // A subagent's bubble also clears the ears of the taller agent beside it.
+                       y: place.y - TreehouseLayout.animalSize + (speaker == nil ? 0 : 6), layout)
             }
         } else if hovered == session.id {
             speech(says(session, timed: true), x: place.x, y: place.y - TreehouseLayout.animalSize, layout)
