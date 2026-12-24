@@ -63,8 +63,8 @@ struct QuestLayout: Equatable {
 
     /// Order never changes with work: whoever began first stands first. `thinking` names the
     /// sessions that wait by the fire; each keeps its place in the field for when it sets out.
-    /// `winners` have finished their turn and keep their places until they are home, so nobody moves
-    /// up in the middle of a celebration, but they are the first to make room for one who asks.
+    /// `winners`, in the order they won, have finished their turn and keep their places until they are home, so nobody moves
+    /// up in the middle of a celebration, but they make room for one who asks, the first to win first.
     init(sessions: some Collection<AgentSession>, winners: [AgentSession] = [], width: CGFloat, thinking: Set<String> = []) {
         self.width = width
         let won = Set(winners.map(\.id))
@@ -81,7 +81,7 @@ struct QuestLayout: Equatable {
         var standing = Array(others.prefix(slots.count))
         // Whoever waits for an answer always has a place, taken from the last one who does not.
         for asking in others.dropFirst(slots.count) where asking.state == .askedForApproval {
-            guard let index = standing.lastIndex(where: { won.contains($0.id) })
+            guard let index = winners.lazy.compactMap({ winner in standing.firstIndex { $0.id == winner.id } }).first
                     ?? standing.lastIndex(where: { $0.state != .askedForApproval }) else { break }
             standing[index] = asking
         }
@@ -115,7 +115,7 @@ struct QuestLayout: Equatable {
 
     /// In the order their turns began, so nobody moves because of what someone does.
     static func ordered(_ sessions: some Collection<AgentSession>) -> [AgentSession] {
-        sessions.sorted { ($0.started, $0.id) < ($1.started, $1.id) }
+        sessions.sorted { ($0.inLineSince ?? $0.started, $0.id) < ($1.inLineSince ?? $1.started, $1.id) }
     }
 
     /// Subagents stand in two loose columns between their agent and the boss.

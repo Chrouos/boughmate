@@ -313,9 +313,14 @@ struct QuestScene: View, Equatable {
             shadow(QuestLayout.fire.x, QuestLayout.fire.y, 30)
         }
 
+        /// Lower than the page ever reaches.
+        private static let deepest: CGFloat = 640
+
         private mutating func ground(_ horizon: CGFloat) {
             let deep = QuestLayout.height - horizon
-            for row in 0..<Int((size.height - horizon) / 2 + 1) {
+            // Always as deep, however high the panel is: a random number more or less would move every tuft and
+            // flower while the panel changes its height.
+            for row in 0..<Int((Self.deepest - horizon) / 2) {
                 let y = horizon + CGFloat(row) * 2, near = min(1, (y - horizon) / deep)
                 pixel(0, y, size.width, 2, rgb(19 + 14 * near, 43 + 24 * near, 40 + 6 * near))
                 // The road widens and bends as it comes near, and runs on below the field.
@@ -326,8 +331,11 @@ struct QuestScene: View, Equatable {
                 pixel(middle - half - 2, y, 4, 2, rgb(40, 58, 46))
             }
             for _ in 0..<Int(size.width * 0.5) {
-                let far = random().squareRoot(), y = horizon + 4 + far * (size.height - horizon)
+                let far = random().squareRoot(), y = horizon + 4 + far * deep
                 pixel(random() * size.width, y, 2, far > 0.6 ? 4 : 2, rgb(36 + 24 * far, 76 + 38 * far, 54 + 10 * far))
+            }
+            for _ in 0..<Int(size.width) {
+                pixel(random() * size.width, QuestLayout.height + random() * (Self.deepest - QuestLayout.height), 2, 4, rgb(60, 114, 64))
             }
             for _ in 0..<Int(size.width / 50) {
                 let y = horizon + 24 + random() * (deep - 30)

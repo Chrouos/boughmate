@@ -10,6 +10,8 @@ struct QuestWin: Equatable, Identifiable {
     let at: Date
     /// When its session closed. It still celebrates, and then goes into the tent instead of resting in front.
     var closed: Date?
+    /// The place it set out for home from, when the page has given it another since.
+    var leftFrom: QuestLayout.Place?
 
     var id: String { session.id }
     /// A new level is celebrated a little longer, at the tent.

@@ -38,6 +38,8 @@ struct AgentSession: Equatable, Identifiable {
     let started: Date
     /// When the last event arrived.
     var lastEvent: Date
+    /// The start it stands in line by, if it was called back from a celebration: that of its earlier turn.
+    var inLineSince: Date?
     /// Where it last set out from, and when. Nil when it was in the field already.
     var departure: Departure?
     /// It was in the field when this turn began, so it thinks there instead of by the fire.

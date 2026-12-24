@@ -153,7 +153,7 @@ struct NotchQuestView: View {
             // At work or celebrating it is one view, so whoever wins or is called back has no double fading beside it.
             ForEach(layout.places) { place in
                 let session = sessions[place.id], win = session == nil ? wins.first { $0.id == place.id } : nil
-                if let shown = session ?? win?.session { shadows(shown, win: win, at: place, now: now) }
+                if let shown = session ?? win?.session { shadows(shown, win: win, at: win?.leftFrom ?? place, now: now) }
             }
             let holder = bed.holder(at: now)
             Group { sleeper(holder, wins: wins) }.animation(moves ? .easeInOut(duration: 0.2) : nil, value: holder?.id)
@@ -161,7 +161,7 @@ struct NotchQuestView: View {
             ForEach(layout.places.sorted { $0.y < $1.y }) { place in
                 let session = sessions[place.id], win = session == nil ? wins.first { $0.id == place.id } : nil
                 if let shown = session ?? win?.session {
-                    fighter(shown, win: win, until: win.map(bed.goesIn) ?? .distantFuture, at: place, layout, now: now)
+                    fighter(shown, win: win, until: win.map(bed.goesIn) ?? .distantFuture, at: win?.leftFrom ?? place, layout, now: now)
                 }
             }
             // The way to the field and back goes round behind the fire.
@@ -194,6 +194,13 @@ struct NotchQuestView: View {
         return session.walk(to: place.spot).map { now >= $0.ends } ?? true
     }
 
+    /// Its turn was over before it got there. It celebrates in its place, and as another view it fades in there
+    /// instead of jumping.
+    private func wonOnTheWay(_ win: QuestWin?, to place: QuestLayout.Place) -> Bool {
+        guard let win, let walk = win.session.walk(to: place.spot) else { return false }
+        return win.at < walk.ends
+    }
+
     private func foe(of session: AgentSession, win: QuestWin?) -> Foe? {
         if let win { return win.foe }
         return controller.foe(of: session)
@@ -212,6 +219,7 @@ struct NotchQuestView: View {
         }
         // As for the animal itself: the walk already goes to the new place.
         .transaction { if walks { $0.animation = nil } }
+        .id(wonOnTheWay(win, to: place))
     }
 
     private func shadow(_ width: CGFloat, motion: SpriteMotion, entrance: SpriteMotion?) -> some View {
@@ -305,6 +313,7 @@ struct NotchQuestView: View {
         .transaction { if walks { $0.animation = nil } }
         // It jumps for joy at once instead of fading from one pose into the other.
         .transaction(value: win == nil) { $0.animation = nil }
+        .id(wonOnTheWay(win, to: place))
     }
 
     private func detail(_ session: AgentSession, at place: QuestLayout.Place) -> String? {

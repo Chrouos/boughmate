@@ -964,6 +964,31 @@ enum QuestCheck {
         let role = { (id: String) in NotchQuestView.layout(controller).places.first { $0.id == "claude:" + id }?.role }
         precondition(left("a") == second && role("a") == .solo, "a prompt to one already in the field does not take it back to the camp")
 
+        // Called back in the middle of its celebration, it keeps its place, by the fire or in the field.
+        for works in [false, true] {
+            let quest = Quest()
+            defer { quest.forget() }
+            for id in ["a", "b"] {
+                quest.send("UserPromptSubmit", id)
+                if works { quest.edit(id) }
+            }
+            let places = { NotchQuestView.layout(quest.controller).places.map { [$0.id, "\($0.x)", "\($0.y)"] } }
+            let before = places()
+            quest.send("Stop", "a")
+            quest.send("UserPromptSubmit", "a")
+            precondition(places() == before && quest.controller.agentSessions["claude:a"]?.departure == nil)
+        }
+
+        // On the road when its place changes, because one before it stopped, it goes on from where it is.
+        let road = Quest()
+        defer { road.forget() }
+        for id in ["a", "b", "c"] { road.send("UserPromptSubmit", id); road.edit(id) }
+        let old = NotchQuestView.layout(road.controller).places.first { $0.id == "claude:c" }!
+        try? await Task.sleep(for: .milliseconds(200))
+        road.send("Interrupt", "a")
+        let from = road.controller.agentSessions["claude:c"]!.departure!.from
+        precondition(from != .tent && from != old.spot && NotchQuestView.layout(road.controller).places.first { $0.id == "claude:c" } != old)
+
         // One seat by the fire: whoever found it taken stays in the field when it is free again.
         let camp = Quest()
         defer { camp.forget() }
