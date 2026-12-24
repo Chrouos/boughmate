@@ -515,6 +515,13 @@ enum QuestCheck {
         second = 600; hook("Stop", "redirected", turn: "2")
         precondition(time("redirected") == [600, 0, 0] && controller.questLog.shown()?.week.projects["redirected"]?.wins == 1)
 
+        // A step of the turn before comes after the next prompt.
+        second = 0; hook("UserPromptSubmit", "late", turn: "1"); hook("Stop", "late", turn: "1")
+        hook("UserPromptSubmit", "late", turn: "2"); hook("PreToolUse", "late", turn: "1", tool)
+        second = 50; hook("UserPromptSubmit", "late", turn: "2")
+        second = 60; hook("Stop", "late", turn: "2")
+        precondition(time("late") == [60, 0, 0])
+
         // Sent now instead of after the turn, a message gives the turn another name. The next one goes on with that.
         second = 0; hook("UserPromptSubmit", "now", turn: "1"); hook("PreToolUse", "now", turn: "1", tool)
         second = 500; hook("PreToolUse", "now", turn: "2", tool); hook("PreToolUse", "now", turn: "1", tool)
@@ -529,6 +536,7 @@ enum QuestCheck {
         second = 10; hook("Stop", "left", turn: "1", source: .codex)
         precondition(state("left", "codex") == .askedForApproval && controller.pendingApprovals["codex:left"] != nil &&
                      controller.wins.allSatisfy { $0.id != "codex:left" } && controller.questLog.shown()?.week.projects["left"]?.wins == 1)
+        precondition(time("left") == [0, 10, 0], "the notch held the request all that time")
         controller.answerApprovalInAgent(controller.notices.current!)
         let before = time("left")!
         second = 7200; hook("UserPromptSubmit", "left", turn: "2", source: .codex)

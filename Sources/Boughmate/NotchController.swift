@@ -863,6 +863,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func begin(_ key: String, source: NotchNotice.Source, project: String?, appID: String?, turn: String?, now: TurnMeter.Instant) {
         var session = AgentSession(id: key, source: source, project: project, animal: animal(for: project ?? key), level: level(of: project),
                                    appID: appID, state: .working, started: .now, lastEvent: .now, meter: TurnMeter(at: now))
+        // A late step of the turn before does not give this one its name.
+        if turn != nil { session.enter((agentSessions[key] ?? endedTurns[key])?.turn) }
         session.enter(turn)
         endedTurns[key] = nil
         let win = wins.first { $0.id == key }
@@ -911,6 +913,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                                              animal: animal(for: project ?? key), appID: appID,
                                                              state: .working, started: .now, lastEvent: .now,
                                                              isOnlyHelpers: info["agent"] != nil, meter: TurnMeter(at: now))
+            if agentSessions[key] == nil, let win = wins.first(where: { $0.id == key }) { asking.shortcuts = win.session.shortcuts }
             asking.enter(info["turn"])
             // The new request has yet to take the card from one the notch still holds.
             asking.ask(helper: info["agent"], call: info["call"],
@@ -933,8 +936,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 if kind == "SessionEnd" {
                     rest(nil, id: key)
                     if let index = wins.firstIndex(where: { $0.id == key && $0.closed == nil }) { wins[index].closed = .now }
-                } else if kind == "Stop", let session = agentSessions[key] {
-                    win(session)
+                } else if kind == "Stop" {
+                    // Until now nobody could answer but in the notch, so all of the wait is known.
+                    if let pending = pendingApprovals[key] { timeHandedOver(pending, session: key) }
+                    if let session = agentSessions[key] { win(session) }
                 }
                 let ended = agentSessions.removeValue(forKey: key)
                 endedTurns = endedTurns.filter { Date.now.timeIntervalSince($0.value.lastEvent) < Self.agentSessionTimeout }
@@ -944,6 +949,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                     var left = AgentSession(id: key, source: source, project: ended.project, animal: ended.animal, level: level(of: ended.project),
                                             appID: ended.appID, state: .working, started: ended.started, lastEvent: .now,
                                             isOnlyHelpers: true, meter: TurnMeter(at: now))
+                    left.shortcuts = ended.shortcuts
+                    left.inLineSince = ended.inLineSince
                     left.ask(helper: pending.asker, call: pending.call, at: now)
                     agentSessions[key] = left
                     setOut(key)
