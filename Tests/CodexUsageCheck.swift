@@ -33,6 +33,39 @@ enum CodexUsageCheck {
         precondition(snapshot.windows.first?.windowDurationMins == 300)
         print("PASS Codex app-server handshake, unordered replies, and invalid quota filtering")
 
+        // Limits that could not be read are not limits that are empty.
+        func read(account: String, limits: String?) throws -> CodexUsage.Snapshot {
+            let replies = [#"{"id":2,"result":{"account":\#(account)}}"#, limits].compactMap { $0 }
+            let script = """
+            #!/bin/bash
+            read -r line
+            echo '{"id":1,"result":{}}'
+            read -r line; read -r line; read -r line
+            \(replies.map { "echo '\($0)'" }.joined(separator: "\n"))
+            """
+            let fake = directory.appendingPathComponent("codex-replies")
+            try script.write(to: fake, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fake.path)
+            return try CodexUsage.read(executable: fake.path)
+        }
+        let chatGPT = #"{"type":"chatgpt","email":"a@example.com","planType":"plus"}"#
+        let failed = #"{"id":3,"error":{"code":-32603,"message":"offline"}}"#
+        for limits in [failed, nil] {
+            do {
+                _ = try read(account: chatGPT, limits: limits)
+                preconditionFailure("a signed-in account without its limits is a failed reading")
+            } catch {
+                precondition(error as? CodexUsage.Failure == .unavailable)
+            }
+            for account in ["null", #"{"type":"apiKey"}"#] {
+                let snapshot = try read(account: account, limits: limits)
+                precondition(snapshot.accountAvailable && snapshot.windows.isEmpty, "no limits to read without a ChatGPT account")
+            }
+        }
+        let unlimited = try read(account: chatGPT, limits: #"{"id":3,"result":{"rateLimits":{}}}"#)
+        precondition(unlimited.account?.type == "chatgpt" && unlimited.windows.isEmpty, "an account may have no limits")
+        print("PASS Codex limits that fail to load are not shown as empty")
+
         // A launcher that needs a sibling program (like npm's `env node` script) works with Finder's short PATH.
         let launcherFolder = directory.appendingPathComponent("npm-bin", isDirectory: true)
         try FileManager.default.createDirectory(at: launcherFolder, withIntermediateDirectories: false)

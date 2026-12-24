@@ -131,6 +131,7 @@ enum CodexUsage {
         let decoder = JSONDecoder()
         var accountResult: Response.Result?
         var receivedAccount = false
+        var receivedLimits = false
         var windows: [AIUsageWindow]?
         var initialized = false
         responseLoop: while ContinuousClock.now < deadline, buffer.count < 1_048_576 {
@@ -156,15 +157,20 @@ enum CodexUsage {
                     receivedAccount = true
                     accountResult = response.result
                 case 3 where initialized:
-                    let limits = response.result?.rateLimits
-                    windows = [limits?.primary, limits?.secondary].compactMap { $0 }
-                        .filter { (0...100).contains($0.usedPercent) }
+                    receivedLimits = true
+                    windows = response.result.map { result in
+                        [result.rateLimits?.primary, result.rateLimits?.secondary].compactMap { $0 }
+                            .filter { (0...100).contains($0.usedPercent) }
+                    }
                 default: continue
                 }
-                if receivedAccount, windows != nil { break responseLoop }
+                if receivedAccount, receivedLimits { break responseLoop }
             }
         }
         guard accountResult != nil || windows?.isEmpty == false else { throw Failure.unavailable }
+        // A ChatGPT account has limits, so a failed reading must not pass for one without any. Signed
+        // out or on an API key there are none to read.
+        if windows == nil, accountResult?.account?.type == "chatgpt" { throw Failure.unavailable }
         return Snapshot(account: accountResult?.account, accountAvailable: accountResult != nil, windows: windows ?? [])
     }
 }
