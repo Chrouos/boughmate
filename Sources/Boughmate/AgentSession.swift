@@ -25,6 +25,10 @@ struct AgentSession: Equatable, Identifiable {
     var level: Int?
     /// The turn that just ended raised the level.
     var leveledUp = false
+    /// "Lv.3", or that it has just reached it.
+    func levelText(in language: SettingsLanguage) -> String? {
+        level.map { leveledUp ? language.text("升級了") + " Lv.\($0)" : "Lv.\($0)" }
+    }
     /// Who took the last step: a subagent's ID, or nil for the agent itself.
     private(set) var lastMover: String?
     /// The app the agent runs in, so a click can bring it forward.

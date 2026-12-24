@@ -16,6 +16,7 @@ enum QuestCheck {
         wins()
         winsWithoutAFoe()
         await winsEnd()
+        words()
         bed()
         await departures()
         turningPoints()
@@ -496,6 +497,38 @@ enum QuestCheck {
         precondition(left.map { $0.wins.map(\.id) } == [[]], "both stay until neither celebrates")
         precondition(left.first!.at >= first.ends)
         precondition(controller.wins.isEmpty && controller.sleeper?.id == "claude:b")
+    }
+
+    /// Who finished and reached a level is said wherever the picture shows it, and never of someone else.
+    @MainActor
+    private static func words() {
+        let quest = Quest(saved: ["quest.wins": [QuestLevel.key("docs"): 3, QuestLevel.key("web"): 1]]), controller = quest.controller
+        defer { quest.forget() }
+        controller.settingsLanguage = .traditionalChinese
+        let tooltip = { CompactAgentButton.tooltip(controller).components(separatedBy: "\n") }
+        let label = { CompactAgentButton.label(controller) }
+        quest.send("UserPromptSubmit", "api")
+        precondition(tooltip() == ["Claude · api · 工作中"] && label() == "Claude · api · 工作中，打開冒險")
+        quest.finish("docs")
+        precondition(tooltip() == ["Claude · docs · 做完了 · 升級了 Lv.3", "Claude · api · 工作中"], "whoever finished comes before those at work")
+        precondition(label() == "Claude · docs · 做完了 · 升級了 Lv.3 · 1 個工作階段進行中，打開冒險")
+        let docs = controller.wins[0], monster = docs.foe!.name
+        precondition(controller.describe(docs) == "打敗\(monster) · 升級了 Lv.3 · 再 5 輪升級")
+        precondition(controller.describe(docs.session, won: true).contains("做完了") && controller.describe(docs.session, won: true).contains("升級了 Lv.3"))
+
+        // The circle shows the new level, so it names whose it is, not whoever finished after that.
+        quest.finish("web")
+        precondition(!controller.wins[1].session.leveledUp && label().hasPrefix("Claude · docs · 做完了 · 升級了 Lv.3"))
+        precondition(tooltip().prefix(2) == ["Claude · web · 做完了", "Claude · docs · 做完了 · 升級了 Lv.3"])
+        precondition(!controller.describe(controller.wins[1]).contains("升級了"))
+        // Whoever waits for an answer comes before any celebration.
+        quest.send("PermissionRequest", "api")
+        precondition(tooltip().first == "Claude · api · 要求批准" && label() == "Claude · api · 要求批准，打開冒險")
+        quest.send("Interrupt", "api")
+        controller.expireWins(now: .distantFuture)
+        quest.send("UserPromptSubmit", "web")
+        quest.send("Stop", "web")
+        precondition(controller.describe(controller.wins[0]).hasPrefix("做完了 · Lv."), "no monster, nothing beaten")
     }
 
     /// One bed, one owner at a time: whoever came home last. The level over the tent is the owner's.

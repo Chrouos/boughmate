@@ -172,7 +172,7 @@ struct NotchQuestView: View {
                 if let session = sessions[place.id] {
                     if isHere(session, at: place, now) { bubble(session, at: place, layout) }
                 } else if let win = wins.first(where: { $0.id == place.id }), hovered == win.id, isHere(win.session, win: win, at: place, now) {
-                    speech(says(win), x: place.x, y: place.y - place.size, layout)
+                    speech(controller.describe(win), x: place.x, y: place.y - place.size, layout)
                 }
             }
             if layout.hidden > 0 {
@@ -412,8 +412,7 @@ struct NotchQuestView: View {
         // With nobody at work and nobody to rest, the house bear keeps the camp.
         if let animal = last?.animal ?? (controller.agentSessions.isEmpty && controller.wins.isEmpty ? "napBear" : nil) {
             let title = last.map { rested in
-                let level = rested.level.map { rested.leveledUp ? language.text("升級了") + " Lv.\($0)" : "Lv.\($0)" }
-                return [rested.title, language.text("做完了，在休息"), level, controller.levelProgress(of: rested.project)]
+                [rested.title, language.text("做完了，在休息"), rested.levelText(in: language), controller.levelProgress(of: rested.project)]
                     .compactMap { $0 }.joined(separator: " · ")
             } ?? ""
             Button { controller.switchToAgent(appID: last?.appID) } label: {
@@ -484,11 +483,6 @@ struct NotchQuestView: View {
         let doing = controller.agentDoing(session)
         guard timed else { return doing }
         return [doing, AgentSession.elapsed(since: session.started, now: .now, language: language), controller.levelProgress(of: session.project)]
-            .compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private func says(_ win: QuestWin) -> String {
-        [win.foe.map { language.format("打敗%@", language.text($0.name)) } ?? language.text("做完了"), win.session.level.map { "Lv.\($0)" }, controller.levelProgress(of: win.session.project)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -731,11 +725,7 @@ private struct AgentDescription: ViewModifier {
         let language = controller.settingsLanguage
         let app = AgentApp.running(session.appID)
         content
-            .accessibilityLabel([session.title, session.source.fullName, win == nil ? controller.agentDoing(session) : language.text("做完了"),
-                                 AgentSession.elapsed(since: session.started, now: .now, language: language),
-                                 session.level.map { "Lv.\($0)" }, controller.levelProgress(of: session.project)]
-                .compactMap { $0 }.joined(separator: " · ")
-                + (session.helpers.isEmpty ? "" : " · " + language.format("%d 隻一起做", session.helpers.count + 1)))
+            .accessibilityLabel(controller.describe(session, won: win != nil))
             .accessibilityHint(app.map { language.format("切換到 %@", $0.localizedName ?? $0.bundleIdentifier ?? "") } ?? "")
     }
 }
@@ -929,6 +919,24 @@ extension NotchController {
     /// "再 3 輪升級", from the finished turns saved for the project. Nothing says how far a turn has come.
     func levelProgress(of project: String?) -> String? {
         finishedTurns(of: project).map { settingsLanguage.format("再 %d 輪升級", QuestLevel.turnsLeft(wins: $0)) }
+    }
+
+    /// What an animal on the page is called aloud.
+    func describe(_ session: AgentSession, won: Bool) -> String {
+        let language = settingsLanguage
+        return [session.title, session.source.fullName, won ? language.text("做完了") : agentDoing(session),
+                AgentSession.elapsed(since: session.started, now: .now, language: language),
+                session.levelText(in: language), levelProgress(of: session.project),
+                session.helpers.isEmpty ? nil : language.format("%d 隻一起做", session.helpers.count + 1)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// What a winner says for itself.
+    func describe(_ win: QuestWin) -> String {
+        let language = settingsLanguage
+        return [win.foe.map { language.format("打敗%@", language.text($0.name)) } ?? language.text("做完了"),
+                win.session.levelText(in: language), levelProgress(of: win.session.project)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     func agentDoing(_ session: AgentSession) -> String {

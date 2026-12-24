@@ -255,7 +255,7 @@ struct CompactBattleView: View {
 
     private func says(_ session: AgentSession, _ scene: Scene) -> String {
         if scene.win != nil {
-            return language.text("做完了") + (session.leveledUp ? " · " + language.text("升級了") + " Lv.\(session.level ?? 1)" : "")
+            return [language.text("做完了"), session.leveledUp ? session.levelText(in: language) : nil].compactMap { $0 }.joined(separator: " · ")
         }
         // It fights, so it does not say that it thinks.
         if scene == .fighting, session.activity == nil, !session.isAwaitingHelpers { return language.text("工作中") }

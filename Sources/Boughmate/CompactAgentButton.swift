@@ -17,7 +17,6 @@ struct CompactAgentButton: View {
         self.action = action
     }
 
-    private var language: SettingsLanguage { controller.settingsLanguage }
     private var sessions: [AgentSession] { AgentSession.ordered(controller.agentSessions.values) }
 
     /// Whoever waits for approval, or the last to begin. The last to act would change with every
@@ -30,11 +29,11 @@ struct CompactAgentButton: View {
     var body: some View {
         let sessions = sessions, working = Self.shown(sessions)
         let asking = working?.state == .askedForApproval
-        let won = asking ? nil : controller.wins.last?.session
+        let won = asking ? nil : Self.winner(controller)
         let shown = won ?? working
         Button(action: action) {
             Group {
-                if !asking, let level = controller.levelUp?.level {
+                if let won, won.leveledUp, let level = won.level {
                     self.level(level)
                 } else if let shown {
                     badge(shown, asking: asking, won: won != nil, count: sessions.count)
@@ -43,8 +42,42 @@ struct CompactAgentButton: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(sessions.map(describe).joined(separator: "\n"))
-        .accessibilityLabel(label(working, count: sessions.count))
+        .help(Self.tooltip(controller))
+        .accessibilityLabel(Self.label(controller))
+    }
+
+    /// Whose win the circle shows: a new level is worth more than whoever finished last.
+    private static func winner(_ controller: NotchController) -> AgentSession? { controller.levelUp ?? controller.wins.last?.session }
+
+    /// A line for everyone, in the order they need someone: whoever asks, whoever just finished, the rest.
+    static func tooltip(_ controller: NotchController) -> String {
+        let sessions = AgentSession.ordered(controller.agentSessions.values), language = controller.settingsLanguage
+        let asking = sessions.filter { $0.state == .askedForApproval }, working = sessions.filter { $0.state != .askedForApproval }
+        return (asking.map { describe($0, in: language) } + controller.wins.reversed().map { describe($0.session, won: true, in: language) }
+            + working.map { describe($0, in: language) }).joined(separator: "\n")
+    }
+
+    /// Whoever the circle shows, and how many more are at work.
+    static func label(_ controller: NotchController) -> String {
+        let sessions = controller.agentSessions.values, language = controller.settingsLanguage
+        let shown = shown(sessions), working = language.format("%d 個工作階段進行中", sessions.count)
+        let summary: String = if let shown, shown.state == .askedForApproval {
+            describe(shown, in: language)
+        } else if let won = winner(controller) {
+            describe(won, won: true, in: language) + (sessions.isEmpty ? "" : " · " + working)
+        } else if let shown, sessions.count == 1 {
+            describe(shown, in: language)
+        } else {
+            working
+        }
+        return language.format("%@，打開冒險", summary)
+    }
+
+    /// "Claude · boughmate · 工作中", or "Claude · boughmate · 做完了 · 升級了 Lv.3".
+    private static func describe(_ session: AgentSession, won: Bool = false, in language: SettingsLanguage) -> String {
+        let state = language.text(won ? "做完了" : session.state == .askedForApproval ? "要求批准" : "工作中")
+        return [session.source.name, session.project, state, won && session.leveledUp ? session.levelText(in: language) : nil]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     private func badge(_ session: AgentSession, asking: Bool, won: Bool, count: Int) -> some View {
@@ -97,23 +130,5 @@ struct CompactAgentButton: View {
             .padding(.horizontal, diameter * 0.1)
         }
         .compactCircle(diameter)
-    }
-
-    /// "Claude · boughmate · 工作中" for the tooltip and the spoken label.
-    private func describe(_ session: AgentSession) -> String {
-        let state = language.text(session.state == .askedForApproval ? "要求批准" : "工作中")
-        return [session.source.name, session.project, state].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private func label(_ shown: AgentSession?, count: Int) -> String {
-        // The one waiting for approval is named first, since it is the one that needs someone.
-        let summary: String = if let shown, count == 1 || shown.state == .askedForApproval {
-            describe(shown)
-        } else if count > 1 {
-            language.format("%d 個工作階段進行中", count)
-        } else {
-            [controller.wins.last?.session.title, language.text(controller.levelUp == nil ? "做完了" : "升級了")].compactMap { $0 }.joined(separator: " · ")
-        }
-        return language.format("%@，打開冒險", summary)
     }
 }
