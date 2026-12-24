@@ -3,6 +3,10 @@ import Foundation
 @main
 enum CodexUsageCheck {
     static func main() throws {
+        if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--record" {
+            recordSessions(CommandLine.arguments[3], at: URL(fileURLWithPath: CommandLine.arguments[2]))
+            return
+        }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -191,6 +195,42 @@ enum CodexUsageCheck {
         precondition(!marked.contains("private"))
         print("PASS Claude status line quota, sanitized cache, and nothing to save without limits")
 
+        // A report that changes nothing is neither saved nor announced.
+        let recorded = directory.appendingPathComponent("recorded/claude-usage.json")
+        var saves = 0
+        for _ in 0..<2 { _ = ClaudeUsage.record(statusPayload(session: "idle", used: 40), at: recorded) { saves += 1 } }
+        precondition(saves == 1)
+        let shown = ClaudeUsage.record(Data("{}".utf8), at: recorded) { saves += 1 }
+        precondition(shown?.windows.map(\.usedPercent) == [40] && saves == 1, "without limits the last reading still shows")
+
+        // Sessions report from processes of their own, at the same moment.
+        let shared = directory.appendingPathComponent("shared.json")
+        let writers = try (0..<4).map { index in
+            let writer = Process(), start = Pipe()
+            writer.executableURL = Bundle.main.executableURL
+            writer.arguments = ["--record", shared.path, "\(index)"]
+            writer.standardInput = start
+            try writer.run()
+            return (process: writer, start: start)
+        }
+        // Each waits for its input to close, so all of them are up before any begins.
+        usleep(300_000)
+        for writer in writers { try writer.start.fileHandleForWriting.close() }
+        for writer in writers {
+            writer.process.waitUntilExit()
+            precondition(writer.process.terminationStatus == 0)
+        }
+        let together = try ClaudeUsage.load(from: shared)
+        precondition(together?.marks?.count == 4 * sessionsPerWriter, "no process loses what another recorded")
+
+        // A lock that cannot be made does not cost the reading.
+        let unlocked = directory.appendingPathComponent("unlocked.json")
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("unlocked.json.lock"),
+                                                withIntermediateDirectories: false)
+        precondition(ClaudeUsage.record(statusPayload(session: "a", used: 7), at: unlocked) {} != nil &&
+                     FileManager.default.fileExists(atPath: unlocked.path))
+        print("PASS Claude status lines that report at once keep each other's readings")
+
         // A chained status line gets the same input, and its exit status is passed on.
         let received = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: received) }
@@ -253,5 +293,19 @@ enum CodexUsageCheck {
         precondition(NotchAIUsageView.contentHeight(paceCards: 2) ==
                      NotchAIUsageView.contentHeight + 2 * NotchAIUsageView.paceLineHeight)
         print("PASS pace warns when the quota runs out before it resets, from one reading")
+    }
+
+    private static let sessionsPerWriter = 8
+
+    private static func statusPayload(session: String, used: Double) -> Data {
+        Data(#"{"session_id":"\#(session)","cost":{"total_api_duration_ms":1},"rate_limits":{"five_hour":{"used_percentage":\#(used)}}}"#.utf8)
+    }
+
+    /// One of the processes the check starts to write the cache together.
+    private static func recordSessions(_ writer: String, at file: URL) {
+        _ = FileHandle.standardInput.readDataToEndOfFile()
+        for index in 0..<sessionsPerWriter {
+            _ = ClaudeUsage.record(statusPayload(session: "\(writer)-\(index)", used: 10), at: file) {}
+        }
     }
 }

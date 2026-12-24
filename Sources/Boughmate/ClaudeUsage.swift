@@ -201,22 +201,54 @@ enum ClaudeUsage {
         try JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
     }
 
+    /// How long a status line waits for another session's to finish recording.
+    private static let lockWait = Duration.seconds(1)
+
+    /// Several sessions report at once, each in a process of its own, so one at a time reads the
+    /// cache and writes it back. Without the lock the reading is still worth taking.
+    private static func withLock<T>(beside file: URL, _ body: () -> T) -> T {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // The cache itself is replaced on every write, so the lock needs a file that stays.
+        let fd = open(file.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return body() }
+        // Closing the file lets go of the lock.
+        defer { close(fd) }
+        let deadline = ContinuousClock.now + lockWait
+        while flock(fd, LOCK_EX | LOCK_NB) != 0, errno == EWOULDBLOCK || errno == EINTR, ContinuousClock.now < deadline {
+            usleep(5_000)
+        }
+        return body()
+    }
+
+    /// Takes one payload into the cache and returns the reading to show. `didSave` runs only when
+    /// the cache changed.
+    static func record(_ input: Data, at file: URL = file, didSave: () -> Void) -> Snapshot? {
+        let (current, saved) = withLock(beside: file) { () -> (Snapshot?, Bool) in
+            let stored = try? load(from: file)
+            guard let fresh = try? parse(input) else { return (stored, false) }
+            let updated = stored?.updated(with: fresh) ?? fresh
+            guard updated != stored else { return (stored, false) }
+            do {
+                try save(updated, at: file)
+                return (updated, true)
+            } catch {
+                FileHandle.standardError.write(Data("Boughmate could not save Claude Code usage.\n".utf8))
+                return (updated, false)
+            }
+        }
+        if saved { didSave() }
+        return current
+    }
+
     /// Runs as Claude Code's status line command. With a chained status line, that command's output
     /// and exit status are Claude Code's; otherwise Boughmate always prints a line, so the status line
     /// never goes blank when a reply carries no limits or the cache cannot be written.
     static func runStatusLine(input: Data, chained: String? = nil) {
-        let stored = try? load()
-        let fresh = (try? parse(input)).map { stored?.updated(with: $0) ?? $0 }
-        if let fresh {
-            do {
-                try save(fresh)
-                DistributedNotificationCenter.default().postNotificationName(updated, object: nil, deliverImmediately: true)
-            } catch {
-                FileHandle.standardError.write(Data("Boughmate could not save Claude Code usage.\n".utf8))
-            }
+        let usage = record(input) {
+            DistributedNotificationCenter.default().postNotificationName(updated, object: nil, deliverImmediately: true)
         }
         if let chained, let status = runChained(chained, input: input) { exit(status) }
-        print(statusLine(for: fresh ?? stored))
+        print(statusLine(for: usage))
     }
 
     /// Runs the person's own status line with the same input, in Claude Code's folder and
