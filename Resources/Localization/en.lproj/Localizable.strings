@@ -44,7 +44,7 @@
 "醒著" = "Awake";
 "歡呼" = "Cheer";
 "縮身呼吸" = "Huddled Breathing";
-"左右搖擺" = "Side-to-Side Waddle";
+"左右搖擺" = "Waddle";
 "肚皮滑行" = "Belly Slide";
 "踢球" = "Kick the Ball";
 "通知大小" = "Notification Size";
@@ -423,6 +423,12 @@
 "四腳踏步" = "Four-Paw Trot";
 "奔跑跳躍" = "Run and Leap";
 "叼信送信" = "Deliver Mail";
+"東張西望" = "Look Around";
+"拍翅歡呼" = "Flap for Joy";
+"坐著搖尾巴" = "Sit and Swish";
+"開心蹦跳" = "Bounce for Joy";
+"站著張望" = "Stand and Look";
+"拍鰭跳躍" = "Flipper Hop";
 "會議中保持安靜" = "Quiet during meetings";
 "行事曆上有附會議連結的活動正在進行時，助理的通知不播提示音、不自動展開橫幅，只顯示在寵物或瀏海旁。需要先在「行事曆」設定開啟「會議開始前提醒」。" = "While a calendar event with a meeting link is under way, agents' notices play no sound and do not open the banner; they show on the pet or beside the notch. Requires Remind Before Meetings, in the Calendar settings.";
 "加入寵物⋯" = "Add Pet…";

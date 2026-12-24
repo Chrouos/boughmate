@@ -276,6 +276,20 @@ enum PreferencesCheck {
         precondition(fallback.selectedPet?.size == 20 && fallback.selectedPet?.motion(.run)?.frames.count == 4)
         precondition(fallback.selectedPet?.motion(.poke)?.frames.count == 8)
         precondition(fallback.selectedPet?.motion(.poke)?.interval(for: .poke) == 0.12)
+        // Every built-in pet has every motion. Its drawn area sets its scale, so a motion reaching
+        // further would shrink the pet in all of them; these are the areas from before idle and cheer.
+        let areas = ["campFox": CGRect(x: 0, y: 3, width: 20, height: 16), "chubbyCat": CGRect(x: 0, y: 0, width: 20, height: 20),
+                     "meadowRabbit": CGRect(x: 1, y: 0, width: 19, height: 19), "napBear": CGRect(x: 1, y: 0, width: 19, height: 19),
+                     "nightOwl": CGRect(x: 1, y: 0, width: 19, height: 19), "pondFrog": CGRect(x: 0, y: 3, width: 20, height: 16),
+                     "roundHedgehog": CGRect(x: 2, y: 1, width: 18, height: 18), "snowSparrow": CGRect(x: 0, y: 0, width: 20, height: 19),
+                     "waddlePenguin": CGRect(x: 0, y: 0, width: 20, height: 19)]
+        for pet in fallback.petCatalog.pets {
+            precondition(pet.poses == NotchPetPose.allCases, "\(pet.id) has \(pet.poses)")
+            if let area = areas[pet.id] {
+                precondition(pet.artworkBounds == area, "\(pet.id) now fills \(pet.artworkBounds), so its size changes")
+            }
+        }
+        precondition(fallback.selectedPet?.motion(.idle)?.interval(for: .idle) == 0.32)
         fallback.selectedPetID = "dog"
         fallback.petEnabled = false
         fallback.automaticNoticeBanner = true
@@ -322,7 +336,7 @@ enum PreferencesCheck {
         let sparrow = try String(contentsOfFile: "Resources/Pets/snowSparrow.json", encoding: .utf8)
         let example = sparrow.replacingOccurrences(of: #""id": "snowSparrow""#, with: #""id": "my-sparrow""#)
             .replacingOccurrences(of: #""name": "雪雀""#, with: #""name": "我的雪雀""#)
-        // Drop the optional poke motion to cover a pet that ignores clicks.
+        // Drop the optional motions, which come last, to cover a file from before there were any.
         let pokeStart = example.range(of: ",\n    \"poke\": {")!
         let customExample = String(example[..<pokeStart.lowerBound]) + "\n  }\n}\n"
         let customPet = petDirectory.appending(path: "custom.json")
@@ -343,10 +357,18 @@ enum PreferencesCheck {
         precondition(NotchPetProblem.frameInterval("run", 65).message(in: .english)
                      == "The run motion's frameMilliseconds must be 80 to 2000 (now 65)")
         try FileManager.default.removeItem(at: petDirectory.appending(path: "too-fast.json"))
+        // The four other motions are still required.
+        let walkless = customExample.replacingOccurrences(of: "my-sparrow", with: "walkless")
+        let walk = walkless.range(of: "    \"walk\": {")!.lowerBound..<walkless.range(of: "    \"run\": {")!.lowerBound
+        try walkless.replacingCharacters(in: walk, with: "")
+            .write(to: petDirectory.appending(path: "walkless.json"), atomically: true, encoding: .utf8)
+        petSettings.reloadPets(from: petDirectory)
+        precondition(petSettings.petCatalog.problems["walkless.json"] == .missingMotion("walk"))
+        try FileManager.default.removeItem(at: petDirectory.appending(path: "walkless.json"))
         petSettings.selectedPetID = "my-sparrow"
         precondition(petSettings.selectedPet?.name == "我的雪雀")
         precondition(petSettings.selectedPet?.motion(.walk)?.frames.count == 4)
-        precondition(petSettings.selectedPet?.motion(.poke) == nil)
+        precondition(petSettings.selectedPet?.poses == [.sleep, .walk, .run, .mail])
         try FileManager.default.removeItem(at: customPet)
         petSettings.reloadPets(from: petDirectory)
         precondition(petSettings.selectedPet?.id == "snowSparrow" && petSettings.selectedPetID == "my-sparrow")
