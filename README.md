@@ -55,6 +55,15 @@ The feature guides are in Traditional Chinese.
 
 ## Get started
 
+**Homebrew** (Apple Silicon):
+
+```bash
+brew tap chrouos/boughmate https://github.com/Chrouos/boughmate
+brew install --cask chrouos/boughmate/boughmate
+```
+
+The preview isn't notarized by Apple. The cask removes the quarantine mark macOS puts on downloads, so the app opens without a warning, after updates too.
+
 **Download:** get `Boughmate-…-macOS-arm64.zip` from [Releases](https://github.com/Chrouos/boughmate/releases) (Apple Silicon), unzip, and move `Boughmate.app` to Applications. The preview isn't notarized, so macOS blocks it the first time: try to open it once, then go to System Settings → Privacy & Security and click **Open Anyway**. You may need to do this again after an update. [Apple Support](https://support.apple.com/en-us/102445)
 
 **From source** (needs the Xcode Command Line Tools):

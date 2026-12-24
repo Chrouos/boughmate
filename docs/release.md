@@ -27,5 +27,8 @@ bash package-release.sh 0.1.0-preview.1 2
 2. 選擇或建立版本 tag，例如 `v0.1.0-preview.1`，並確認它指向打包使用的 commit。
 3. 上傳打包腳本產生的 ZIP，在發行說明填上支援的系統與架構，例如 **macOS 14+、Apple Silicon**。
 4. 勾選 **This is a pre-release**，確認附件後按 **Publish release**。
+5. 提交並推送 [Homebrew 安裝檔](../Casks/boughmate.rb)。打包腳本已經填好版本和 ZIP 的 SHA-256。要等 Release 發布後再推送，而且上傳的必須是同一次打包的 ZIP，否則安裝會失敗。
+
+Homebrew 安裝檔會移除下載標記，所以 macOS 不會擋下沒有公證的 App。安裝時會說明這件事。
 
 GitHub 允許上傳未經 Developer ID 簽署及 Apple 公證的 ZIP。發行說明應註明目前的簽署與公證狀態，讓測試者知道從網路下載後，macOS Gatekeeper 可能提示警告或阻擋。可在另一台 Mac 上從 Release 頁面下載測試，確認實際的安裝體驗。 [GitHub 發行說明](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) · [Apple 的開啟 App 說明](https://support.apple.com/zh-hk/102445)

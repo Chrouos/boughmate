@@ -85,4 +85,9 @@ ditto -c -k --keepParent "$app" "$staging_dir/$artifact_name.zip"
 
 output_dir="$(mktemp -d "$release_dir/$artifact_name.XXXXXXXX")"
 mv "$app" "$staging_dir/$artifact_name.zip" "$output_dir/"
+# The Homebrew cask offers the Apple Silicon ZIP. Commit it once the release is published.
+if [[ "$arch" == arm64 ]]; then
+    checksum="$(shasum -a 256 "$output_dir/$artifact_name.zip" | cut -d ' ' -f 1)"
+    sed -i '' -e "s/^  version \".*\"/  version \"$version\"/" -e "s/^  sha256 \".*\"/  sha256 \"$checksum\"/" Casks/boughmate.rb
+fi
 printf 'App: %s\nZIP: %s\n' "$output_dir/Boughmate.app" "$output_dir/$artifact_name.zip"
