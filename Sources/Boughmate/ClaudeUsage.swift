@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-struct AIUsageWindow: Codable {
+struct AIUsageWindow: Codable, Equatable {
     let usedPercent: Double
     let windowDurationMins: Int?
     let resetsAt: Double?
@@ -37,21 +37,30 @@ enum ClaudeUsage {
     static let chainFlag = "--chain"
     static let updated = Notification.Name("local.boughmate.claude.usage")
 
-    /// How long a session had waited for replies when it last reported. The time grows with every
-    /// reply, so an unchanged one means the session is only repeating itself.
+    /// How long a session had waited for replies when it last reported, and what it reported. The
+    /// time grows with every reply, so an unchanged one means the session is only repeating itself.
     struct SessionMark: Codable, Equatable {
         /// A digest, so the cache never holds the session's own identifier.
         let session: String
         let apiDuration: Double
+        /// A cache from an earlier version has none.
+        var windows: [AIUsageWindow]?
 
         init(sessionID: String, apiDuration: Double) {
             session = SHA256.hash(data: Data(sessionID.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
             self.apiDuration = apiDuration
         }
+
+        /// What this session last said about the same window, before the same reset.
+        func reading(of window: AIUsageWindow) -> AIUsageWindow? {
+            windows?.first { $0.windowDurationMins == window.windowDurationMins && $0.resetsAt == window.resetsAt }
+        }
     }
 
-    struct Snapshot: Codable {
+    struct Snapshot: Codable, Equatable {
         static let maximumMarks = 32
+        /// Replies that cross between sessions differ by a point or two; a quota cleared early drops further.
+        static let clearedDrop = 5.0
 
         let updatedAt: Date
         let windows: [AIUsageWindow]
@@ -59,16 +68,16 @@ enum ClaudeUsage {
         var marks: [SessionMark]?
 
         /// This reading brought up to date with one a session just sent. An idle session repeats
-        /// the limits of its own last reply. A session known to have had a reply since it last
-        /// reported is believed even when less is used, since limits can be raised or cleared before
-        /// they reset; one known to repeat itself is left out.
+        /// the limits of its own last reply, so one known to repeat itself is left out. Limits can be
+        /// raised or cleared before they reset, so a session known to have had a reply since it last
+        /// reported may lower a reading, but sessions at work side by side also report a little out
+        /// of order.
         func updated(with fresh: Snapshot, now: Date = .now) -> Snapshot {
             let known = marks ?? []
-            guard let mark = fresh.marks?.last, let last = known.first(where: { $0.session == mark.session }) else {
-                return merged(with: fresh, trusted: false, now: now).marking(fresh.marks?.last, in: known)
-            }
-            if mark == last { return self }
-            return merged(with: fresh, trusted: true, now: now).marking(mark, in: known)
+            guard let mark = fresh.marks?.last else { return merged(with: fresh, last: nil, now: now).marking(nil, in: known) }
+            let last = known.first { $0.session == mark.session }
+            if mark.apiDuration == last?.apiDuration { return self }
+            return merged(with: fresh, last: last, now: now).marking(mark, in: known)
         }
 
         private func marking(_ mark: SessionMark?, in known: [SessionMark]) -> Snapshot {
@@ -79,14 +88,21 @@ enum ClaudeUsage {
             return result
         }
 
-        /// Unless the reading is trusted, a window with less used before the same reset is older
-        /// than what is stored. One that has already reset always is.
-        private func merged(with fresh: Snapshot, trusted: Bool, now: Date) -> Snapshot {
+        /// A window with less used before the same reset is older than what is stored, unless the
+        /// session's own reading fell or the drop is too large for that. `last` is the session's
+        /// previous report, when it has one. A window that has already reset is always older.
+        private func merged(with fresh: Snapshot, last: SessionMark?, now: Date) -> Snapshot {
+            func isOlder(_ window: AIUsageWindow, than stored: AIUsageWindow) -> Bool {
+                guard window.resetsAt != nil, window.resetsAt == stored.resetsAt,
+                      window.usedPercent < stored.usedPercent else { return false }
+                guard let last else { return true }
+                let fell = last.reading(of: window).map { window.usedPercent < $0.usedPercent } ?? false
+                return !fell && stored.usedPercent - window.usedPercent <= Self.clearedDrop
+            }
             var hasNews = false
             let merged = fresh.windows.map { window in
                 if let stored = windows.first(where: { $0.windowDurationMins == window.windowDurationMins }),
-                   !stored.isExpired(at: now), window.isExpired(at: now) ||
-                    (!trusted && window.resetsAt != nil && window.resetsAt == stored.resetsAt && window.usedPercent < stored.usedPercent) {
+                   !stored.isExpired(at: now), window.isExpired(at: now) || isOlder(window, than: stored) {
                     return stored
                 }
                 hasNews = true
@@ -174,7 +190,10 @@ enum ClaudeUsage {
         let limits = status.rate_limits
         let windows = [limits?.fiveHour?.usage(duration: 300), limits?.sevenDay?.usage(duration: 10_080)]
             .compactMap { $0 }
-        return windows.isEmpty ? nil : Snapshot(updatedAt: now, windows: windows, marks: status.mark.map { [$0] })
+        guard !windows.isEmpty else { return nil }
+        var mark = status.mark
+        mark?.windows = windows
+        return Snapshot(updatedAt: now, windows: windows, marks: mark.map { [$0] })
     }
 
     static func save(_ snapshot: Snapshot, at file: URL = file) throws {

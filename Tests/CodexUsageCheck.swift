@@ -166,6 +166,25 @@ enum CodexUsageCheck {
         try receive(report("private-b", 98, waited: 500, at: 50))
         precondition(cache.windows.map(\.usedPercent) == [12] && cache.updatedAt == now + 40,
                      "an idle session cannot bring its old reading back")
+        // Two sessions at work: each new reply may carry a reading a little behind the other's.
+        cache = reading(85, resetsAt: reset, at: now)
+        try receive(report("private-c", 88, waited: 100, at: 10))
+        try receive(report("private-d", 91, waited: 100, at: 20))
+        try receive(report("private-c", 89, waited: 200, at: 30))
+        precondition(cache.windows.map(\.usedPercent) == [91] && cache.updatedAt == now + 20,
+                     "a session catching up does not bring the other's newer reading down")
+        try receive(report("private-c", 87, waited: 300, at: 40))
+        precondition(cache.windows.map(\.usedPercent) == [87], "a session whose own reading fell saw the limit raised")
+        // Marks an earlier version wrote say nothing of what each session read.
+        let oldMark = String(decoding: try JSONEncoder().encode(ClaudeUsage.SessionMark(sessionID: "private-c", apiDuration: 1)), as: UTF8.self)
+        let legacy = #"{"updatedAt":0,"windows":[{"usedPercent":91,"windowDurationMins":300,"resetsAt":\#(reset)}],"marks":[\#(oldMark)]}"#
+        try Data(legacy.utf8).write(to: file)
+        cache = try ClaudeUsage.load(from: file)!
+        precondition(cache.marks?.count == 1)
+        try receive(report("private-c", 89, waited: 2, at: 50))
+        precondition(cache.windows.map(\.usedPercent) == [91])
+        try receive(report("private-c", 12, waited: 3, at: 60))
+        precondition(cache.windows.map(\.usedPercent) == [12])
         for index in 0..<40 { try receive(report("private-\(index)", 12, waited: 1, at: 60)) }
         precondition(cache.marks?.count == ClaudeUsage.Snapshot.maximumMarks)
         let marked = try String(contentsOf: file, encoding: .utf8)
