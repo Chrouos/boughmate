@@ -16,7 +16,6 @@ enum QuestMotionPreview {
         NSApplication.shared.setActivationPolicy(.accessory)
         let suite = "Boughmate.preview." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: "onboarding.completed")
         let controller = NotchController(defaults: defaults)
         controller.sounds.isEnabled = false
@@ -105,6 +104,7 @@ enum QuestMotionPreview {
         work("docs", .edit)
         send("Stop", "docs")
         try await writeBar("bar-win.png", at: later(win))
+        defaults.removePersistentDomain(forName: suite)
         exit(0)
     }
 
