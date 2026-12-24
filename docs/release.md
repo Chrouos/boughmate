@@ -31,4 +31,9 @@ bash package-release.sh 0.1.0-preview.1 2
 
 Homebrew 安裝檔會移除下載標記，所以 macOS 不會擋下沒有公證的 App。安裝時會說明這件事。
 
+發行說明也要寫上更新方式：
+
+- 用 Homebrew 安裝的人執行 `brew update && brew upgrade --cask chrouos/boughmate/boughmate`，再結束並重新打開 App。
+- 用 ZIP 安裝的人要改用 Homebrew 時，先結束 App 並把舊的 `Boughmate.app` 丟到垃圾桶，否則安裝會因為 App 已經存在而停下。設定會保留。
+
 GitHub 允許上傳未經 Developer ID 簽署及 Apple 公證的 ZIP。發行說明應註明目前的簽署與公證狀態，讓測試者知道從網路下載後，macOS Gatekeeper 可能提示警告或阻擋。可在另一台 Mac 上從 Release 頁面下載測試，確認實際的安裝體驗。 [GitHub 發行說明](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) · [Apple 的開啟 App 說明](https://support.apple.com/zh-hk/102445)

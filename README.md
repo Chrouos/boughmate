@@ -64,6 +64,14 @@ brew install --cask chrouos/boughmate/boughmate
 
 The preview isn't notarized by Apple. The cask removes the quarantine mark macOS puts on downloads, so the app opens without a warning, after updates too.
 
+Already using the ZIP? Quit Boughmate and move the old `Boughmate.app` to the Trash first, or Homebrew stops because the app is already there. Your settings are kept.
+
+To update, run this, then quit and reopen Boughmate:
+
+```bash
+brew update && brew upgrade --cask chrouos/boughmate/boughmate
+```
+
 **Download:** get `Boughmate-…-macOS-arm64.zip` from [Releases](https://github.com/Chrouos/boughmate/releases) (Apple Silicon), unzip, and move `Boughmate.app` to Applications. The preview isn't notarized, so macOS blocks it the first time: try to open it once, then go to System Settings → Privacy & Security and click **Open Anyway**. You may need to do this again after an update. [Apple Support](https://support.apple.com/en-us/102445)
 
 **From source** (needs the Xcode Command Line Tools):

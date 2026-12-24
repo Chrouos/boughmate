@@ -62,6 +62,14 @@ brew install --cask chrouos/boughmate/boughmate
 
 測試版尚未經 Apple 公證。用 Homebrew 安裝時會移除 macOS 加在下載檔案上的標記，所以第一次開啟和更新後都不會被阻擋。
 
+原本用 ZIP 安裝的話，先結束 Boughmate，把舊的 `Boughmate.app` 丟到垃圾桶再安裝，否則 Homebrew 會因為 App 已經存在而停下。設定會保留。
+
+更新時執行下面的指令，再結束並重新打開 Boughmate：
+
+```bash
+brew update && brew upgrade --cask chrouos/boughmate/boughmate
+```
+
 **下載：**到 [Releases](https://github.com/Chrouos/boughmate/releases) 下載 `Boughmate-…-macOS-arm64.zip`（Apple Silicon），解壓縮後把 `Boughmate.app` 拖到「應用程式」。測試版尚未經 Apple 公證，第一次開啟時 macOS 會阻擋：先打開一次，再到「系統設定 → 隱私權與安全性」按「強制打開」。更新後可能要再做一次。[Apple 支援](https://support.apple.com/zh-hk/102445)
 
 **從原始碼啟動**（需要 Xcode Command Line Tools）：
