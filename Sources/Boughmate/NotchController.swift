@@ -1087,7 +1087,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     // MARK: Meeting reminder
 
     private static let meetingReminderKey = "calendar.meetingReminder"
+    /// The IDs of the last events announced, newest last. Earlier versions kept a single ID here.
     private static let remindedEventKey = "calendar.remindedEvent"
+    private static let remindedEventLimit = 20
     private static let meetingReminderLeadKey = "calendar.meetingReminderLead"
     /// How long the banner under the bar stays before the badge beside it carries on alone.
     static let eventBannerDuration: TimeInterval = 30
@@ -1116,6 +1118,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var meetingReminderTask: Task<Void, Never>?
     private var meetingBannerTask: Task<Void, Never>?
 
+    private var remindedEvents: [String] {
+        defaults.stringArray(forKey: Self.remindedEventKey)
+            ?? defaults.string(forKey: Self.remindedEventKey).map { [$0] } ?? []
+    }
+
     /// Shows or drops the badge for the current moment, then sleeps until the next time it can
     /// change. The agenda reloading or the Mac waking calls this again.
     func updateMeetingReminder(now: Date = .now) {
@@ -1130,8 +1137,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             meetingReminder = event
             // One chime and banner per event, kept across relaunches; one already under way stays quiet.
             if isNew, let event, MeetingReminder.alerts(event, at: now),
-               defaults.string(forKey: Self.remindedEventKey) != event.id {
-                defaults.set(event.id, forKey: Self.remindedEventKey)
+               !remindedEvents.contains(event.id) {
+                // More than one is kept, since an event can lead again after another took over.
+                defaults.set(Array((remindedEvents + [event.id]).suffix(Self.remindedEventLimit)), forKey: Self.remindedEventKey)
                 sounds.play(.meeting)
                 showMeetingBanner(event)
             } else if hadBadge != (event != nil) && !isExpanded {

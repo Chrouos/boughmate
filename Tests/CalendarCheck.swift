@@ -4,6 +4,7 @@ import Foundation
 /// event. EventKit itself is not touched, so the check needs no calendar access.
 @main
 enum CalendarCheck {
+    @MainActor
     static func main() {
         let calendar = Calendar.current
         let today = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: .now)!
@@ -251,6 +252,8 @@ enum CalendarCheck {
                      CalendarText.range(late, now: late.end - 60, language: english) == "\(clock(late.start)) – \(clock(late.end))",
                      "an event that only runs past midnight keeps its times alone")
 
+        checkReminderAnnouncesOnce()
+
         // Settings lists calendars by account, and keeps two accounts of one name apart.
         let accounts = CalendarSource.grouped([
             CalendarSource(id: "3", title: "Work", accountID: "b", account: "iCloud"),
@@ -261,5 +264,39 @@ enum CalendarCheck {
         precondition(accounts.map(\.id) == ["a", "b", "c"] && accounts[1].calendars.map(\.id) == ["1", "3"])
 
         print("Calendar checks passed")
+    }
+
+    /// An event is announced once, even when another takes the badge from it for a while.
+    @MainActor
+    private static func checkReminderAnnouncesOnce() {
+        let suite = "Boughmate.check." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
+        let key = "calendar.remindedEvent"
+        func event(_ id: String, in minutes: Double) -> CalendarEvent {
+            CalendarEvent(id: id, title: id, start: .now + minutes * 60, end: .now + (minutes + 30) * 60)
+        }
+        let a = event("a", in: 4), b = event("b", in: 3)
+        let controller = NotchController(defaults: defaults)
+        /// Whether showing these events brings up a new banner, which is then put away.
+        func announces(_ events: [CalendarEvent], on controller: NotchController) -> Bool {
+            controller.calendarModel.showSample(CalendarAgenda(events: events))
+            defer { controller.dismissMeetingBanner() }
+            return controller.meetingBanner != nil
+        }
+        precondition(announces([a], on: controller) && announces([a, b], on: controller), "each event is announced")
+        precondition(!announces([a], on: controller) && controller.meetingReminder?.id == "a",
+                     "an event that leads again is not announced again")
+        precondition(!announces([b], on: NotchController(defaults: defaults)), "nor after a relaunch")
+
+        for index in 0..<25 { _ = announces([event("\(index)", in: 2)], on: controller) }
+        precondition(defaults.stringArray(forKey: key) == (5..<25).map(String.init), "only the last twenty are kept")
+
+        // Earlier versions kept a single ID as a string.
+        defaults.set("a", forKey: key)
+        let updated = NotchController(defaults: defaults)
+        precondition(!announces([a], on: updated) && announces([b], on: updated) && defaults.stringArray(forKey: key) == ["a", "b"],
+                     "the ID kept by an earlier version still counts")
     }
 }
