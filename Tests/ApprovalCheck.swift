@@ -53,11 +53,18 @@ enum ApprovalCheck {
         precondition(diff("Write", ["file_path": "/a", "content": "x\ny"]) == "+x\n+y", "a new file is all new")
         precondition(diff("Write", ["file_path": "/a", "content": "x"], .unreadable) == "@ overwrite: true\n+x",
                      "losing a file that cannot be shown is said")
-        precondition(diff("Write", ["file_path": "/a", "content": ""], .text("a\nb")) == "-a\n-b\n+", "emptying a file shows what goes")
+        precondition(diff("Write", ["file_path": "/a", "content": ""], .text("a\nb\n")) == "-a\n-b", "emptying a file shows what goes")
+        precondition(diff("Write", ["file_path": "/a", "content": "x\ny\n"]) == "+x\n+y" &&
+                     diff("Write", ["file_path": "/a", "content": "x"], .text("")) == "+x", "the newline that ends a file is not a line")
+        precondition(diff("Edit", ["old_string": "a", "new_string": "a\n"]) == " a\n+", "a newline an edit adds shows")
+        precondition(diff("Edit", ["old_string": "caf\u{E9}", "new_string": "cafe\u{301}"]) == "-caf\u{E9}\n+cafe\u{301}",
+                     "text that looks the same but is written differently is a change")
         precondition(diff("Edit", ["old_string": "a\r\nb", "new_string": "a\nb"]) == "-a␍\n+a\n b", "a changed line ending shows")
         precondition(diff("MultiEdit", ["edits": [["old_string": "a", "new_string": "b"], ["old_string": "c", "new_string": "", "replace_all": true]]])
-                     == "@ 1/2\n-a\n+b\n@ 2/2 · replace_all: true\n-c\n+")
+                     == "@ 1/2\n-a\n+b\n@ 2/2 · replace_all: true\n-c")
         precondition(diff("NotebookEdit", ["new_source": "", "cell_id": "c1", "edit_mode": "delete"]) == "@ cell_id: c1 · edit_mode: delete")
+        precondition(diff("NotebookEdit", ["new_source": "x", "cell_id": "c1"]) == "@ cell_id: c1 · edit_mode: replace · overwrite: true\n+x",
+                     "a cell is replaced unless the call says otherwise")
         precondition(diff("Bash", ["command": "ls"]) == nil && diff("Edit", ["file_path": "/a"]) == nil)
         let long = (0..<4000).map { "a\($0)" }.joined(separator: "\n"), other = (0..<4000).map { "b\($0)" }.joined(separator: "\n")
         let whole = RequestDiff.compare(long, other)

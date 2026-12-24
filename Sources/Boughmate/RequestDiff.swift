@@ -32,15 +32,18 @@ enum RequestDiff {
         case "Write":
             guard let new = input["content"] as? String, let path = input["file_path"] as? String else { return nil }
             switch current(path) {
-            case .missing: lines = split(new).map { "+" + $0 }
-            case .text(let old): lines = compare(old, new)
+            case .missing, .text(""): lines = fileLines(new).map { "+" + $0 }
+            case .text(let old): lines = new.isEmpty ? fileLines(old).map { "-" + $0 } : compare(old, new)
             // What would be lost cannot be shown, so say that something is.
             case .unreadable: lines = ["@ overwrite: true"] + split(new).map { "+" + $0 }
             }
         case "NotebookEdit":
             guard let new = input["new_source"] as? String else { return nil }
-            let cell = ["cell_id", "edit_mode"].compactMap { key in (input[key] as? String).map { key + ": " + $0 } }
-            lines = (cell.isEmpty ? [] : ["@ " + cell.joined(separator: " · ")]) + (new.isEmpty ? [] : split(new).map { "+" + $0 })
+            // The call has only the new text. Without a mode it replaces the cell, which must not look like an addition.
+            let mode = input["edit_mode"] as? String ?? "replace"
+            let cell = [(input["cell_id"] as? String).map { "cell_id: " + $0 }, "edit_mode: " + mode,
+                        mode == "replace" ? "overwrite: true" : nil].compactMap { $0 }
+            lines = ["@ " + cell.joined(separator: " · ")] + (new.isEmpty ? [] : split(new).map { "+" + $0 })
         case "apply_patch":
             guard let patch = input["command"] as? String ?? input["patch"] as? String,
                   patch.contains("*** Begin Patch") else { return nil }
@@ -53,6 +56,12 @@ enum RequestDiff {
     }
 
     static func split(_ text: String) -> [String] { text.components(separatedBy: "\n") }
+
+    /// A whole file's lines; the newline that ends the last one starts no other.
+    private static func fileLines(_ text: String) -> [String] {
+        let lines = split(text)
+        return lines.last == "" ? lines.dropLast() : lines
+    }
 
     /// Lines added and removed, for the short form of a request.
     static func counts(_ diff: String) -> (added: Int, removed: Int) {
@@ -77,8 +86,14 @@ enum RequestDiff {
 
     // MARK: Comparing
 
+    /// Equal only when written with the same bytes. Swift also calls "é" equal to "e" and an accent.
+    private struct Line: Equatable {
+        let text: String
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.text.utf8.elementsEqual(rhs.text.utf8) }
+    }
+
     static func compare(_ old: String, _ new: String) -> [String] {
-        let before = split(old), after = split(new)
+        let before = old.isEmpty ? [] : split(old).map(Line.init), after = new.isEmpty ? [] : split(new).map(Line.init)
         var start = 0
         while start < min(before.count, after.count), before[start] == after[start] { start += 1 }
         var end = 0
@@ -88,7 +103,7 @@ enum RequestDiff {
 
         var middle: [String] = []
         if removed.count + added.count > compareLimit {
-            middle = removed.map { "-" + $0 } + added.map { "+" + $0 }
+            middle = removed.map { "-" + $0.text } + added.map { "+" + $0.text }
         } else {
             var gone = Set<Int>(), came = Set<Int>()
             for change in added.difference(from: removed) {
@@ -100,15 +115,15 @@ enum RequestDiff {
             var left = 0, right = 0
             while left < removed.count || right < added.count {
                 if left < removed.count, gone.contains(left) {
-                    middle.append("-" + removed[left]); left += 1
+                    middle.append("-" + removed[left].text); left += 1
                 } else if right < added.count, came.contains(right) {
-                    middle.append("+" + added[right]); right += 1
+                    middle.append("+" + added[right].text); right += 1
                 } else {
-                    middle.append(" " + removed[left]); left += 1; right += 1
+                    middle.append(" " + removed[left].text); left += 1; right += 1
                 }
             }
         }
-        return folded(before[..<start].map { " " + $0 } + middle + before[(before.count - end)...].map { " " + $0 })
+        return folded(before[..<start].map { " " + $0.text } + middle + before[(before.count - end)...].map { " " + $0.text })
     }
 
     /// Leaves out unchanged lines far from any change.
