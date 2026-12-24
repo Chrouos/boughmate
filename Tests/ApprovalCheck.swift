@@ -93,6 +93,14 @@ enum ApprovalCheck {
         controller.receiveReport(AgentReport(session: "codex:d", step: .resolved(helper: nil, call: "three")))
         precondition(controller.agentSessions["codex:d"]?.state == .working && controller.pendingApprovals.isEmpty &&
                      controller.notices.current == nil)
+
+        // Codex declined the first in its own window, which sends no result, before the second came.
+        ask("e", source: "codex", call: "one")
+        controller.answerApprovalInAgent(controller.notices.current!)
+        ask("e", source: "codex", call: "two")
+        controller.answerApproval(session: "codex:e", allow: true)
+        precondition(controller.agentSessions["codex:e"]?.state == .working && controller.notices.current == nil,
+                     "a request already dealt with does not keep the hand up")
     }
 
     private static func object(_ data: Data) -> [String: Any]? {

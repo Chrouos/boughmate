@@ -776,7 +776,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                                                  animal: animal(for: project ?? key), appID: appID,
                                                                  state: .working, started: .now, lastEvent: .now)
                 rest(nil, id: key)
-                asking.ask(helper: info["agent"], call: info["call"])
+                // The new request has yet to take the card from one the notch still holds.
+                asking.ask(helper: info["agent"], call: info["call"],
+                           besideOpen: pendingApprovals[key]?.asker == info["agent"] ?? "")
                 asking.lastEvent = .now
                 asking.project = project ?? asking.project
                 asking.appID = appID ?? asking.appID

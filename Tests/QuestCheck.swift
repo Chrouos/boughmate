@@ -257,11 +257,11 @@ enum QuestCheck {
 
         // One asker can wait on two calls it made side by side.
         agent.ask(helper: "h1", call: "x")
-        agent.ask(helper: "h1", call: "y")
+        agent.ask(helper: "h1", call: "y", besideOpen: true)
         agent.answer(asker: "h1", call: "y")
         precondition(agent.state == .askedForApproval && agent.isWaiting(asker: "h1", call: "x") &&
                      !agent.isWaiting(asker: "h1", call: "y"), "answering one call leaves the asker's other one open")
-        agent.ask(helper: "h1", call: "y")
+        agent.ask(helper: "h1", call: "y", besideOpen: true)
         agent.apply(.resolved(helper: "h1", call: nil))
         precondition(agent.state == .working && agent.askers.isEmpty, "a whole batch of results answers every call")
 

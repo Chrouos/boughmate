@@ -41,8 +41,11 @@ struct AgentSession: Equatable, Identifiable {
 
     static let helperLimit = 32
 
-    mutating func ask(helper: String?, call: String?) {
+    /// A new request usually means the asker's earlier ones were answered: one declined in Codex's own
+    /// window sends no result. `besideOpen` says an earlier one still waits, so these came side by side.
+    mutating func ask(helper: String?, call: String?, besideOpen: Bool = false) {
         state = .askedForApproval
+        if !besideOpen { askers[helper ?? ""] = nil }
         askers[helper ?? "", default: []].append(call ?? "")
     }
 
