@@ -102,38 +102,18 @@ struct PetArtwork: View {
                 abs(Int(date.timeIntervalSinceReferenceDate / interval) % motion.frames.count)
             }
             Canvas { drawing, size in
-                // Every pose shares one scale from the union of all poses, so the pet keeps its size
-                // between poses, while each pose centres its body so none sits off-centre.
-                let shared = pet.artworkBounds
-                let bounds = motion.artworkBounds
-                guard !shared.isNull, !bounds.isNull else { return }
-                // A continuous scale keeps the sprite proportional to the badge; snapping each edge
-                // to device pixels keeps it crisp without stepping the whole sprite in half-point jumps.
-                let unit = min(size.width, size.height) * (stands ? 1 : 0.8) / max(shared.width, shared.height)
-                guard unit > 0 else { return }
+                guard let place = PetPlacement(pet, pose: pose, frame: frame, in: size, stands: stands) else { return }
                 let scale = max(displayScale, 1)
                 func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
-                // Centre the body, then nudge it only as far as needed to keep the whole pose
-                // (effects included) inside the badge.
-                func origin(_ length: CGFloat, body: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
-                    let inset = length * 0.06
-                    let centred = length / 2 - body * unit
-                    let lowest = inset - lower * unit, highest = length - inset - upper * unit
-                    return lowest <= highest ? min(highest, max(lowest, centred)) : length / 2 - (lower + upper) / 2 * unit
-                }
-                let body = motion.bodyBounds
-                let left = origin(size.width, body: body.midX, lower: bounds.minX, upper: bounds.maxX)
-                let top = stands ? size.height - bounds.maxY * unit
-                    : origin(size.height, body: body.midY, lower: bounds.minY, upper: bounds.maxY)
                 var pixels = Path()
                 for (y, row) in motion.frames[frame].enumerated() {
-                    let minY = snap(top + CGFloat(y) * unit), maxY = snap(top + CGFloat(y + 1) * unit)
+                    let minY = snap(place.top + CGFloat(y) * place.unit), maxY = snap(place.top + CGFloat(y + 1) * place.unit)
                     var runStart: Int?
                     for (x, pixel) in (row + ".").enumerated() {
                         if pixel == "#" {
                             if runStart == nil { runStart = x }
                         } else if let start = runStart {
-                            let minX = snap(left + CGFloat(start) * unit), maxX = snap(left + CGFloat(x) * unit)
+                            let minX = snap(place.left + CGFloat(start) * place.unit), maxX = snap(place.left + CGFloat(x) * place.unit)
                             pixels.addRect(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
                             runStart = nil
                         }
@@ -141,6 +121,51 @@ struct PetArtwork: View {
                 }
                 drawing.fill(pixels, with: .color(tint), style: FillStyle(antialiased: false))
             }
+        }
+    }
+}
+
+/// Where the pixels of a frame go: from the left and the top of the badge, or on the ground of a scene.
+struct PetPlacement: Equatable {
+    /// How large a pixel is. Every pose shares one scale from the union of all poses, so the pet keeps its
+    /// size between them. It is continuous to stay proportional to the badge; snapping each edge to device
+    /// pixels keeps the sprite crisp without stepping all of it in half-point jumps.
+    let unit: CGFloat
+    let left: CGFloat
+    let top: CGFloat
+
+    init?(_ pet: NotchPetDefinition, pose: NotchPetPose, frame: Int, in size: CGSize, stands: Bool = false) {
+        let shared = pet.artworkBounds
+        guard let motion = pet.motion(pose), motion.frames.indices.contains(frame), !shared.isNull, !motion.artworkBounds.isNull else { return nil }
+        let unit = min(size.width, size.height) * (stands ? 1 : 0.8) / max(shared.width, shared.height)
+        guard unit > 0 else { return nil }
+        let margin = 0.06
+        // Centre the body, so no pose sits off-centre, then nudge it only as far as needed to keep the
+        // whole pose (effects included) inside the badge.
+        func origin(_ length: CGFloat, body: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
+            let inset = length * margin
+            let centred = length / 2 - body * unit
+            let lowest = inset - lower * unit, highest = length - inset - upper * unit
+            return lowest <= highest ? min(highest, max(lowest, centred)) : length / 2 - (lower + upper) / 2 * unit
+        }
+        func centred(_ motion: NotchPetDefinition.Motion) -> CGFloat {
+            origin(size.height, body: motion.bodyBounds.midY, lower: motion.artworkBounds.minY, upper: motion.artworkBounds.maxY)
+        }
+        self.unit = unit
+        left = origin(size.width, body: motion.bodyBounds.midX, lower: motion.artworkBounds.minX, upper: motion.artworkBounds.maxX)
+        if stands {
+            top = size.height - motion.artworkBounds.maxY * unit
+        } else if pose == .cheer || pose == .poke, let standing = pet.motion(.idle) ?? pet.motion(.walk) {
+            // These are mostly in the air, so their centre says nothing about the ground. They keep the one
+            // the pet stands on before and after. Only a jump too high for the badge is lower, and still
+            // not below the ground.
+            let rows = motion.frames[frame].enumerated().filter { $0.element.contains("#") }.map(\.offset)
+            let highest = CGFloat(rows.first ?? 0) * unit, lowest = CGFloat((rows.last ?? 0) + 1) * unit
+            let stood = centred(standing), ground = stood + standing.artworkBounds.maxY * unit
+            let jumped = max(stood, min(size.height * margin - highest, ground - lowest))
+            top = min(size.height - lowest, max(-highest, jumped))
+        } else {
+            top = centred(motion)
         }
     }
 }

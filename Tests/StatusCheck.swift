@@ -223,7 +223,39 @@ enum StatusCheck {
         precondition(pose(strained, lowPower: true) == .sleep, "Low Power Mode stops the run")
         print("PASS pet poses follow mail, poke, cheer, battery, strain, work, and time awake in order")
 
+        checkPetGround()
         try await checkPetMood()
+    }
+
+    /// A pet that starts to cheer, or is poked, stays on the ground it stood on, and jumps up from there.
+    @MainActor
+    private static func checkPetGround() {
+        let pets = NotchPetCatalog.load(userDirectory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)).pets
+        precondition(pets.count == 9)
+        for pet in pets {
+            for side in [24, 60, 96] as [CGFloat] {
+                /// The top and the bottom of the pixels in a frame.
+                func rows(_ pose: NotchPetPose, _ frame: Int) -> ClosedRange<CGFloat> {
+                    let place = PetPlacement(pet, pose: pose, frame: frame, in: CGSize(width: side, height: side))!
+                    let rows = pet.motion(pose)!.frames[frame].enumerated().filter { $0.element.contains("#") }.map(\.offset)
+                    return place.top + CGFloat(rows.first!) * place.unit ... place.top + CGFloat(rows.last! + 1) * place.unit
+                }
+                let ground = rows(.idle, 0).upperBound, unit = PetPlacement(pet, pose: .idle, frame: 0, in: CGSize(width: side, height: side))!.unit
+                for pose in [.cheer, .poke] as [NotchPetPose] {
+                    let frames = pet.motion(pose)!.frames.indices.map { rows(pose, $0) }
+                    // It may crouch a pixel lower, and nothing else is below the ground or outside the badge.
+                    precondition(frames.allSatisfy { $0.upperBound <= ground + unit * 1.01 && $0.lowerBound >= -0.01 && $0.upperBound <= side },
+                                 "\(pet.id) \(pose) at \(side)")
+                    precondition(abs(frames.last!.upperBound - ground) < 0.01, "\(pet.id) lands where it stands after \(pose)")
+                    precondition(abs(frames[0].upperBound - ground) < unit * 1.01, "\(pet.id) starts \(pose) from where it stands")
+                    precondition(PetPlacement(pet, pose: pose, frame: 0, in: CGSize(width: side, height: side))!.unit == unit)
+                    precondition(frames.allSatisfy { $0.lowerBound >= side * 0.06 - 0.01 || $0.upperBound >= ground - 0.01 },
+                                 "\(pet.id) does not jump out of the circle in \(pose)")
+                    if pose == .cheer { precondition(frames.contains { $0.upperBound < ground - unit }, "\(pet.id) does jump") }
+                }
+            }
+        }
+        print("PASS all nine pets cheer from the ground they stand on, inside the badge")
     }
 
     /// The pet sits awake for a while after the last thing that happened to it, then sleeps.
