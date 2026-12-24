@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The agents at work as a circle left of the collapsed bar: the project's animal in a ring of its
 /// agent's colour, with a count when more than one is at work, yellow with a mark while one waits
-/// for approval, and for a moment the new level when a project gains one. The animal stands still
+/// for approval, and for a moment a tick when one finishes, or its new level. The animal stands still
 /// but for a hop when it turns to another kind of work, so it costs nothing between hook events.
 struct CompactAgentButton: View {
     @ObservedObject var controller: NotchController
@@ -28,25 +28,27 @@ struct CompactAgentButton: View {
     }
 
     var body: some View {
-        let sessions = sessions, shown = Self.shown(sessions)
-        let asking = shown?.state == .askedForApproval
+        let sessions = sessions, working = Self.shown(sessions)
+        let asking = working?.state == .askedForApproval
+        let won = asking ? nil : controller.wins.last?.session
+        let shown = won ?? working
         Button(action: action) {
             Group {
                 if !asking, let level = controller.levelUp?.level {
                     self.level(level)
                 } else if let shown {
-                    badge(shown, asking: asking, count: sessions.count)
+                    badge(shown, asking: asking, won: won != nil, count: sessions.count)
                 }
             }
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(sessions.map(describe).joined(separator: "\n"))
-        .accessibilityLabel(label(shown, count: sessions.count))
+        .accessibilityLabel(label(working, count: sessions.count))
     }
 
-    private func badge(_ session: AgentSession, asking: Bool, count: Int) -> some View {
-        let sources = Set(controller.agentSessions.values.map(\.source))
+    private func badge(_ session: AgentSession, asking: Bool, won: Bool, count: Int) -> some View {
+        let sources = Set([session.source] + controller.agentSessions.values.map(\.source))
         let ring = asking ? StatusTone.warning.tint : sources.count > 1 ? .white : session.source.usageTint
         return ZStack {
             Circle().fill(ring.opacity(0.16))
@@ -55,7 +57,7 @@ struct CompactAgentButton: View {
         }
         .compactCircle(diameter)
         .overlay(alignment: .bottomTrailing) {
-            if asking { mark("!", ring) } else if count > 1 { mark("\(count)", ring) }
+            if asking { mark("!", ring) } else if won { mark("✓", ring) } else if count > 1 { mark("\(count)", ring) }
         }
     }
 
@@ -110,7 +112,7 @@ struct CompactAgentButton: View {
         } else if count > 1 {
             language.format("%d 個工作階段進行中", count)
         } else {
-            [controller.levelUp?.title, language.text("升級了")].compactMap { $0 }.joined(separator: " · ")
+            [controller.wins.last?.session.title, language.text(controller.levelUp == nil ? "做完了" : "升級了")].compactMap { $0 }.joined(separator: " · ")
         }
         return language.format("%@，打開冒險", summary)
     }

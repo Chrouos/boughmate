@@ -45,25 +45,28 @@ struct CompactBattleView: View {
     // Spelled out for the CI toolchain, like the other views with private state.
     init(controller: NotchController) { self.controller = controller }
 
-    enum Scene: Equatable { case asking, levelUp, thinking, fighting }
+    enum Scene: Equatable {
+        case asking, won(QuestWin), thinking, fighting
 
-    static func scene(_ session: AgentSession, levelUp: AgentSession?, thinks: Bool) -> Scene {
-        if session.state == .askedForApproval { return .asking }
-        if levelUp != nil { return .levelUp }
-        return thinks ? .thinking : .fighting
+        var win: QuestWin? { if case .won(let win) = self { win } else { nil } }
+    }
+
+    /// Whom the bar shows and what they are at. Someone who waits for an answer comes before a
+    /// celebration, and a celebration before whoever still works.
+    static func shown(_ sessions: some Collection<AgentSession>, wins: [QuestWin], thinks: (AgentSession) -> Bool) -> (session: AgentSession, scene: Scene)? {
+        let working = CompactAgentButton.shown(sessions)
+        if let working, working.state == .askedForApproval { return (working, .asking) }
+        if let win = wins.last { return (win.session, .won(win)) }
+        return working.map { ($0, thinks($0) ? .thinking : .fighting) }
     }
 
     private var language: SettingsLanguage { controller.settingsLanguage }
 
     var body: some View {
         let sessions = controller.agentSessions
-        let working = CompactAgentButton.shown(sessions.values)
-        // Someone waiting for an answer comes before the celebration.
-        let shown = working?.state == .askedForApproval ? working : controller.levelUp ?? working
-        if let shown {
-            let scene = Self.scene(shown, levelUp: controller.levelUp, thinks: controller.isThinking(shown))
+        if let (shown, scene) = Self.shown(sessions.values, wins: controller.wins, thinks: controller.isThinking) {
             row { height in
-                name(shown, others: max(0, sessions.count - 1), height: height)
+                name(shown, others: sessions.count - (sessions[shown.id] == nil ? 0 : 1), height: height)
             } hero: { height in
                 hero(shown, scene: scene, height: height)
             } foe: { height in
@@ -83,7 +86,7 @@ struct CompactBattleView: View {
 
     /// Nobody at work: the last to finish sleeps by a still fire, beside what the week came to.
     private var camp: some View {
-        let last = controller.restingAgents.last { Date.now.timeIntervalSince($0.lastEvent) < NotchController.agentSessionTimeout }
+        let last = controller.sleeper
         let log = controller.questLog.shown()
         let summary = log.map { language.format($0.isLast ? "上週完成 %d 輪" : "本週完成 %d 輪", $0.week.wins) }
             ?? language.text("休息中")
@@ -144,22 +147,24 @@ struct CompactBattleView: View {
     private func hero(_ session: AgentSession, scene: Scene, height: CGFloat) -> some View {
         let size = CompactBattleLayout.animalSize(height: height)
         let unit = CompactBattleLayout.unit(height: height, rows: 18, columns: 1)
-        let pose: NotchPetPose = scene == .asking ? .poke : session.isAwaitingHelpers ? .sleep : .walk
+        let pose: NotchPetPose = scene == .asking ? .poke : scene.win != nil ? .celebrating : session.isAwaitingHelpers ? .sleep : .walk
         let strikes = scene == .fighting && !session.isAwaitingHelpers
         return ZStack(alignment: .bottomLeading) {
             Color.clear
-            MovingSprite(key: [AnyHashable(session.animal), "\(pose)"], motion: scene == .levelUp ? .cheer(size) : .lunge(size),
-                         moves: moves && (strikes || scene == .levelUp)) {
+            MovingSprite(key: [AnyHashable(session.animal), "\(pose)"], motion: scene.win.map { .triumph(size, jump: size * 0.12, win: $0) } ?? .lunge(size),
+                         moves: moves && (strikes || scene.win != nil)) {
                 QuestSprite(controller: controller, animal: session.animal, pose: pose, size: size,
                             tint: scene == .asking ? StatusTone.warning.tint : nil, holdsStill: true)
             }
-            if strikes {
+            if strikes || (scene.win != nil && moves) {
                 let weapon = Weapon(session.activity?.kind)
-                MovingSprite(key: [AnyHashable("\(weapon)"), unit], motion: .swing(size), moves: moves) {
+                MovingSprite(key: [AnyHashable("\(weapon)"), unit], motion: scene.win.map { .lastSwing(size, jump: size * 0.12, win: $0) } ?? .swing(size), moves: moves) {
                     PixelSprite(art: weapon.art, unit: unit)
                 }
                 .offset(x: size + 3 * unit - CGFloat(weapon.art.width) * unit / 2, y: -4 * unit)
                 .transition(.opacity)
+            }
+            if strikes {
                 MovingSprite(key: unit, motion: .slash(size), moves: moves, isEffect: true) { PixelSprite(art: .slash, unit: unit) }
                     .offset(x: size + 6 * unit, y: -3 * unit)
             } else if scene == .asking {
@@ -179,15 +184,23 @@ struct CompactBattleView: View {
             switch scene {
             case .thinking:
                 Campfire(burns: moves).scaleEffect(size / 34).transition(.opacity)
-            case .levelUp:
-                MovingSprite(key: size, motion: .cheer(size), moves: moves) {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: size * 0.62))
-                        .foregroundStyle(NotchQuestView.tint)
+            case .won(let win):
+                let art = win.foe.art, unit = CompactBattleLayout.unit(height: height, rows: art.rows.count, columns: art.width)
+                ZStack(alignment: .bottom) {
+                    Color.clear
+                    if moves { FoeSprite(foe: win.foe, unit: unit, reach: size * 0.5, back: size * 0.06, moves: true, win: win) }
                 }
-                .transition(.scale.combined(with: .opacity))
+                .overlay {
+                    // It leaves a tick where the monster was, or a star for a new level.
+                    MovingSprite(key: size, motion: .pop(after: 0.95, win: win), moves: moves) {
+                        Image(systemName: win.session.leveledUp ? "star.fill" : "checkmark")
+                            .font(.system(size: size * (win.session.leveledUp ? 0.62 : 0.5), weight: .black))
+                            .foregroundStyle(NotchQuestView.tint)
+                    }
+                }
+                .transition(.opacity)
             case .fighting, .asking:
-                let foe = Foe.pick(for: session, isBoss: !session.helpers.isEmpty), art = foe.art
+                let foe = Foe.pick(for: session), art = foe.art
                 let unit = CompactBattleLayout.unit(height: height, rows: art.rows.count, columns: art.width)
                 let fights = moves && scene == .fighting
                 ZStack(alignment: .bottom) {
@@ -229,8 +242,9 @@ struct CompactBattleView: View {
     /// On one line, since a file name broken in two is hard to read. The weapon tells what kind of work it is.
     private func doing(_ session: AgentSession, scene: Scene) -> some View {
         let object = scene == .fighting && !session.isAwaitingHelpers ? session.activity?.object : nil
-        return Text(verbatim: object ?? (scene == .levelUp ? "Lv.\(session.level ?? 1) ↑" : says(session, scene)))
-            .foregroundStyle(scene == .asking ? StatusTone.warning.tint : scene == .levelUp ? NotchQuestView.tint : .white)
+        let level = scene.win != nil && session.leveledUp ? session.level.map { "Lv.\($0) ↑" } : nil
+        return Text(verbatim: object ?? level ?? says(session, scene))
+            .foregroundStyle(scene == .asking ? StatusTone.warning.tint : scene.win != nil ? NotchQuestView.tint : .white)
             .font(.system(size: 11, weight: .medium, design: .rounded))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -238,7 +252,9 @@ struct CompactBattleView: View {
     }
 
     private func says(_ session: AgentSession, _ scene: Scene) -> String {
-        if scene == .levelUp { return language.text("升級了") + " Lv.\(session.level ?? 1)" }
+        if scene.win != nil {
+            return language.text("做完了") + (session.leveledUp ? " · " + language.text("升級了") + " Lv.\(session.level ?? 1)" : "")
+        }
         // It fights, so it does not say that it thinks.
         if scene == .fighting, session.activity == nil, !session.isAwaitingHelpers { return language.text("工作中") }
         return controller.agentDoing(session)

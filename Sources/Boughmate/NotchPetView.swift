@@ -93,8 +93,9 @@ struct PetArtwork: View {
         let interval = motion.interval(for: pose)
         let moving = animates && !reduceMotion && motion.frames.count > 1
         return SteadyTimeline(every: interval, paused: !moving) { date in
+            // A still cheer shows its end, on its feet and happy; it begins with a crouch.
             let frame: Int = if !moving {
-                startsAt == nil ? 0 : motion.frames.count * 2 / 3
+                startsAt != nil ? motion.frames.count * 2 / 3 : pose == .cheer ? motion.frames.count - 1 : 0
             } else if let startsAt {
                 min(motion.frames.count - 1, Int(max(0, date.timeIntervalSince(startsAt)) / interval))
             } else {

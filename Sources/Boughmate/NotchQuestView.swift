@@ -2,9 +2,10 @@ import SwiftUI
 
 /// The agents at work as animals on a quest at night. One on its own fights a monster; one with
 /// subagents leads them against a boss; one that has not touched a tool yet thinks by the campfire;
-/// one that waits for approval turns yellow and its request opens below the field; the last to finish
-/// recovers at the tent. It changes only on hook events; between them only the animals, the monsters
-/// and the fire move, and only while the panel is in sight.
+/// one that waits for approval turns yellow and its request opens below the field; one that finishes
+/// beats its monster and goes home, and the last of them recovers at the tent. It changes only on hook
+/// events and when a celebration ends; between them only the animals, the monsters and the scenery
+/// move, and only while the panel is in sight.
 struct NotchQuestView: View {
     @ObservedObject var controller: NotchController
     private typealias HoverValue = State<String?>
@@ -36,9 +37,16 @@ struct NotchQuestView: View {
     // MARK: Size
 
     @MainActor
-    private static func layout(_ controller: NotchController) -> QuestLayout {
-        QuestLayout(sessions: controller.agentSessions.values, width: controller.agentsPageWidth,
-                    thinking: Set(controller.agentSessions.values.filter(controller.isThinking).map(\.id)))
+    static func layout(_ controller: NotchController) -> QuestLayout {
+        let winners = celebrated(controller).map(\.session)
+        return QuestLayout(sessions: controller.agentSessions.values, winners: winners, width: controller.agentsPageWidth,
+                           thinking: Set((winners + controller.agentSessions.values).filter(controller.isThinking).map(\.id)))
+    }
+
+    /// The wins the field shows. A page too narrow for the field has nowhere to fight.
+    @MainActor
+    private static func celebrated(_ controller: NotchController) -> [QuestWin] {
+        controller.agentsPageWidth < QuestLayout.minimumWidth ? [] : controller.wins
     }
 
     @MainActor
@@ -95,7 +103,11 @@ struct NotchQuestView: View {
         }
         .frame(width: controller.agentsPageWidth)
         .background(alignment: .top) {
-            QuestScene(layout: layout, showsField: !grid, event: controller.questEvent).equatable()
+            QuestScene(layout: layout, showsField: !grid, event: controller.questEvent,
+                       away: moves ? Set(controller.wins.map(\.id)) : []).equatable()
+                .overlay(alignment: .top) {
+                    if !grid { QuestScenery(width: layout.width, event: controller.questEvent, moves: moves) }
+                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white)
@@ -107,18 +119,34 @@ struct NotchQuestView: View {
     // MARK: The field
 
     private func field(_ layout: QuestLayout) -> some View {
-        let sessions = controller.agentSessions
+        let sessions = controller.agentSessions, wins = Self.celebrated(controller)
         return ZStack(alignment: .topLeading) {
             Color.clear
-            Campfire(burns: moves).position(x: QuestLayout.fire.x, y: QuestLayout.fire.y - 16)
+            // Once the last celebration is over, the monsters line up where the fights were.
+            if sessions.isEmpty, wins.isEmpty, let shelf = BestiaryLayout(width: layout.width) {
+                BestiaryView(bestiary: controller.bestiary, layout: shelf, language: language)
+                    .padding(.trailing, BestiaryLayout.margin)
+                    .padding(.bottom, 6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
             sleeper
             // Whoever stands further away is drawn first.
             ForEach(layout.places.sorted { $0.y < $1.y }) { place in
-                if let session = sessions[place.id] { fighter(session, at: place, layout) }
+                if let session = sessions[place.id] {
+                    fighter(session, at: place, layout)
+                } else if let win = wins.first(where: { $0.id == place.id }) {
+                    fighter(win.session, win: win, at: place, layout)
+                }
             }
+            // The way to the field and back goes round behind the fire.
+            Campfire(burns: moves).position(x: QuestLayout.fire.x, y: QuestLayout.fire.y - 16)
             // Over everyone, so no neighbour covers what it says.
             ForEach(layout.places) { place in
-                if let session = sessions[place.id] { bubble(session, at: place, layout) }
+                if let session = sessions[place.id] {
+                    bubble(session, at: place, layout)
+                } else if let win = wins.first(where: { $0.id == place.id }), hovered == win.id {
+                    speech(says(win), x: place.x, y: place.y - place.size, layout)
+                }
             }
             if layout.hidden > 0 {
                 pill(language.format("還有 %d 個助理", layout.hidden)) { controller.showsAllAgents = true }
@@ -129,16 +157,25 @@ struct NotchQuestView: View {
         }
         .frame(width: layout.width, height: layout.height)
         .animation(moves ? .easeInOut(duration: 0.5) : nil, value: layout)
+        .animation(moves ? .easeInOut(duration: 0.3) : nil, value: wins.isEmpty)
     }
 
-    private func fighter(_ session: AgentSession, at place: QuestLayout.Place, _ layout: QuestLayout) -> some View {
+    /// How far a spot in the camp is from where someone stands.
+    private static func way(to spot: AgentSession.Departure.Spot, from place: QuestLayout.Place) -> CGSize {
+        let point = spot == .tent ? QuestLayout.bed : QuestLayout.seat
+        return CGSize(width: point.x - place.x, height: point.y - place.y)
+    }
+
+    private func fighter(_ session: AgentSession, win: QuestWin? = nil, at place: QuestLayout.Place, _ layout: QuestLayout) -> some View {
         let isAsking = session.state == .askedForApproval
+        let fights = moves && !isAsking
+        let arrival = win == nil ? session.departure.map { SpriteMotion.arrive(from: Self.way(to: $0.from, from: place), at: $0.at) } : nil
+        let walks = arrival.flatMap { walk in walk.start.map { Date.now < $0.addingTimeInterval(walk.duration) } } ?? false
         let helpers = Array(session.helpers.prefix(QuestLayout.helperLimit).enumerated())
         return ZStack(alignment: .topLeading) {
             if place.role != .thinker {
-                Duel(foe: .pick(for: session, isBoss: place.role == .party),
-                     weapon: place.role == .party ? nil : Weapon(session.activity?.kind),
-                     isBack: place.isBack, foeOffset: place.foeX - place.x, fights: moves && !isAsking)
+                Duel(foe: .pick(for: session), weapon: place.role == .party ? nil : Weapon(session.activity?.kind),
+                     isBack: place.isBack, foeOffset: place.foeX - place.x, fights: fights, arrival: arrival, win: win)
                     .frame(width: 170, height: 64)
                     .position(x: place.x + 85, y: place.y - 32)
             }
@@ -146,8 +183,11 @@ struct NotchQuestView: View {
                 ForEach(helpers.sorted { QuestLayout.helper(place, $0.offset).y < QuestLayout.helper(place, $1.offset).y },
                         id: \.element.id) { index, helper in
                     let spot = QuestLayout.helper(place, index)
-                    QuestSprite(controller: controller, animal: QuestAnimal.pick(for: helper.id, taken: [session.animal]),
-                                pose: Self.pose(helper.activity), size: QuestLayout.helperSize)
+                    // Each strikes a moment after the one before it.
+                    standing(QuestAnimal.pick(for: helper.id, taken: [session.animal]), pose: win == nil ? Self.pose(helper.activity) : .celebrating,
+                             size: QuestLayout.helperSize,
+                             motion: win.map { .triumph(QuestLayout.helperSize, jump: 10, win: $0) }
+                                 ?? .lunge(QuestLayout.helperSize).delayed(by: 0.1 + 0.11 * Double(index)))
                         .contentShape(Rectangle())
                         .onHover { hover($0, session.id + "/" + helper.id) }
                         .accessibilityElement()
@@ -156,11 +196,23 @@ struct NotchQuestView: View {
                 }
             }
             Button { controller.switchToAgent(appID: session.appID) } label: {
-                animal(session, size: place.size).contentShape(Rectangle())
+                Group {
+                    if let win {
+                        standing(session.animal, pose: .celebrating, size: place.size,
+                                 motion: .triumph(place.size, jump: place.size * 0.34, home: Self.way(to: .tent, from: place),
+                                                  scale: QuestLayout.bedSize / place.size, rests: controller.wins.last == win, win: win))
+                    } else if isAsking || session.isAwaitingHelpers {
+                        animal(session, size: place.size)
+                    } else {
+                        standing(session.animal, pose: Self.pose(session), size: place.size,
+                                 motion: place.role == .thinker ? .breathing : .lunge(place.size), entrance: arrival)
+                    }
+                }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .onHover { hover($0, session.id) }
-            .modifier(AgentDescription(controller: controller, session: session))
+            .modifier(AgentDescription(controller: controller, session: session, win: win))
             .position(x: place.x, y: place.y - place.size / 2)
             if isAsking {
                 Text(verbatim: "!")
@@ -169,10 +221,10 @@ struct NotchQuestView: View {
                     .position(x: place.x, y: place.y - place.size - 8)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-            } else if session.activity?.kind == .message, place.role == .solo {
+            } else if win == nil, session.activity?.kind == .message, place.role == .solo {
                 plane.position(x: place.x + place.size / 2 + 4, y: place.y - place.size - 4)
             }
-            name(session, detail: detail(session, at: place))
+            name(session, win: win, detail: win == nil ? detail(session, at: place) : detail(session, won: true))
                 .frame(maxWidth: place.room)
                 .fixedSize(horizontal: false, vertical: true)
                 .position(x: place.middle, y: place.y + (place.role == .party ? 17 : 12))
@@ -180,6 +232,8 @@ struct NotchQuestView: View {
                 .accessibilityHidden(true)
         }
         .frame(width: layout.width, height: layout.height)
+        // The walk already goes to the new place; sliding there as well would go twice as far.
+        .transaction { if walks { $0.animation = nil } }
     }
 
     private func detail(_ session: AgentSession, at place: QuestLayout.Place) -> String? {
@@ -188,15 +242,30 @@ struct NotchQuestView: View {
         return session.level.map { "Lv.\($0)" }
     }
 
+    private func detail(_ session: AgentSession, won: Bool) -> String? {
+        session.level.map { session.leveledUp ? "Lv.\($0) ↑" : "Lv.\($0)" }
+    }
+
     /// The paper plane beside whoever is writing to another agent. The hook names a conversation,
-    /// not a session on the field, so the plane leaves without a destination.
+    /// not a session on the field, so the plane flies off without a destination.
     private var plane: some View {
-        HStack(alignment: .bottom, spacing: 4) {
-            ForEach(0..<3) { Circle().fill(.white.opacity(0.3 + 0.2 * Double($0))).frame(width: 2, height: 2).padding(.bottom, CGFloat($0) * 4) }
-            Image(systemName: "paperplane.fill").font(.system(size: 12)).padding(.bottom, 10)
+        MovingSprite(key: 0, motion: .fly, moves: moves) {
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(0..<3) { Circle().fill(.white.opacity(0.3 + 0.2 * Double($0))).frame(width: 2, height: 2).padding(.bottom, CGFloat($0) * 4) }
+                Image(systemName: "paperplane.fill").font(.system(size: 12)).padding(.bottom, 10)
+            }
+            .foregroundStyle(.white)
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+
+    /// An animal moved as a whole. Its own frames wait, since two motions at once only jitter.
+    private func standing(_ animal: String, pose: NotchPetPose, size: CGFloat, motion: SpriteMotion, entrance: SpriteMotion? = nil) -> some View {
+        MovingSprite(key: [AnyHashable(animal), pose, size], motion: motion, entrance: entrance, moves: moves) {
+            QuestSprite(controller: controller, animal: animal, pose: pose, size: size, holdsStill: true)
+        }
+        .frame(width: size, height: size)
     }
 
     private func animal(_ session: AgentSession, size: CGFloat) -> some View {
@@ -204,10 +273,10 @@ struct NotchQuestView: View {
                         tint: session.state == .askedForApproval ? StatusTone.warning.tint : nil)
     }
 
-    private func name(_ session: AgentSession, detail: String?) -> some View {
+    private func name(_ session: AgentSession, win: QuestWin? = nil, detail: String?) -> some View {
         let asking = session.state == .askedForApproval
         return HStack(spacing: 5) {
-            Image(systemName: session.symbol)
+            Image(systemName: win == nil ? session.symbol : "checkmark.circle.fill")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(asking ? StatusTone.warning.tint : session.source.lampTint)
             Text(verbatim: session.title)
@@ -243,7 +312,7 @@ struct NotchQuestView: View {
         }
     }
 
-    private func speech(_ text: String, x: CGFloat, y: CGFloat, room: CGFloat = 230, _ layout: QuestLayout) -> some View {
+    private func speech(_ text: String, x: CGFloat, y: CGFloat, room: CGFloat = 300, _ layout: QuestLayout) -> some View {
         let paper = Color(red: 1, green: 0.97, blue: 0.9)
         return Color.clear
             .frame(width: 0, height: 0)
@@ -270,15 +339,16 @@ struct NotchQuestView: View {
 
     @ViewBuilder
     private var sleeper: some View {
-        let last = controller.restingAgents.last { Date.now.timeIntervalSince($0.lastEvent) < NotchController.agentSessionTimeout }
+        let last = controller.sleeper
         // With nobody at work and nobody to rest, the house bear keeps the camp.
-        if let animal = last?.animal ?? (controller.agentSessions.isEmpty ? "napBear" : nil) {
+        if let animal = last?.animal ?? (controller.agentSessions.isEmpty && controller.wins.isEmpty ? "napBear" : nil) {
             let title = last.map { rested in
-                ([rested.title, language.text("做完了，在休息")] + (rested.leveledUp ? [language.text("升級了") + " Lv.\(rested.level ?? 1)"] : []))
-                    .joined(separator: " · ")
+                let level = rested.level.map { rested.leveledUp ? language.text("升級了") + " Lv.\($0)" : "Lv.\($0)" }
+                return [rested.title, language.text("做完了，在休息"), level, controller.levelProgress(of: rested.project)]
+                    .compactMap { $0 }.joined(separator: " · ")
             } ?? ""
             Button { controller.switchToAgent(appID: last?.appID) } label: {
-                QuestSprite(controller: controller, animal: animal, pose: .sleep, size: 30).contentShape(Rectangle())
+                QuestSprite(controller: controller, animal: animal, pose: .sleep, size: QuestLayout.bedSize).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .allowsHitTesting(last != nil)
@@ -286,20 +356,44 @@ struct NotchQuestView: View {
             .accessibilityLabel(title)
             .accessibilityHidden(last == nil)
             .position(x: QuestLayout.bed.x, y: QuestLayout.bed.y - 15)
-            if let last {
+            if last != nil {
                 Healing(rises: moves).position(x: QuestLayout.bed.x + 2, y: QuestLayout.bed.y - 40)
-                if last.leveledUp, let level = last.level {
-                    Text(verbatim: "Lv.\(level) ↑")
-                        .font(.system(size: 11, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Self.tint)
-                        .shadow(color: .black, radius: 1)
-                        .position(x: QuestLayout.bed.x + 76, y: QuestLayout.bed.y - 58)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
             }
         }
+        // It rises as the animal reaches the tent, and floats there for as long as the animal rests.
+        // While nothing moves, the winner stands in the field with its new level beside its name.
+        if let win = Self.celebrated(controller).last(where: { $0.session.leveledUp }), let level = win.session.level {
+            if moves { levelMark(level, win: win) }
+        } else if let last, last.leveledUp, let level = last.level {
+            levelMark(level, win: nil)
+        }
     }
+
+    private func levelMark(_ level: Int, win: QuestWin?) -> some View {
+        ZStack {
+            MovingSprite(key: level, motion: win.map { .pop(after: QuestWin.arrives, win: $0) } ?? .bob, moves: moves) {
+                Text(verbatim: "Lv.\(level) ↑")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Self.tint)
+                    .fixedSize()
+                    .padding(3)
+                    .shadow(color: .black, radius: 1)
+            }
+            .position(x: QuestLayout.bed.x + 76, y: QuestLayout.bed.y - 58)
+            ForEach(Self.sparks.indices, id: \.self) { index in
+                MovingSprite(key: index, motion: win.map { .pop(after: QuestWin.arrives + 0.12 * Double(index), win: $0) }
+                                ?? .glint.delayed(by: 0.4 * Double(index)), moves: moves, isEffect: true) {
+                    PixelSprite(art: .star, unit: 1)
+                }
+                .position(x: QuestLayout.bed.x + Self.sparks[index].x, y: QuestLayout.bed.y + Self.sparks[index].y)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Around whoever just levelled up, from the bed.
+    private static let sparks = [CGPoint(x: -20, y: -34), CGPoint(x: 26, y: -40), CGPoint(x: -4, y: -50), CGPoint(x: 34, y: -16), CGPoint(x: -28, y: -14)]
 
     private func hover(_ inside: Bool, _ id: String) {
         if inside { hovered = id } else if hovered == id { hovered = nil }
@@ -323,7 +417,14 @@ struct NotchQuestView: View {
 
     private func says(_ session: AgentSession, timed: Bool) -> String {
         let doing = controller.agentDoing(session)
-        return timed ? doing + " · " + AgentSession.elapsed(since: session.started, now: .now, language: language) : doing
+        guard timed else { return doing }
+        return [doing, AgentSession.elapsed(since: session.started, now: .now, language: language), controller.levelProgress(of: session.project)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func says(_ win: QuestWin) -> String {
+        [language.format("打敗%@", language.text(win.foe.name)), win.session.level.map { "Lv.\($0)" }, controller.levelProgress(of: win.session.project)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     private func says(_ helper: AgentHelper) -> String {
@@ -493,30 +594,65 @@ struct NotchQuestView: View {
     private func log(_ week: QuestLog.Week) -> some View {
         HStack(spacing: 8) {
             ForEach(week.ranked.prefix(Self.logLimit), id: \.name) { name, entry in
-                HStack(spacing: 8) {
-                    QuestSprite(controller: controller, animal: entry.animal, pose: .walk, size: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: name)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .truncationMode(.middle)
-                        HStack(spacing: 6) {
-                            Text(verbatim: language.format("%d 輪", entry.wins)).foregroundStyle(.white.opacity(0.75))
-                            Text(verbatim: entry.level > entry.from ? "Lv.\(entry.from) → \(entry.level)" : "Lv.\(entry.level)")
-                                .foregroundStyle(entry.level > entry.from ? Self.tint : .white.opacity(0.75))
-                        }
-                        .font(.system(size: 11).monospacedDigit())
-                    }
-                    Spacer(minLength: 0)
-                }
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity)
-                .frame(height: Self.logHeight - 6)
-                .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityElement(children: .combine)
+                card(name, entry)
             }
         }
         .frame(height: Self.logHeight, alignment: .top)
+    }
+
+    /// The bar along the bottom is the way from this level to the next, counted in finished turns.
+    private func card(_ name: String, _ entry: QuestLog.Entry) -> some View {
+        let turns = language.format("%d 輪", entry.wins)
+        let level = Text(verbatim: entry.level > entry.from ? "Lv.\(entry.from) → \(entry.level)" : "Lv.\(entry.level)")
+            .foregroundStyle(entry.level > entry.from ? Self.tint : .white.opacity(0.75))
+        let progress = controller.levelProgress(of: name) ?? ""
+        let share = QuestLevel.share(wins: controller.finishedTurns(of: name) ?? 0)
+        // On a narrow page the name needs its whole line, and the turns go beside the level if they fit.
+        let isWide = controller.agentsPageWidth >= 540
+        let title = Text(verbatim: name).font(.system(size: 12, weight: .semibold, design: .rounded))
+        return HStack(spacing: 8) {
+            QuestSprite(controller: controller, animal: entry.animal, pose: .walk, size: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                // A long name keeps its line to itself.
+                ViewThatFits(in: .horizontal) {
+                    if isWide {
+                        HStack(spacing: 6) {
+                            title
+                            Spacer(minLength: 0)
+                            Text(verbatim: turns).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                        }
+                    }
+                    title.truncationMode(.middle)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        level
+                        Spacer(minLength: 0)
+                        Text(verbatim: isWide ? progress : turns).foregroundStyle(.white.opacity(0.6))
+                    }
+                    level
+                }
+                .font(.system(size: 11).monospacedDigit())
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.logHeight - 6)
+        .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(alignment: .bottom) {
+            GeometryReader { geometry in
+                Capsule().fill(.white.opacity(0.14))
+                Capsule().fill(Self.tint).frame(width: max(share > 0 ? 3 : 0, geometry.size.width * share))
+            }
+            .frame(height: 3)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 5)
+        }
+        .help([name, turns, "Lv.\(entry.level)", progress].joined(separator: " · "))
+        .accessibilityElement()
+        .accessibilityLabel([name, turns, "Lv.\(entry.level)", progress].joined(separator: " · "))
     }
 }
 
@@ -524,17 +660,24 @@ struct NotchQuestView: View {
 private struct AgentDescription: ViewModifier {
     @ObservedObject var controller: NotchController
     let session: AgentSession
+    var win: QuestWin?
 
     func body(content: Content) -> some View {
         let language = controller.settingsLanguage
         let app = AgentApp.running(session.appID)
         content
-            .accessibilityLabel([session.title, session.source.fullName, controller.agentDoing(session),
-                                 AgentSession.elapsed(since: session.started, now: .now, language: language)]
-                .joined(separator: " · ")
+            .accessibilityLabel([session.title, session.source.fullName, win == nil ? controller.agentDoing(session) : language.text("做完了"),
+                                 AgentSession.elapsed(since: session.started, now: .now, language: language),
+                                 session.level.map { "Lv.\($0)" }, controller.levelProgress(of: session.project)]
+                .compactMap { $0 }.joined(separator: " · ")
                 + (session.helpers.isEmpty ? "" : " · " + language.format("%d 隻一起做", session.helpers.count + 1)))
             .accessibilityHint(app.map { language.format("切換到 %@", $0.localizedName ?? $0.bundleIdentifier ?? "") } ?? "")
     }
+}
+
+extension NotchPetPose {
+    /// How an animal looks while it celebrates, on the page and in the collapsed bar.
+    static let celebrating = Self.cheer
 }
 
 /// A pet standing on something, in its own coat.
@@ -552,14 +695,17 @@ struct QuestSprite: View {
     var body: some View {
         Group {
             if let pet = controller.petCatalog.pets.first(where: { $0.id == animal }) {
-                PetArtwork(pet: pet, pose: pet.motion(pose) == nil ? .walk : pose, animates: !isBadge && !holdsStill && controller.animatesAgents,
+                PetArtwork(pet: pet, pose: standing(pet), animates: !isBadge && !holdsStill && controller.animatesAgents,
                            tint: tint ?? Self.coat(animal), stands: !isBadge)
-                    // The sparrow's artwork faces left, and monsters come from the right.
-                    .scaleEffect(x: animal == "snowSparrow" ? -1 : 1)
             }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+
+    /// Whoever holds still stands: the first frame of a run is a crouch before the leap.
+    private func standing(_ pet: NotchPetDefinition) -> NotchPetPose {
+        pet.motion(pose) == nil || (holdsStill && pose == .run) ? .walk : pose
     }
 
     private static func coat(_ animal: String) -> Color {
@@ -707,10 +853,15 @@ extension NotchController {
     /// Its turn began and it has not touched a tool yet. Without steps nobody could tell.
     func isThinking(_ session: AgentSession) -> Bool {
         showsAgentActivity && hookStates[session.source] == .installed && session.activity == nil
-            && session.helpers.isEmpty && session.state == .working
+            && !session.facesBoss && session.state == .working
     }
 
     var animatesAgents: Bool { motion != .off && isPanelInSight }
+
+    /// "再 3 輪升級", from the finished turns saved for the project. Nothing says how far a turn has come.
+    func levelProgress(of project: String?) -> String? {
+        finishedTurns(of: project).map { settingsLanguage.format("再 %d 輪升級", QuestLevel.turnsLeft(wins: $0)) }
+    }
 
     func agentDoing(_ session: AgentSession) -> String {
         let language = settingsLanguage

@@ -39,6 +39,12 @@ struct QuestLayout: Equatable {
     static let campWidth: CGFloat = 132
     static let fire = CGPoint(x: 104, y: 126)
     static let bed = CGPoint(x: 38, y: 112)
+    static let bedSize: CGFloat = 30
+    /// Where one sits and thinks.
+    static let seat = CGPoint(x: 70, y: front - 2)
+    static let chest = CGPoint(x: 120, y: 88)
+    /// Across the page as a part of its width, since the road moves with it.
+    static let merchant = (x: CGFloat(0.52), y: CGFloat(56))
     private static let front: CGFloat = 138
     /// High enough that its names clear the subagents in front.
     private static let back: CGFloat = 68
@@ -56,9 +62,12 @@ struct QuestLayout: Equatable {
 
     /// Order never changes with work: whoever began first stands first. `thinking` names the
     /// sessions that wait by the fire; each keeps its place in the field for when it sets out.
-    init(sessions: some Collection<AgentSession>, width: CGFloat, thinking: Set<String> = []) {
+    /// `winners` have finished their turn and keep their places until they are home, so nobody moves
+    /// up in the middle of a celebration, but they are the first to make room for one who asks.
+    init(sessions: some Collection<AgentSession>, winners: [AgentSession] = [], width: CGFloat, thinking: Set<String> = []) {
         self.width = width
-        let sorted = Self.ordered(sessions)
+        let won = Set(winners.map(\.id))
+        let sorted = Self.ordered(winners + sessions)
         let parties = Array(sorted.filter { !$0.helpers.isEmpty }.prefix(Self.partyLimit))
         let partyIDs = Set(parties.map(\.id))
         let others = sorted.filter { !partyIDs.contains($0.id) }
@@ -71,16 +80,17 @@ struct QuestLayout: Equatable {
         var standing = Array(others.prefix(slots.count))
         // Whoever waits for an answer always has a place, taken from the last one who does not.
         for asking in others.dropFirst(slots.count) where asking.state == .askedForApproval {
-            guard let index = standing.lastIndex(where: { $0.state != .askedForApproval }) else { break }
+            guard let index = standing.lastIndex(where: { won.contains($0.id) })
+                    ?? standing.lastIndex(where: { $0.state != .askedForApproval }) else { break }
             standing[index] = asking
         }
-        hidden = others.count - standing.count
+        hidden = others.filter { !won.contains($0.id) }.count - standing.filter { !won.contains($0.id) }.count
 
         let field = width - Self.campWidth - 8, cell = field / 3
         let thinker = standing.first { thinking.contains($0.id) }?.id
         var places: [Place] = zip(standing, slots).map { session, slot in
             if session.id == thinker {
-                return Place(id: session.id, role: .thinker, x: 70, y: Self.front - 2, isBack: false, room: 116, reach: 0)
+                return Place(id: session.id, role: .thinker, x: Self.seat.x, y: Self.seat.y, isBack: false, room: 116, reach: 0)
             }
             // A few points off the grid, so nobody stands on a ruler.
             let shift: CGFloat = slot.isBack ? [6, -5, 3][slot.column] : [0, 4, -5][slot.column]
@@ -138,6 +148,13 @@ enum QuestAnimal {
 /// something true, and nothing on the page pretends to know how far a turn has come.
 enum QuestLevel {
     static func level(wins: Int) -> Int { 1 + Int(Double(max(0, wins)).squareRoot()) }
+    /// How many more turns the next level takes.
+    static func turnsLeft(wins: Int) -> Int { level(wins: wins) * level(wins: wins) - max(0, wins) }
+    /// How much of the way from this level to the next is done, from 0 up to 1.
+    static func share(wins: Int) -> Double {
+        let level = level(wins: wins)
+        return 1 - Double(turnsLeft(wins: wins)) / Double(2 * level - 1)
+    }
     /// Saved in place of the project's name.
     static func key(_ project: String) -> String { String(QuestLayout.hash(project), radix: 16) }
 }

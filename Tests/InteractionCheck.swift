@@ -683,7 +683,7 @@ enum InteractionCheck {
         turn("Stop")
         tuck()
         check(controller.levelUp != nil && controller.isTucked, "the bar tucks away during a celebration")
-        controller.expireLevelUp()
+        controller.expireWins(now: .distantFuture)
         check(controller.isTucked, "and its end does not bring it back out")
         controller.autoHide = false
         NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
