@@ -9,7 +9,10 @@ struct CompactBattleLayout: Equatable {
     let cameraWidth: CGFloat
     let height: CGFloat
 
-    var minimumWidth: CGFloat { cameraWidth + 2 * Self.fightWidth(height: height) }
+    /// Keeps the fighters off the bar's rounded corners.
+    static let edge: CGFloat = 8
+
+    var minimumWidth: CGFloat { cameraWidth + 2 * (Self.fightWidth(height: height) + Self.edge) }
     var automaticWidth: CGFloat { minimumWidth + 2 * Self.textRoom }
 
     /// The fighters grow with the bar.
@@ -70,14 +73,14 @@ struct CompactBattleView: View {
                             if let text { name(shown, others: max(0, sessions.count - 1), height: height).frame(width: text, alignment: .leading) }
                             hero(shown, scene: scene, step: step, height: height)
                         }
-                        .padding(.leading, text == nil ? 0 : 12)
+                        .padding(.leading, text == nil ? CompactBattleLayout.edge : 12)
                         .frame(width: side)
                         Color.clear.frame(width: controller.cameraWidth)
                         HStack(spacing: 0) {
                             foe(shown, scene: scene, step: step, height: height)
-                            if let text { doing(shown, scene: scene, height: height).frame(width: text, alignment: .leading) }
+                            if let text { doing(shown, scene: scene).frame(width: text, alignment: .leading) }
                         }
-                        .padding(.trailing, text == nil ? 0 : 12)
+                        .padding(.trailing, text == nil ? CompactBattleLayout.edge : 12)
                         .frame(width: side)
                     }
                 }
@@ -95,7 +98,7 @@ struct CompactBattleView: View {
         let last = controller.restingAgents.last { Date.now.timeIntervalSince($0.lastEvent) < NotchController.agentSessionTimeout }
         let log = controller.questLog.shown()
         let summary = log.map { language.format($0.isLast ? "上週完成 %d 輪" : "本週完成 %d 輪", $0.week.wins) }
-            ?? language.text("目前沒有助理在工作")
+            ?? language.text("休息中")
         return GeometryReader { geometry in
             let side = max(0, (geometry.size.width - controller.cameraWidth) / 2)
             let height = geometry.size.height, size = CompactBattleLayout.animalSize(height: height)
@@ -104,13 +107,20 @@ struct CompactBattleView: View {
             HStack(spacing: 0) {
                 HStack(spacing: 0) {
                     if let text {
-                        Group { if let last { name(last, others: 0, height: height) } else { Color.clear } }
+                        Group {
+                            if let last {
+                                name(last, others: 0, height: height)
+                            } else {
+                                Text(language.text("營地")).font(.system(size: 11, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(NotchQuestView.tint)
+                            }
+                        }
                             .frame(width: text, alignment: .leading)
                     }
                     QuestSprite(controller: controller, animal: last?.animal ?? "napBear", pose: .sleep, size: size, holdsStill: true)
                         .frame(width: fight, height: size)
                 }
-                .padding(.leading, text == nil ? 0 : 12)
+                .padding(.leading, text == nil ? CompactBattleLayout.edge : 12)
                 .frame(width: side)
                 Color.clear.frame(width: controller.cameraWidth)
                 HStack(spacing: 0) {
@@ -123,14 +133,14 @@ struct CompactBattleView: View {
                             .frame(width: text, alignment: .leading)
                     }
                 }
-                .padding(.trailing, text == nil ? 0 : 12)
+                .padding(.trailing, text == nil ? CompactBattleLayout.edge : 12)
                 .frame(width: side)
             }
             .frame(maxHeight: .infinity)
         }
         .foregroundStyle(.white)
         .accessibilityElement()
-        .accessibilityLabel(([last?.title, summary] as [String?]).compactMap { $0 }.joined(separator: " · "))
+        .accessibilityLabel([last?.title ?? language.text("營地"), summary].joined(separator: " · "))
     }
 
     private var moves: Bool { controller.animatesAgents && !reduceMotion }
@@ -226,19 +236,15 @@ struct CompactBattleView: View {
         .lineLimit(1)
     }
 
-    private func doing(_ session: AgentSession, scene: Scene, height: CGFloat) -> some View {
-        HStack(spacing: 4) {
-            if scene == .fighting, !session.isAwaitingHelpers, let activity = session.activity {
-                Image(systemName: activity.kind.icon).font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.7))
-                Text(verbatim: activity.object)
-            } else {
-                Text(verbatim: scene == .levelUp ? "Lv.\(session.level ?? 1) ↑" : says(session, scene))
-                    .foregroundStyle(scene == .asking ? StatusTone.warning.tint : scene == .levelUp ? NotchQuestView.tint : .white)
-            }
-        }
-        .font(.system(size: 11, weight: .medium, design: .rounded))
-        .lineLimit(CompactBattleLayout.showsLevel(height: height) ? 2 : 1)
-        .truncationMode(.middle)
+    /// On one line, since a file name broken in two is hard to read. The weapon tells what kind of work it is.
+    private func doing(_ session: AgentSession, scene: Scene) -> some View {
+        let object = scene == .fighting && !session.isAwaitingHelpers ? session.activity?.object : nil
+        return Text(verbatim: object ?? (scene == .levelUp ? "Lv.\(session.level ?? 1) ↑" : says(session, scene)))
+            .foregroundStyle(scene == .asking ? StatusTone.warning.tint : scene == .levelUp ? NotchQuestView.tint : .white)
+            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .truncationMode(.middle)
     }
 
     private func says(_ session: AgentSession, _ scene: Scene) -> String {
