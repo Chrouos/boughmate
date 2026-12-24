@@ -195,9 +195,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func questPlace(of key: String) -> QuestLayout.Place? { NotchQuestView.layout(self).places.first { $0.id == key } }
 
     /// Where a session sets out from when a new prompt comes: the tent, or wherever it got to on its way
-    /// home. Nil if it stands in the field, at work or still celebrating.
+    /// home. Nil if it still celebrates in the field.
     private func departureSpot(of key: String) -> QuestSpot? {
-        if agentSessions[key] != nil { return nil }
         guard let win = wins.first(where: { $0.id == key }), let place = questPlace(of: key) else { return .tent }
         return win.spot(from: place.spot, at: .now)
     }
@@ -831,19 +830,23 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             let key = source.rawValue + ":" + session, now = turnClock()
             switch rawKind {
             case "UserPromptSubmit":
-                var session = AgentSession(id: key, source: source, project: project, appID: appID,
-                                           state: .working, started: .now, lastEvent: .now, meter: TurnMeter(at: now))
-                // A new prompt while subagents work in the background leaves them at it. One over a turn that
-                // is still open says nothing of when that turn stopped, so its time is measured from here.
-                if let earlier = agentSessions[key], earlier.isAwaitingHelpers { session.takeHelpers(from: earlier, at: now) }
-                if let spot = departureSpot(of: key) {
-                    session.departure = AgentSession.Departure(from: spot, at: .now)
+                var session = agentSessions[key] ?? AgentSession(id: key, source: source, state: .working, started: .now,
+                                                                 lastEvent: .now, meter: TurnMeter(at: now))
+                if agentSessions[key] != nil {
+                    // A message sent while the agent works, or Claude Code waking it when a subagent is back.
+                    // Neither ends the turn: one `Stop` follows for all of it.
+                    if questPlace(of: key)?.role != .thinker { session.beganInField = true }
+                    session.goOn(at: now)
+                    session.lastEvent = .now
                 } else {
-                    session.beganInField = questPlace(of: key)?.role != .thinker
+                    session.departure = departureSpot(of: key).map { AgentSession.Departure(from: $0, at: .now) }
+                    session.beganInField = session.departure == nil
+                    questEvent = QuestEvent.roll()
                 }
-                session.animal = animal(for: project ?? key)
-                session.level = level(of: project)
-                questEvent = QuestEvent.roll()
+                session.project = project ?? session.project
+                session.appID = appID ?? session.appID
+                session.animal = animal(for: session.project ?? key)
+                session.level = level(of: session.project)
                 agentSessions[key] = session
                 setOut(key)
                 scheduleAgentSessionExpiry()
@@ -883,14 +886,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             default: break
             }
             // Any later event from the session means the approval was answered or is no longer needed,
-            // unless a subagent still in the background asked and its hook still waits for the notch.
-            if rawKind != "PermissionRequest", let pending = pendingApprovals[key],
-               agentSessions[key]?.isWaiting(asker: pending.asker, call: pending.call) == true {
-                keepsApproval = true
-            } else if rawKind != "PermissionRequest" {
-                passPendingApproval(session: key)
-                agentSessions[key]?.settleApprovals(at: now)
-                if notices.settleApproval(session: key) { refreshNotice() }
+            // unless a subagent still at work asked, whether the notch or the agent's own window has the question.
+            if rawKind != "PermissionRequest" {
+                if let pending = pendingApprovals[key],
+                   agentSessions[key]?.isWaiting(asker: pending.asker, call: pending.call) != true {
+                    passPendingApproval(session: key)
+                }
+                keepsApproval = agentSessions[key]?.state == .askedForApproval
+                if !keepsApproval, notices.settleApproval(session: key) { refreshNotice() }
             }
         }
         guard let id = info["id"], !id.isEmpty, id.utf8.count <= 256,

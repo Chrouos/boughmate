@@ -70,14 +70,22 @@ enum ApprovalCheck {
                          controller.notices.current?.kind == .reply, "a request nobody waits on goes with the turn")
             controller.dismissNotice()
         }
-        // The hook already went back to the terminal, so the turn's end settles it too.
+        // The question went back to the terminal, and the subagent still waits there after the reply.
         event("UserPromptSubmit", "c")
+        controller.receiveReport(AgentReport(session: "claude:c", step: .helperStarted(id: "h1", name: nil)))
         ask("c", agent: "h1")
         controller.approvesInNotch = false
         precondition(controller.pendingApprovals.isEmpty && controller.agentSessions["claude:c"]?.state == .askedForApproval)
         controller.approvesInNotch = true
-        event("Stop", "c", helpers: "h1")
-        precondition(controller.agentSessions["claude:c"]?.state == .working && controller.notices.current?.kind == .reply)
+        for (kind, helpers) in [("Stop", "h1"), ("UserPromptSubmit", nil), ("Stop", "h1")] {
+            event(kind, "c", helpers: helpers)
+            precondition(controller.agentSessions["claude:c"]?.state == .askedForApproval && controller.notices.current?.kind == .approval,
+                         "the notice stays while the request is open")
+        }
+        controller.receiveReport(AgentReport(session: "claude:c", step: .resolved(helper: "h1", call: nil)))
+        precondition(controller.agentSessions["claude:c"]?.state == .working && controller.notices.current == nil)
+        event("Stop", "c")
+        precondition(controller.notices.current?.kind == .reply)
         controller.dismissNotice()
 
         // Two calls side by side from one asker: the second takes the card and the first goes to the terminal.

@@ -424,11 +424,42 @@ enum QuestCheck {
         second = 400; quest.send("Stop", "party")
         precondition(time("party") == [200, 200, 0] && controller.questLog.shown()?.week.projects["party"]?.wins == 1)
 
-        // Nobody knows when a turn without an end stopped.
-        second = 0; quest.send("UserPromptSubmit", "lost")
-        second = 9000; quest.send("UserPromptSubmit", "lost")
-        second = 9060; quest.send("Stop", "lost")
-        precondition(time("lost") == [60, 0, 0])
+        // A message typed while the agent works belongs to the same turn, which keeps its time and its monster.
+        second = 0; quest.send("UserPromptSubmit", "typed")
+        quest.edit("typed")
+        let foe = controller.foe(of: controller.agentSessions["claude:typed"]!)
+        second = 100; quest.ask("typed")
+        second = 400; controller.answerApproval(session: "claude:typed", allow: true)
+        second = 2400; quest.send("UserPromptSubmit", "typed")
+        precondition(foe != nil && controller.foe(of: controller.agentSessions["claude:typed"]!) == foe)
+        second = 2460; quest.send("Stop", "typed")
+        precondition(time("typed") == [2160, 300, 0] && controller.questLog.shown()?.week.projects["typed"]?.wins == 1)
+
+        // Claude Code wakes the agent with a prompt of its own once the last subagent is back.
+        second = 0; quest.send("UserPromptSubmit", "woken")
+        quest.step("woken", .helperStarted(id: "h", name: nil))
+        second = 60; quest.send("Stop", "woken", helpers: "h")
+        second = 1860; quest.step("woken", .helperStopped(id: "h"))
+        quest.send("UserPromptSubmit", "woken")
+        precondition(controller.foe(of: controller.agentSessions["claude:woken"]!) == .dragon)
+        second = 1890; quest.send("Stop", "woken")
+        precondition(time("woken") == [1890, 0, 0])
+
+        // A subagent waits in the terminal through a reply and a prompt.
+        controller.approvesInNotch = false
+        second = 0; quest.send("UserPromptSubmit", "away")
+        quest.step("away", .helperStarted(id: "h", name: nil))
+        second = 10
+        controller.handleAgentEvent(["kind": "PermissionRequest", "source": "claude", "session": "away", "project": "away",
+                                     "id": "away:make", "agent": "h", "call": "make"])
+        second = 40; quest.send("Stop", "away", helpers: "h")
+        second = 50; quest.send("UserPromptSubmit", "away")
+        precondition(controller.agentSessions["claude:away"]?.state == .askedForApproval)
+        second = 3640; quest.step("away", .resolved(helper: "h", call: nil))
+        quest.step("away", .helperStopped(id: "h"))
+        second = 3700; quest.send("Stop", "away")
+        precondition(time("away") == [70, 0, 3630])
+        controller.approvesInNotch = true
 
         let week = controller.questLog.shown()!.week
         precondition(week.time == week.chart().compactMap(\.time).reduce(TurnTime(), +) && week.chart().filter { $0.time != nil }.map(\.isToday) == [true],
@@ -469,6 +500,17 @@ enum QuestCheck {
         for (calendar, names) in [(monday, ["週一", "Mon", "月"]), (sunday, ["週日", "Sun", "日"])] {
             let day = first.week.chart(calendar: calendar)[0]
             precondition([SettingsLanguage.traditionalChinese, .english, .japanese].map { day.name(in: $0, calendar: calendar) } == names)
+        }
+
+        // In Santiago this week begins at one o'clock, for summer time skips its midnight.
+        var santiago = sunday
+        santiago.timeZone = TimeZone(identifier: "America/Santiago")!
+        for day in 6...12 {
+            let time = santiago.date(from: DateComponents(year: 2026, month: 9, day: day, hour: 0, minute: day == 6 ? 90 : 30))!
+            var log = QuestLog()
+            log.record("a", animal: "campFox", from: 1, level: 2, time: work(5), at: time, calendar: santiago)
+            let chart = log.shown(at: time, calendar: santiago)!.week.chart(at: time, calendar: santiago)
+            precondition(chart.map { $0.time != nil } == (6...12).map { $0 == day } && chart.map(\.isToday) == (6...12).map { $0 == day })
         }
 
         // On Monday last week still shows, with no day of it today, until the new one has a turn.
@@ -593,8 +635,8 @@ enum QuestCheck {
         agent.awaitHelpers(["h1"])
         precondition(agent.state == .askedForApproval && Array(agent.askers.keys) == ["h1"],
                      "only a subagent still out keeps its hand up")
-        var next = session("claude:a")
-        next.takeHelpers(from: agent)
+        var next = agent
+        next.goOn()
         precondition(next.state == .askedForApproval && next.helpers.map(\.id) == ["h1"] && next.askers == agent.askers)
         next.apply(.helperStopped(id: "h1"))
         precondition(next.state == .working)
@@ -920,7 +962,7 @@ enum QuestCheck {
         precondition(left("a") == second, "the next step does not start the walk again")
         quest.send("UserPromptSubmit", "a")
         let role = { (id: String) in NotchQuestView.layout(controller).places.first { $0.id == "claude:" + id }?.role }
-        precondition(left("a") == nil && role("a") == .solo, "a prompt to one already in the field does not take it back to the camp")
+        precondition(left("a") == second && role("a") == .solo, "a prompt to one already in the field does not take it back to the camp")
 
         // Still celebrating: it stays where it is, whether it thinks first or not.
         quest.edit("a")

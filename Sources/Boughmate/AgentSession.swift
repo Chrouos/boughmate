@@ -80,10 +80,9 @@ struct AgentSession: Equatable, Identifiable {
 
     func isWaiting(asker: String, call: String) -> Bool { askers[asker]?.contains(call) == true }
 
-    mutating func settleApprovals(at now: TurnMeter.Instant = .now) {
+    mutating func settleApprovals() {
         state = .working
         askers = [:]
-        meter.keep(askers, at: now)
     }
 
     /// Takes in a step. A tool about to run does not answer an approval: it may come from another
@@ -147,12 +146,11 @@ struct AgentSession: Equatable, Identifiable {
         isAwaitingHelpers = true
     }
 
-    /// A new prompt while subagents work in the background leaves them at it, their requests open. The
-    /// turn they belong to has not ended, so its time goes on.
-    mutating func takeHelpers(from earlier: AgentSession, at now: TurnMeter.Instant = .now) {
-        helpers = earlier.helpers
-        meter = earlier.meter
-        keepApprovals(earlier.askers, at: now)
+    /// Another prompt before the turn has ended is part of it, so its monster and its time stay. The
+    /// subagents are still at work, their requests open.
+    mutating func goOn(at now: TurnMeter.Instant = .now) {
+        isAwaitingHelpers = false
+        keepApprovals(askers, at: now)
     }
 
     private mutating func keepApprovals(_ open: [String: [String]], at now: TurnMeter.Instant) {
