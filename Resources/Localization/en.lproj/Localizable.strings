@@ -100,7 +100,7 @@
 "指定螢幕未連線" = "Selected display is disconnected";
 "目前使用" = "Current display";
 "更新" = "Updates";
-"目前建置" = "Current build";
+"目前版本" = "Current version";
 "未知" = "Unknown";
 "檢查更新" = "Check for Updates";
 "正在檢查更新…" = "Checking for updates…";
@@ -112,7 +112,7 @@
 "目前建置與主分支已分岔" = "This build has diverged from the main branch";
 "已找到最新提交，無法比對目前建置" = "Found the latest commit but could not compare this build";
 "顯示內容" = "Content";
-"狀態" = "Status";
+"狀態摘要" = "Status Summary";
 "無" = "None";
 "狀態摘要尺寸" = "Status Summary Size";
 "切換到狀態摘要時會套用這組尺寸。" = "These dimensions apply when the status summary is shown.";
@@ -253,11 +253,11 @@
 "主題" = "Theme";
 "連線與通知" = "Connections & Notifications";
 "動畫" = "Animation";
-"勾選的服務會列在同一張卡片，卡片越大顯示越多細節。卡片只放得下一項時依上面的選擇，快用完的額度一律優先。" = "Checked services share one card; a larger card shows more detail. When the card fits only one, it follows the choice above, and a limit close to running out always comes first.";
-"只放得下一項時" = "When only one fits";
+"這張卡片在展開面板的「首頁」，沒看到時按「編輯」加入。開啟的服務會列在同一張卡片，放大卡片可看到更多額度和重設時間。任何額度剩 20% 以下時，一律優先顯示。" = "This card is on Home in the expanded panel. If it is missing, click Edit there to add it. Services turned on here share the card; enlarge it to see more limits and reset times. Any limit with 20% or less left always comes first.";
+"空間不足時優先顯示" = "Show first when space is tight";
 "最近使用的服務" = "Most recently used";
 "剩最少的額度" = "Least remaining";
-"只在 AI 額度頁面、首頁卡片或收合摘要顯示時更新。" = "Updates only while AI Usage, the Home card, or the collapsed summary shows it.";
+"只在面板或收合摘要顯示 Codex 額度時更新。" = "Updates only while the panel or the collapsed summary shows Codex usage.";
 "左側圖示" = "Left Icons";
 "唱片" = "Disc";
 "播放音樂時顯示，點一下打開音樂頁。" = "Shows while music plays. Click it to open the Music page.";
@@ -277,7 +277,7 @@
 "自動（%@）" = "Automatic (%@)";
 "重新載入" = "Reload";
 "開啟" = "Open";
-"首頁卡片" = "Home Card";
+"首頁的 AI 額度卡片" = "AI Usage Card on Home";
 "還有 %@ 則通知" = "%@ more waiting";
 "啟動" = "Startup";
 "登入時開啟" = "Open at Login";
@@ -293,7 +293,6 @@
 "在任何 App 按下即可開關面板。用快速鍵打開時，⌘1–⌘8 依序切換分頁，⌘9 切到最後一頁，Esc 可收合。" = "Opens and closes the panel from any app. After opening it this way, press ⌘1–⌘8 to switch tabs in order, ⌘9 for the last tab, or Esc to collapse it.";
 "Boughmate 住在螢幕頂端的瀏海。點一下展開，右鍵或選單列圖示可回到設定。" = "Boughmate lives in the notch at the top of your screen. Click it to open the panel. Right-click it or use the menu bar icon to come back to Settings.";
 "已允許" = "Allowed";
-"開啟系統設定" = "Open System Settings";
 "輔助使用權限" = "Accessibility Permission";
 "在其他 App 中也能按 Esc 收合面板。" = "Lets Esc collapse the panel while you use another app.";
 "開始使用" = "Get Started";
@@ -419,7 +418,7 @@
 "奔跑跳躍" = "Run and Leap";
 "叼信送信" = "Deliver Mail";
 "會議中保持安靜" = "Quiet during meetings";
-"行事曆上有附會議連結的活動正在進行時，助理的通知不播提示音、不自動展開橫幅，只顯示在寵物或瀏海旁。需要開啟會議提醒。" = "While a calendar event with a meeting link is under way, agents' notices play no sound and do not open the banner; they show on the pet or beside the notch. Needs meeting reminders on.";
+"行事曆上有附會議連結的活動正在進行時，助理的通知不播提示音、不自動展開橫幅，只顯示在寵物或瀏海旁。需要先在「行事曆」設定開啟「會議開始前提醒」。" = "While a calendar event with a meeting link is under way, agents' notices play no sound and do not open the banner; they show on the pet or beside the notch. Requires Remind Before Meetings, in the Calendar settings.";
 "加入寵物⋯" = "Add Pet…";
 "加入寵物" = "Add a pet";
 "選擇寵物的 JSON 檔，或直接拖到這一列。" = "Choose a pet's JSON file, or drop it on this row.";
@@ -507,7 +506,7 @@
 "思考中" = "Thinking";
 "等待子代理" = "Waiting for subagents";
 "子代理" = "Subagent";
-"列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。" = "Names the files agents read or edit, the programs they run and the text they search for. It stays on this Mac and is never saved.";
+"在「冒險」列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。" = "Quest names the files agents read or edit, the programs they run and the text they search for. It stays on this Mac and is never saved.";
 "顯示助理的工作內容" = "Show What Agents Are Doing";
 "目前沒有助理在工作" = "No Agents at Work";
 "hook 需要更新，看不到完整動作" = "Hooks need an update to show every step";
@@ -515,7 +514,7 @@
 "往下捲看完整內容" = "Scroll to read it all";
 "冒險" = "Quest";
 "%@，打開冒險" = "%@, open Quest";
-"「收合時顯示」選自動時，瀏海直接演出戰況；選其他內容時，左側顯示圓圈。點一下打開冒險。" = "With Collapsed Content on Automatic, the notch shows the fight itself. With anything else, a circle appears on its left. Click to open Quest.";
+"助理工作時顯示。「收合時顯示」選自動時，整個瀏海演出戰況；選其他內容時，只在左側顯示專案的動物。點一下打開冒險。" = "Shows while agents work. With Collapsed Content on Automatic, the whole notch shows the fight. With anything else, only the project's animal appears on the left. Click to open Quest.";
 "傳訊息給 %@" = "Messaging %@";
 "還有 %d 個助理" = "%d more agents";
 "%d 個助理在工作" = "%d agents at work";
@@ -532,3 +531,6 @@
 "池塘青蛙" = "Pond Frog";
 "圓刺蝟" = "Round Hedgehog";
 "愛睏熊" = "Sleepy Bear";
+"收合時的曲名與歌詞" = "Collapsed Title & Lyrics";
+"「瀏海」設定的「收合時顯示」選音樂，或選自動且正在播放時才會顯示。歌詞需要開啟下方的同步歌詞。" = "Shows when Collapsed Content in the Notch settings is Music, or Automatic while music plays. Lyrics need Synced Lyrics turned on below.";
+"「瀏海」設定的「收合時顯示」選狀態摘要，或選自動且沒有助理工作、沒有播放音樂時，會顯示這些項目。" = "These show when Collapsed Content in the Notch settings is Status Summary, or Automatic with no agents at work and no music playing.";

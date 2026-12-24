@@ -152,7 +152,7 @@ enum CompactContent: String, CaseIterable {
         case .automatic: "自動"
         case .agents: "冒險"
         case .music: "音樂"
-        case .status: "狀態"
+        case .status: "狀態摘要"
         case .aiUsage: "AI 額度"
         case .none: "無"
         }

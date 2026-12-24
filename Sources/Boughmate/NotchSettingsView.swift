@@ -102,7 +102,7 @@ struct NotchSettingsView: View {
                     Label(tr("已允許"), systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                 } else {
-                    Button(tr("開啟系統設定"), action: setup.openAccessibilitySettings)
+                    Button(tr("打開系統設定"), action: setup.openAccessibilitySettings)
                 }
             } label: {
                 onboardingStep(tr("輔助使用權限"), detail: tr("在其他 App 中也能按 Esc 收合面板。"))
@@ -175,7 +175,7 @@ struct NotchSettingsView: View {
             Toggle(isOn: $controller.quietInMeetings) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("會議中保持安靜"))
-                    Text(tr("行事曆上有附會議連結的活動正在進行時，助理的通知不播提示音、不自動展開橫幅，只顯示在寵物或瀏海旁。需要開啟會議提醒。"))
+                    Text(tr("行事曆上有附會議連結的活動正在進行時，助理的通知不播提示音、不自動展開橫幅，只顯示在寵物或瀏海旁。需要先在「行事曆」設定開啟「會議開始前提醒」。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -311,7 +311,7 @@ struct NotchSettingsView: View {
             }
             .accessibilityLabel(tr("在瀏海批准或拒絕"))
             captionedToggle(tr("顯示助理的工作內容"),
-                            tr("列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。"),
+                            tr("在「冒險」列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。"),
                             isOn: $controller.showsAgentActivity)
         }
         Section("Claude Code") {
@@ -325,11 +325,11 @@ struct NotchSettingsView: View {
                     .tag(minutes)
                 }
             }
-            Text(tr("只在 AI 額度頁面、首頁卡片或收合摘要顯示時更新。"))
+            Text(tr("只在面板或收合摘要顯示 Codex 額度時更新。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        Section(tr("首頁卡片")) {
+        Section(tr("首頁的 AI 額度卡片")) {
             // One Home card lists every chosen service, so adding services never adds cards.
             // The last service stays on so the card always has something to show.
             Toggle("Codex", isOn: $controller.homeShowsCodex)
@@ -338,13 +338,13 @@ struct NotchSettingsView: View {
             Toggle("Claude Code", isOn: $controller.homeShowsClaude)
                 .accessibilityLabel("Claude Code")
                 .disabled(controller.homeShowsClaude && !controller.homeShowsCodex)
-            Picker(tr("只放得下一項時"), selection: $controller.homeAIFocus) {
+            Picker(tr("空間不足時優先顯示"), selection: $controller.homeAIFocus) {
                 ForEach(AIUsageFocus.allCases) { focus in
                     Text(tr(focus.title)).tag(focus)
                 }
             }
             .disabled(!controller.homeShowsCodex || !controller.homeShowsClaude)
-            Text(tr("勾選的服務會列在同一張卡片，卡片越大顯示越多細節。卡片只放得下一項時依上面的選擇，快用完的額度一律優先。"))
+            Text(tr("這張卡片在展開面板的「首頁」，沒看到時按「編輯」加入。開啟的服務會列在同一張卡片，放大卡片可看到更多額度和重設時間。任何額度剩 20% 以下時，一律優先顯示。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -363,7 +363,7 @@ struct NotchSettingsView: View {
 
     private var updateSettings: some View {
         Section(tr("更新")) {
-            LabeledContent(tr("目前建置")) {
+            LabeledContent(tr("目前版本")) {
                 HStack(spacing: 10) {
                     Text(verbatim: currentBuild)
                         .monospaced()
@@ -522,7 +522,7 @@ struct NotchSettingsView: View {
             // The quest chosen as the content already shows them.
             if controller.compactContent != .agents {
                 captionedToggle(tr("工作中的助理"),
-                                tr("「收合時顯示」選自動時，瀏海直接演出戰況；選其他內容時，左側顯示圓圈。點一下打開冒險。"),
+                                tr("助理工作時顯示。「收合時顯示」選自動時，整個瀏海演出戰況；選其他內容時，只在左側顯示專案的動物。點一下打開冒險。"),
                                 isOn: $controller.compactAgentsEnabled)
             }
             captionedToggle(tr("保持喚醒"), tr("保持喚醒開著時顯示咖啡杯，點一下關閉。"),
@@ -606,6 +606,9 @@ struct NotchSettingsView: View {
                 .accessibilityLabel(tr(metric.title))
                 .disabled(selected == [metric])
             }
+            Text(tr("「瀏海」設定的「收合時顯示」選狀態摘要，或選自動且沒有助理工作、沒有播放音樂時，會顯示這些項目。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if selected.count == 1 {
                 Text(tr("至少保留一項指標。"))
                     .font(.caption)
@@ -706,7 +709,7 @@ struct NotchSettingsView: View {
 
     @ViewBuilder
     private var musicSettings: some View {
-        Section(tr("收合預覽")) {
+        Section(tr("收合時的曲名與歌詞")) {
             Picker(tr("歌詞位置"), selection: $controller.compactLyricsPlacement) {
                 ForEach(CompactLyricsPlacement.allCases, id: \.self) { placement in
                     Text(tr(placement.title)).tag(placement)
@@ -718,6 +721,9 @@ struct NotchSettingsView: View {
                         Text(tr(option.title)).tag(option)
                     }
                 }
+                Text(tr("「瀏海」設定的「收合時顯示」選音樂，或選自動且正在播放時才會顯示。歌詞需要開啟下方的同步歌詞。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } else {
                 Text(tr("開啟同步歌詞後，即使瀏海顯示其他內容，也會在下方顯示歌詞。"))
                     .font(.caption)
