@@ -38,7 +38,7 @@ enum ClaudeUsage {
     static let updated = Notification.Name("local.boughmate.claude.usage")
 
     /// How long a session had waited for replies when it last reported, and what it reported. The
-    /// time grows with every reply, so an unchanged one means the session is only repeating itself.
+    /// time grows with every reply, so with the same reading too the session is only repeating itself.
     struct SessionMark: Codable, Equatable {
         /// A digest, so the cache never holds the session's own identifier.
         let session: String
@@ -59,8 +59,8 @@ enum ClaudeUsage {
 
     struct Snapshot: Codable, Equatable {
         static let maximumMarks = 32
-        /// Replies that cross between sessions differ by a point or two; a quota cleared early drops further.
-        static let clearedDrop = 5.0
+        /// Replies that cross between sessions differ by a few points; a quota cleared early drops further.
+        static let clearedDrop = 20.0
 
         let updatedAt: Date
         let windows: [AIUsageWindow]
@@ -76,7 +76,7 @@ enum ClaudeUsage {
             let known = marks ?? []
             guard let mark = fresh.marks?.last else { return merged(with: fresh, last: nil, now: now).marking(nil, in: known) }
             let last = known.first { $0.session == mark.session }
-            if mark.apiDuration == last?.apiDuration { return self }
+            if let last, mark.apiDuration == last.apiDuration, last.windows == nil || mark.windows == last.windows { return self }
             return merged(with: fresh, last: last, now: now).marking(mark, in: known)
         }
 

@@ -179,6 +179,8 @@ enum CodexUsageCheck {
                      "a session catching up does not bring the other's newer reading down")
         try receive(report("private-c", 87, waited: 300, at: 40))
         precondition(cache.windows.map(\.usedPercent) == [87], "a session whose own reading fell saw the limit raised")
+        try receive(report("private-c", 90, waited: 300, at: 45))
+        precondition(cache.windows.map(\.usedPercent) == [90], "a new reading counts before the session's waiting time grows")
         // Marks an earlier version wrote say nothing of what each session read.
         let oldMark = String(decoding: try JSONEncoder().encode(ClaudeUsage.SessionMark(sessionID: "private-c", apiDuration: 1)), as: UTF8.self)
         let legacy = #"{"updatedAt":0,"windows":[{"usedPercent":91,"windowDurationMins":300,"resetsAt":\#(reset)}],"marks":[\#(oldMark)]}"#
