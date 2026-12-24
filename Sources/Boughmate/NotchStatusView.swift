@@ -342,8 +342,14 @@ struct CompactStatusLayout {
         return max(hasCamera ? cameraWidth + 2 * (22 + 16) : 0, rowWidth)
     }
 
+    /// What one side of the camera needs for a full reading. Two network rates as long as
+    /// "999.9 MB/s" are wider than any other reading.
+    static func sideWidth(for metric: CompactStatusMetric) -> CGFloat { metric == .network ? 80 : 64 }
+
+    /// Both sides take the wider one's width, so the camera stays centred.
     var automaticWidth: CGFloat {
-        max(hasCamera ? cameraWidth + 2 * 64 : 0, rowCount * 80)
+        let side = [leading, trailing].compactMap { $0 }.map(Self.sideWidth).max() ?? 0
+        return max(hasCamera ? cameraWidth + 2 * side : 0, rowCount * 80)
     }
 }
 

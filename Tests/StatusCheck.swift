@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 @main
 enum StatusCheck {
@@ -107,6 +108,34 @@ enum StatusCheck {
 
         let single = CompactStatusLayout(metrics: [.disk], cameraWidth: 185)
         precondition(single.leading == .disk && single.trailing == nil && single.supplemental.isEmpty)
+
+        // Beside the camera, every long reading fits at the automatic width. A side has 4 points of padding.
+        func measured(_ view: some View) -> CGFloat { NSHostingView(rootView: view.fixedSize()).fittingSize.width }
+        let sidePadding: CGFloat = 8
+        // The rate's font size on a bar as high as a camera.
+        let rateFont: CGFloat = 11 * 0.85
+        for rate in [999, 999_900, 99_900_000, 999_900_000] as [Double] {
+            let width = measured(NetworkRateLabel(bytesPerSecond: rate, direction: .download, fontSize: rateFont))
+            print("rate \(Int(rate)) B/s is \(width) points wide")
+            precondition(width + sidePadding <= CompactStatusLayout.sideWidth(for: .network))
+        }
+        let readings: [CompactStatusMetric: [String]] = [
+            .disk: [999_000_000_000, 99_000_000_000, 9_900_000_000_000, 999_900_000].map(NotchStatusView.diskSpace),
+            .thermal: ["108°C"]
+        ]
+        for metric in CompactStatusMetric.allCases where metric != .network {
+            for reading in readings[metric] ?? ["100%"] {
+                let width = measured(Text(reading).font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit()))
+                precondition(width + sidePadding <= CompactStatusLayout.sideWidth(for: metric), "\(metric) \(reading): \(width)")
+            }
+        }
+        let network = CompactStatusLayout.sideWidth(for: .network)
+        for metrics in [[.network, .cpu], [.cpu, .network], [.network]] as [[CompactStatusMetric]] {
+            precondition(CompactStatusLayout(metrics: metrics, cameraWidth: 185).automaticWidth == 185 + 2 * network,
+                         "both sides are as wide as the network's, which keeps the camera centred")
+        }
+        precondition(CompactStatusLayout(metrics: [.cpu, .disk, .network], cameraWidth: 185).automaticWidth == 185 + 2 * 64,
+                     "a rate in the row below does not widen the sides")
 
         let external = CompactStatusLayout(metrics: [.cpu, .network], cameraWidth: 0)
         precondition(external.leading == nil && external.trailing == nil)
