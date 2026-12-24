@@ -630,9 +630,24 @@ enum InteractionCheck {
         controller.compactContent = .automatic
         check(controller.showsCompactBattle && controller.showsCompactText && !controller.showsCompactAgentCircle &&
               controller.systemStatus.snapshot == nil, "in automatic mode the fight takes the bar and the readings behind it stop")
+        let previousDisc = controller.compactDiscEnabled
+        controller.compactDiscEnabled = true
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":true}"#.utf8))
+        check(controller.showsCompactBattle && controller.showsCompactDisc, "music gives the bar to the fight and keeps its record on the left")
+        controller.compactAgentsEnabled = false
+        check(controller.resolvedCompactContent == .music, "music has the bar back once nobody works")
+        controller.compactAgentsEnabled = true
+        controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Track","duration":120,"elapsed":3,"playing":false}"#.utf8))
+        controller.compactDiscEnabled = previousDisc
         controller.compactAgentsEnabled = false
         check(!controller.showsCompactBattle && controller.showsStatusSummary && controller.systemStatus.snapshot != nil,
               "without it the bar goes back to the readings")
+        controller.compactContent = .agents
+        check(controller.showsCompactBattle && controller.showsCompactText && controller.systemStatus.snapshot == nil,
+              "chosen by name, the quest holds the bar")
+        controller.compactBattleWidth = controller.compactBattleWidthRange.lowerBound
+        check(controller.collapsedWidth == controller.compactBattleWidthRange.lowerBound, "and its width follows the setting")
+        controller.resetCompactStatusSize()
         controller.compactAgentsEnabled = true
         controller.compactContent = previousContent
         for kind in ["UserPromptSubmit", "Stop"] {
@@ -641,6 +656,16 @@ enum InteractionCheck {
                 request: AgentApproval.Request(tool: "", summary: ""), wait: 1))
         }
         check(controller.levelUp?.level == 2 && controller.compactDiscSpace == agentSpace, "a new level shows in the same circle")
+        // These two names pick the same animal when nobody has it.
+        for project in ["boughmate", "lingtype"] {
+            for kind in ["UserPromptSubmit", "Stop"] {
+                controller.receiveApproval(ApprovalServer.Incoming(
+                    connection: -1, info: ["kind": kind, "source": "codex", "session": project, "project": project],
+                    request: AgentApproval.Request(tool: "", summary: ""), wait: 1))
+            }
+        }
+        check(QuestAnimal.pick(for: "boughmate") == QuestAnimal.pick(for: "lingtype") &&
+              Set(controller.restingAgents.suffix(2).map(\.animal)).count == 2, "projects that never work together still get their own animals")
         for _ in 0..<240 where controller.levelUp != nil { try? await Task.sleep(for: .milliseconds(25)) }
         check(controller.levelUp == nil && controller.compactDiscSpace == agentSpace, "and leaves the circle to whoever still works")
         controller.expireAgentSessions(now: .now.addingTimeInterval(60))

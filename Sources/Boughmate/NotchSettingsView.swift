@@ -434,10 +434,41 @@ struct NotchSettingsView: View {
                 }
             }
             if controller.compactContent == .automatic {
-                Text(controller.settingsLanguage.format("助理工作時顯示冒險，播放音樂時顯示音樂，其餘時間顯示狀態摘要。目前：%@",
-                                                        tr(controller.showsCompactBattle ? "冒險" : controller.resolvedCompactContent.title)))
+                Text(controller.settingsLanguage.format("依序顯示：助理工作時的冒險、播放中的音樂、狀態摘要。演出冒險時，唱片仍在左側。目前：%@",
+                                                        tr(controller.resolvedCompactContent.title)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if controller.compactContent == .agents {
+                Text(tr("助理工作時演出戰況，沒有人工作時顯示營地。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+
+        if controller.compactContent == .agents {
+            Section(tr("收合尺寸")) {
+                battlePreview
+                LabeledContent(tr("寬度")) {
+                    HStack {
+                        Slider(value: $controller.compactBattleWidth, in: controller.compactBattleWidthRange, step: 1)
+                            .accessibilityLabel(tr("收合寬度"))
+                            .accessibilityValue(points(controller.compactBattleWidth))
+                        measurement(points(controller.compactBattleWidth))
+                    }
+                }
+                // Beside a camera the row is as high as the camera.
+                if controller.cameraWidth == 0 {
+                    LabeledContent(tr("厚度")) {
+                        HStack {
+                            Slider(value: $controller.compactStatusHeight, in: controller.compactStatusHeightRange, step: 1)
+                                .accessibilityLabel(tr("收合厚度"))
+                                .accessibilityValue(points(controller.compactStatusHeight))
+                            measurement(points(controller.compactStatusHeight))
+                        }
+                    }
+                }
+                Button(tr("恢復自動尺寸"), action: controller.resetCompactStatusSize)
+                    .disabled(controller.compactStatusSizeIsDefault)
             }
         }
 
@@ -488,9 +519,12 @@ struct NotchSettingsView: View {
 
         Section(tr("左側圖示")) {
             captionedToggle(tr("唱片"), tr("播放音樂時顯示，點一下打開音樂頁。"), isOn: $controller.compactDiscEnabled)
-            captionedToggle(tr("工作中的助理"),
-                            tr("「收合時顯示」選自動時，瀏海直接演出戰況；選其他內容時，左側顯示圓圈。點一下打開冒險。"),
-                            isOn: $controller.compactAgentsEnabled)
+            // The quest chosen as the content already shows them.
+            if controller.compactContent != .agents {
+                captionedToggle(tr("工作中的助理"),
+                                tr("「收合時顯示」選自動時，瀏海直接演出戰況；選其他內容時，左側顯示圓圈。點一下打開冒險。"),
+                                isOn: $controller.compactAgentsEnabled)
+            }
             captionedToggle(tr("保持喚醒"), tr("保持喚醒開著時顯示咖啡杯，點一下關閉。"),
                             isOn: $controller.compactKeepAwakeEnabled)
             captionedToggle(tr("檔案暫存"), tr("暫存區有檔案時顯示托盤，點一下打開，拖曳可一次拿走全部。"),
@@ -591,6 +625,20 @@ struct NotchSettingsView: View {
         codex: [AIUsageWindow(usedPercent: 40, windowDurationMins: 10_080, resetsAt: nil)],
         claude: [AIUsageWindow(usedPercent: 66, windowDurationMins: 10_080, resetsAt: nil)]
     )
+
+    private var battlePreview: some View {
+        let width = controller.compactBattleWidth, height = controller.compactStatusBaseHeight
+        return GeometryReader { geometry in
+            CompactBattleView(controller: controller)
+                .frame(width: width, height: height)
+                .background {
+                    NotchBackground(theme: controller.backgroundTheme, outline: RoundedRectangle(cornerRadius: 10), isPreview: true)
+                }
+                .scaleEffect(min(1, geometry.size.width / width))
+                .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .frame(height: height)
+    }
 
     private func statusPreview(allowsReordering: Bool) -> some View {
         // The Status page edits its own metrics; the notch page previews what the bar shows now.

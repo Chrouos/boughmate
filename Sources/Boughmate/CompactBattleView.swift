@@ -85,7 +85,52 @@ struct CompactBattleView: View {
             .foregroundStyle(.white)
             .accessibilityElement()
             .accessibilityLabel([shown.source.fullName, shown.title, says(shown, scene)].joined(separator: " · "))
+        } else {
+            camp
         }
+    }
+
+    /// Nobody at work: the last to finish sleeps by a still fire, beside what the week came to.
+    private var camp: some View {
+        let last = controller.restingAgents.last { Date.now.timeIntervalSince($0.lastEvent) < NotchController.agentSessionTimeout }
+        let log = controller.questLog.shown()
+        let summary = log.map { language.format($0.isLast ? "上週完成 %d 輪" : "本週完成 %d 輪", $0.week.wins) }
+            ?? language.text("目前沒有助理在工作")
+        return GeometryReader { geometry in
+            let side = max(0, (geometry.size.width - controller.cameraWidth) / 2)
+            let height = geometry.size.height, size = CompactBattleLayout.animalSize(height: height)
+            let fight = CompactBattleLayout.fightWidth(height: height)
+            let text = CompactBattleLayout.showsText(height: height) ? CompactBattleLayout.textWidth(side: side, height: height) : nil
+            HStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    if let text {
+                        Group { if let last { name(last, others: 0, height: height) } else { Color.clear } }
+                            .frame(width: text, alignment: .leading)
+                    }
+                    QuestSprite(controller: controller, animal: last?.animal ?? "napBear", pose: .sleep, size: size, holdsStill: true)
+                        .frame(width: fight, height: size)
+                }
+                .padding(.leading, text == nil ? 0 : 12)
+                .frame(width: side)
+                Color.clear.frame(width: controller.cameraWidth)
+                HStack(spacing: 0) {
+                    Campfire(burns: false).scaleEffect(size / 34).frame(width: fight, height: size)
+                    if let text {
+                        Text(verbatim: summary)
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(CompactBattleLayout.showsLevel(height: height) ? 2 : 1)
+                            .frame(width: text, alignment: .leading)
+                    }
+                }
+                .padding(.trailing, text == nil ? 0 : 12)
+                .frame(width: side)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .foregroundStyle(.white)
+        .accessibilityElement()
+        .accessibilityLabel(([last?.title, summary] as [String?]).compactMap { $0 }.joined(separator: " · "))
     }
 
     private var moves: Bool { controller.animatesAgents && !reduceMotion }
@@ -197,7 +242,10 @@ struct CompactBattleView: View {
     }
 
     private func says(_ session: AgentSession, _ scene: Scene) -> String {
-        scene == .levelUp ? language.text("升級了") + " Lv.\(session.level ?? 1)" : controller.agentDoing(session)
+        if scene == .levelUp { return language.text("升級了") + " Lv.\(session.level ?? 1)" }
+        // It fights, so it does not say that it thinks.
+        if scene == .fighting, session.activity == nil, !session.isAwaitingHelpers { return language.text("工作中") }
+        return controller.agentDoing(session)
     }
 }
 

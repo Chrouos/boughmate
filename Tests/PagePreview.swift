@@ -93,6 +93,8 @@ enum PagePreview {
         }
         try await page(.agents, "agents-log.png")
         try await circles(controller, "circle-level.png", output)
+        controller.expireLevelUp()
+        try await circles(controller, "circle-camp.png", output)
         send("UserPromptSubmit", "lingtype")
         try await page(.agents, "agents-thinking.png")
         for (index, (project, tool)) in [("lingtype", "Edit"), ("api", "Bash"), ("docs", "Read"), ("infra", "Bash"), ("blog", "Edit"),

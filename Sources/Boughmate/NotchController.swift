@@ -181,11 +181,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         restingAgents = (restingAgents + [session]).suffix(8)
     }
 
-    /// A project keeps its animal while Boughmate runs, and two at work never share one while there are enough.
+    /// A project keeps its animal while Boughmate runs, and no two share one while there are enough.
     private var projectAnimals: [String: String] = [:]
     private func animal(for project: String) -> String {
         if let animal = projectAnimals[project] { return animal }
-        let animal = QuestAnimal.pick(for: project, taken: Set(agentSessions.values.map(\.animal)))
+        let working = Set(agentSessions.values.map(\.animal)), owned = working.union(projectAnimals.values)
+        let animal = QuestAnimal.pick(for: project, taken: owned.count < QuestAnimal.all.count ? owned : working)
         projectAnimals[project] = animal
         return animal
     }
@@ -886,19 +887,29 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var resolvedCompactContent: CompactContent {
         guard compactContent == .automatic else { return compactContent }
-        return isCompactTrackPlaying && !showsCompactBattle ? .music : .status
+        if showsCompactAgents { return .agents }
+        return isCompactTrackPlaying ? .music : .status
     }
 
     /// The fight comes before music and readings; a playing record stays on the left.
-    var showsCompactBattle: Bool { compactContent == .automatic && showsCompactAgents }
+    /// Chosen by name it stays, with the camp while nobody works.
+    var showsCompactBattle: Bool { resolvedCompactContent == .agents }
     /// The fight and the summary share one row, sized by the same width and thickness.
     var usesStatusRow: Bool { showsCompactBattle || showsStatusSummary }
 
-    private var compactBattleWidth: CGFloat {
-        let layout = CompactBattleLayout(cameraWidth: cameraWidth, height: compactStatusBaseHeight)
+    private var compactBattleLayout: CompactBattleLayout {
+        CompactBattleLayout(cameraWidth: cameraWidth, height: compactStatusBaseHeight)
+    }
+
+    var compactBattleWidthRange: ClosedRange<CGFloat> {
         let available = max(cameraWidth, availablePanelWidth - 2 * compactDiscSpace)
-        let lower = min(available, layout.minimumWidth)
-        return (layout.automaticWidth + compactStatusWidthOffset).clamped(to: lower...max(lower, min(available, layout.automaticWidth + 220)))
+        let lower = min(available, compactBattleLayout.minimumWidth)
+        return lower...max(lower, min(available, compactBattleLayout.automaticWidth + 220))
+    }
+
+    var compactBattleWidth: CGFloat {
+        get { (compactBattleLayout.automaticWidth + compactStatusWidthOffset).clamped(to: compactBattleWidthRange) }
+        set { compactStatusWidthOffset = newValue.clamped(to: compactBattleWidthRange) - compactBattleLayout.automaticWidth }
     }
 
     var showsCompactDisc: Bool {
@@ -908,7 +919,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var compactDiscDiameter: CGFloat {
         switch resolvedCompactContent {
         // Like the pet on the right, the record fills the bar's row so both sides follow its thickness.
-        case .status, .aiUsage:
+        case .agents, .status, .aiUsage:
             min(Self.compactSideMaximum, compactStatusBaseHeight)
         case .none:
             min(Self.compactSideMaximum, thickness)
@@ -1250,10 +1261,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// How often anything showing Codex's quota asks for it, or nil while no one can see it.
     var visibleCodexRefreshInterval: Int? { isPanelInSight ? codexRefreshMinutes : nil }
 
-    var hasStatusPreview: Bool { compactContent != .music && compactContent != .none }
+    var hasStatusPreview: Bool { [.automatic, .status, .aiUsage].contains(compactContent) }
 
     /// The status and AI quota summaries share one layout, sized by the same width and thickness.
-    var showsStatusSummary: Bool { !showsCompactBattle && (resolvedCompactContent == .status || resolvedCompactContent == .aiUsage) }
+    var showsStatusSummary: Bool { resolvedCompactContent == .status || resolvedCompactContent == .aiUsage }
 
     /// What the collapsed summary shows: the chosen Status metrics, or both AI quotas.
     var displayedCompactMetrics: [CompactStatusMetric] {

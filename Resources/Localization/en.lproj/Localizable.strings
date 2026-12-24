@@ -265,8 +265,9 @@
 "保持喚醒開著時顯示咖啡杯，點一下關閉。" = "Shows a cup while Keep Awake is on. Click it to turn Keep Awake off.";
 "大小" = "Size";
 "寵物資料夾" = "Pet Folder";
-"助理工作時顯示冒險，播放音樂時顯示音樂，其餘時間顯示狀態摘要。目前：%@" = "Shows the quest while an agent works, music while playing, otherwise the status summary. Now: %@";
+"依序顯示：助理工作時的冒險、播放中的音樂、狀態摘要。演出冒險時，唱片仍在左側。目前：%@" = "Shows, in order: the quest while agents work, playing music, the status summary. The record stays on the left during a quest. Now: %@";
 "收到時自動展開" = "Expand Automatically";
+"助理工作時演出戰況，沒有人工作時顯示營地。" = "Shows the fight while agents work, and the camp when nobody does.";
 "收合時顯示" = "Collapsed Content";
 "橫幅" = "Banner";
 "歌詞" = "Lyrics";
