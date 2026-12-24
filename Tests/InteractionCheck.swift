@@ -661,8 +661,8 @@ enum InteractionCheck {
         check(later.current?.id == "away:t1", "the approval outlives the reply lifetime")
         controller.readHookState = { _ in .installed }
         controller.open(.agents)
-        let agentsHeight = { controller.cameraInset + NotchView.headerHeight + NotchTreehouseView.contentHeight(controller) }
-        check(controller.shapeSize.height == agentsHeight(), "the treehouse opens at its tree's height")
+        let agentsHeight = { controller.cameraInset + NotchView.headerHeight + NotchQuestView.contentHeight(controller) }
+        check(controller.shapeSize.height == agentsHeight(), "the quest page opens at its field's height")
         let listedHeight = controller.shapeSize.height
         NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Interrupt","session_id":"away"}"#.utf8))
         for _ in 0..<200 where controller.agentSessions["codex:away"] != nil {
@@ -672,7 +672,7 @@ enum InteractionCheck {
               "the session's next event settles its approval and leaves the list")
         try? await Task.sleep(for: .milliseconds(600))
         check(controller.shapeSize.height == agentsHeight() && controller.shapeSize.height != listedHeight,
-              "the page follows its tree as agents come and go")
+              "the page follows its contents as agents come and go")
         controller.toggle()
         await checkAgents(controller, check: check)
         await checkApprovals(controller, check: check)
@@ -716,7 +716,7 @@ enum InteractionCheck {
         await waitUntil { agent?.isAwaitingHelpers == false }
         NotchNotice.postEvent(from: .claude, input: Data(#"{"hook_event_name":"Stop","session_id":"agents","background_tasks":[]}"#.utf8))
         await waitUntil { agent == nil }
-        check(controller.restingAgents.last?.id == "claude:agents", "an agent that finished rests in the hollow")
+        check(controller.restingAgents.last?.id == "claude:agents", "an agent that finished rests at the camp")
         NotchNotice.postEvent(from: .claude, input: Data(#"{"hook_event_name":"PermissionRequest","session_id":"agents"}"#.utf8))
         await waitUntil { agent?.state == .askedForApproval }
         send(#"{"hook_event_name":"PostToolBatch","session_id":"agents","tool_calls":[]}"#)

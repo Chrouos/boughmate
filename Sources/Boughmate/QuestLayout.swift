@@ -1,0 +1,146 @@
+import Foundation
+
+/// Where everyone stands on the quest page. An agent on its own fights a monster; one with subagents
+/// leads them against a boss; one that has not touched a tool yet thinks by the campfire.
+struct QuestLayout: Equatable {
+    enum Role: Equatable { case solo, party, thinker }
+
+    struct Place: Equatable, Identifiable {
+        /// The session's ID.
+        let id: String
+        let role: Role
+        /// The middle of the animal and the line it stands on.
+        let x: CGFloat
+        let y: CGFloat
+        /// Further away, so smaller.
+        let isBack: Bool
+        /// The room its name has.
+        let room: CGFloat
+
+        var size: CGFloat { isBack ? 34 : QuestLayout.animalSize }
+        var foeX: CGFloat { x + (role == .party ? 116 : isBack ? 44 : 54) }
+        /// The middle of the fight, where the name goes.
+        var middle: CGFloat { role == .thinker ? x : (x + foeX) / 2 }
+    }
+
+    static let soloLimit = 6
+    static let partyLimit = 2
+    /// The subagents drawn beside their agent; the name counts them all.
+    static let helperLimit = 4
+    /// Narrower than this, the animals line up in a grid instead.
+    static let minimumWidth: CGFloat = 480
+    static let animalSize: CGFloat = 42
+    static let helperSize: CGFloat = 30
+    static let height: CGFloat = 164
+    static let horizon: CGFloat = 36
+    /// The camp on the left, where agents rest and think.
+    static let campWidth: CGFloat = 132
+    static let fire = CGPoint(x: 104, y: 126)
+    static let bed = CGPoint(x: 38, y: 112)
+    private static let front: CGFloat = 138
+    private static let back: CGFloat = 78
+    private static let partySpan: CGFloat = 166
+
+    let width: CGFloat
+    let places: [Place]
+    /// Sessions with no place left.
+    let hidden: Int
+    /// Parties say what they do when nobody stands behind them.
+    let hasBackRow: Bool
+
+    var height: CGFloat { Self.height }
+
+    /// Order never changes with work: whoever began first stands first. `thinking` names the
+    /// sessions that wait by the fire; each keeps its place in the field for when it sets out.
+    init(sessions: some Collection<AgentSession>, width: CGFloat, thinking: Set<String> = []) {
+        self.width = width
+        let sorted = Self.ordered(sessions)
+        let parties = Array(sorted.filter { !$0.helpers.isEmpty }.prefix(Self.partyLimit))
+        let partyIDs = Set(parties.map(\.id))
+        let others = sorted.filter { !partyIDs.contains($0.id) }
+        // Column and row, scattered so a few agents do not stand in a line. A party takes the front.
+        let slots: [(column: Int, isBack: Bool)] = switch parties.count {
+        case 0: [(1, false), (2, true), (0, false), (0, true), (2, false), (1, true)]
+        case 1: [(0, false), (1, true), (2, true), (0, true)]
+        default: [(0, true), (2, true), (1, true)]
+        }
+        var standing = Array(others.prefix(slots.count))
+        // Whoever waits for an answer always has a place, taken from the last one who does not.
+        for asking in others.dropFirst(slots.count) where asking.state == .askedForApproval {
+            guard let index = standing.lastIndex(where: { $0.state != .askedForApproval }) else { break }
+            standing[index] = asking
+        }
+        hidden = others.count - standing.count
+
+        let field = width - Self.campWidth - 8, cell = field / 3
+        let thinker = standing.first { thinking.contains($0.id) }?.id
+        var places: [Place] = zip(standing, slots).map { session, slot in
+            if session.id == thinker {
+                return Place(id: session.id, role: .thinker, x: 70, y: Self.front - 2, isBack: false, room: 116)
+            }
+            // A few points off the grid, so nobody stands on a ruler.
+            let shift: CGFloat = slot.isBack ? [6, -5, 3][slot.column] : [0, 4, -5][slot.column]
+            let drop: CGFloat = slot.isBack ? [2, -4, 0][slot.column] : [0, -5, -2][slot.column]
+            let middle = Self.campWidth + cell * (CGFloat(slot.column) + 0.5) + shift
+            return Place(id: session.id, role: .solo, x: middle - (slot.isBack ? 22 : 27),
+                         y: (slot.isBack ? Self.back : Self.front) + drop, isBack: slot.isBack, room: cell - 12)
+        }
+        for (index, session) in parties.enumerated() {
+            // The first party stands on the right, the second on the left.
+            let left = Self.campWidth + (index == 0 ? field / 2 : 0) + (field / 2 - Self.partySpan) / 2
+            places.append(Place(id: session.id, role: .party, x: left + Self.animalSize / 2, y: Self.front - 4,
+                                isBack: false, room: field / 2 - 8))
+        }
+        self.places = places
+        hasBackRow = places.contains(where: \.isBack)
+    }
+
+    /// In the order their turns began, so nobody moves because of what someone does.
+    static func ordered(_ sessions: some Collection<AgentSession>) -> [AgentSession] {
+        sessions.sorted { ($0.started, $0.id) < ($1.started, $1.id) }
+    }
+
+    /// Subagents stand in two loose columns between their agent and the boss.
+    static func helper(_ party: Place, _ index: Int) -> CGPoint {
+        let spots: [(CGFloat, CGFloat)] = [(31, -14), (45, 7), (62, -14), (76, 7)]
+        let spot = spots[index % spots.count]
+        return CGPoint(x: party.x + spot.0, y: party.y + spot.1)
+    }
+
+    /// The same text gives the same number after a restart, which Swift's own hash does not.
+    static func hash(_ text: String) -> UInt32 {
+        text.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+    }
+}
+
+/// Which animal stands for whom.
+enum QuestAnimal {
+    static let all = ["chubbyCat", "campFox", "napBear", "waddlePenguin", "pondFrog", "nightOwl", "meadowRabbit",
+                      "roundHedgehog", "snowSparrow"]
+
+    /// The same name gives the same animal, today and after a restart, unless someone at work has
+    /// it already; then the next free one.
+    static func pick(for name: String, taken: Set<String> = []) -> String {
+        let first = Int(QuestLayout.hash(name) % UInt32(all.count))
+        let order = all.indices.map { all[(first + $0) % all.count] }
+        return order.first { !taken.contains($0) } ?? order[0]
+    }
+}
+
+/// A project's level, from the turns its agents finished. Only finished turns count, so it says
+/// something true, and nothing on the page pretends to know how far a turn has come.
+enum QuestLevel {
+    static func level(wins: Int) -> Int { 1 + Int(Double(max(0, wins)).squareRoot()) }
+    /// Saved in place of the project's name.
+    static func key(_ project: String) -> String { String(QuestLayout.hash(project), radix: 16) }
+}
+
+/// Something small in the scenery, drawn anew each time a turn starts. It means nothing about the work.
+enum QuestEvent: CaseIterable {
+    case chest, shootingStar, merchant
+
+    /// Most turns bring nothing, so that something stays a surprise.
+    static func roll(_ number: Int = .random(in: 0..<12)) -> Self? {
+        allCases.indices.contains(number) ? allCases[number] : nil
+    }
+}

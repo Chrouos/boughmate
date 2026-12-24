@@ -137,7 +137,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     /// Sessions that finished their turn and wait for the next prompt, the latest last. The latest
-    /// sleeps in the treehouse's hollow.
+    /// sleeps at the camp.
     @Published private(set) var restingAgents: [AgentSession] = []
 
     private func rest(_ session: AgentSession?, id: String) {
@@ -150,22 +150,37 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var projectAnimals: [String: String] = [:]
     private func animal(for project: String) -> String {
         if let animal = projectAnimals[project] { return animal }
-        let animal = TreehouseAnimal.pick(for: project, taken: Set(agentSessions.values.map(\.animal)))
+        let animal = QuestAnimal.pick(for: project, taken: Set(agentSessions.values.map(\.animal)))
         projectAnimals[project] = animal
         return animal
     }
 
-    /// The treehouse shows everyone in a grid instead, for more agents than the tree has places.
+    /// Finished turns by project, which make its level. Keyed by a hash, so no project name is saved.
+    private lazy var questWins = defaults.dictionary(forKey: "quest.wins") as? [String: Int] ?? [:]
+    private func level(of project: String?) -> Int? {
+        project.map { QuestLevel.level(wins: questWins[QuestLevel.key($0)] ?? 0) }
+    }
+    private func win(_ session: inout AgentSession) {
+        guard let project = session.project else { return }
+        let before = level(of: project)
+        questWins[QuestLevel.key(project), default: 0] += 1
+        defaults.set(questWins, forKey: "quest.wins")
+        session.level = level(of: project)
+        session.leveledUp = session.level != before
+    }
+    @Published private(set) var questEvent: QuestEvent?
+
+    /// The quest page shows everyone in a grid instead, for more agents than the field has places.
     @Published var showsAllAgents = false {
         didSet { if oldValue != showsAllAgents { fitAgentsPage() } }
     }
-    /// How wide the treehouse is when open: its own width, or wider if the notch is set wider.
-    @Published private(set) var agentsPageWidth: CGFloat = NotchTreehouseView.width
+    /// How wide the quest page is when open: its own width, or wider if the notch is set wider.
+    @Published private(set) var agentsPageWidth: CGFloat = NotchQuestView.width
 
-    /// The treehouse is as tall as its tree, so the panel follows it while it is open.
+    /// The page grows with the requests below the field, so the panel follows it while it is open.
     private func fitAgentsPage() {
         guard isExpanded, selectedTab == .agents, !isResizingForToggle,
-              agentsPageHeight != NotchTreehouseView.contentHeight(self) else { return }
+              agentsPageHeight != NotchQuestView.contentHeight(self) else { return }
         positionPanel(duration: tabTransitionDuration, timing: .easeInEaseOut)
     }
 
@@ -692,6 +707,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 // A new prompt while subagents work in the background leaves them at it.
                 if let earlier = agentSessions[key], earlier.isAwaitingHelpers { session.helpers = earlier.helpers }
                 session.animal = animal(for: project ?? key)
+                session.level = level(of: project)
+                questEvent = QuestEvent.roll()
                 rest(nil, id: key)
                 agentSessions[key] = session
                 scheduleAgentSessionExpiry()
@@ -705,6 +722,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 asking.lastEvent = .now
                 asking.project = project ?? asking.project
                 asking.appID = appID ?? asking.appID
+                asking.level = level(of: asking.project)
                 agentSessions[key] = asking
                 scheduleAgentSessionExpiry()
             case "Stop", "Interrupt", "StopFailure", "SessionEnd":
@@ -719,6 +737,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                         rest(nil, id: key)
                     } else if rawKind == "Stop", var session = agentSessions[key] {
                         session.lastEvent = .now
+                        win(&session)
                         rest(session, id: key)
                     }
                     agentSessions[key] = nil
@@ -2278,10 +2297,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 paceCards: NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
                                                       claude: claudeUsage, now: .now))
         case .agents:
-            pageWidth = NotchTreehouseView.width
+            pageWidth = NotchQuestView.width
             let openWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))
             if agentsPageWidth != openWidth { agentsPageWidth = openWidth }
-            pageHeight = NotchTreehouseView.contentHeight(self)
+            pageHeight = NotchQuestView.contentHeight(self)
             agentsPageHeight = pageHeight
         case .status:
             pageWidth = 520

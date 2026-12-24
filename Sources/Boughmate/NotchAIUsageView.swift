@@ -541,7 +541,7 @@ struct CompactAgentButton: View {
         // The one waiting for approval is named first, since it is the one that needs someone.
         let summary = sessions.count == 1 || asking ? describe(sessions[0])
             : language.format("%d 個工作階段進行中", sessions.count)
-        return language.format("%@，打開樹屋", summary)
+        return language.format("%@，打開冒險", summary)
     }
 }
 

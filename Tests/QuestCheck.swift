@@ -1,17 +1,18 @@
 import Foundation
 
-/// The treehouse without a window: what a hook's input becomes, what crosses the socket, how a
-/// session follows its subagents and approvals, and where everyone sits.
+/// The quest page without a window: what a hook's input becomes, what crosses the socket, how a
+/// session follows its subagents and approvals, and where everyone stands.
 @main
-enum TreehouseCheck {
+enum QuestCheck {
     static func main() throws {
         steps()
         sessions()
         places()
         animals()
+        levels()
         turnEnds()
         approvals()
-        print("Treehouse checks passed")
+        print("Quest checks passed")
     }
 
     private static func report(_ event: [String: Any], source: NotchNotice.Source = .claude) -> AgentReport? {
@@ -118,12 +119,14 @@ enum TreehouseCheck {
 
     private static func places() {
         let crowd = (0..<10).map { session("claude:\($0)", started: Double($0)) }
-        func layout(_ sessions: [AgentSession], width: CGFloat = 600) -> TreehouseLayout { TreehouseLayout(sessions: sessions, width: width) }
-        func ids(_ layout: TreehouseLayout) -> [String] { layout.places.map { String($0.id.dropFirst(7)) } }
+        func layout(_ sessions: [AgentSession], width: CGFloat = 600) -> QuestLayout { QuestLayout(sessions: sessions, width: width) }
+        func ids(_ layout: QuestLayout) -> [String] { layout.places.map { String($0.id.dropFirst(7)) } }
 
         precondition(ids(layout(crowd.shuffled())) == ["0", "1", "2", "3", "4", "5"] && layout(crowd).hidden == 4,
-                     "whoever began first sits first, and the rest are counted")
-        precondition([1, 2, 3, 5].map { layout(Array(crowd.prefix($0))).storeys } == [1, 1, 2, 3], "two agents a storey")
+                     "whoever began first stands first, and the rest are counted")
+        for count in 1..<6 {
+            precondition(Array(layout(crowd).places.prefix(count)) == layout(Array(crowd.prefix(count))).places, "a newcomer moves nobody")
+        }
         var busy = Array(crowd.prefix(4))
         busy[1].lastEvent = .now
         precondition(layout(busy) == layout(Array(crowd.prefix(4))), "work never moves anyone")
@@ -131,34 +134,53 @@ enum TreehouseCheck {
         asking[8] = session("claude:8", started: 8, state: .askedForApproval)
         precondition(ids(layout(asking)) == ["0", "1", "2", "3", "4", "8"], "whoever waits for an answer always has a place")
 
-        // Two fires at most; a third agent with subagents works on a branch.
-        var camps = crowd
-        for index in 0..<3 { for helper in 0..<6 { camps[index].apply(.helperStarted(id: "h\(helper)", name: nil)) } }
-        let full = layout(camps)
-        precondition(full.places.filter(\.isCamp).map(\.id) == ["claude:0", "claude:1"] && full.places.count == 8 && full.hidden == 2)
-        precondition(full.height > layout(crowd).height, "a fire takes ground")
+        // One thinks by the fire while its place in the field stays free.
+        let thinking = QuestLayout(sessions: crowd, width: 600, thinking: ["claude:1", "claude:2"])
+        precondition(thinking.places.map(\.role) == [.solo, .thinker, .solo, .solo, .solo, .solo])
+        precondition(thinking.places.enumerated().allSatisfy { $0.offset == 1 || $0.element == layout(crowd).places[$0.offset] })
+        precondition(thinking.places[1].x + QuestLayout.animalSize / 2 < QuestLayout.fire.x)
 
-        // Everyone fits inside the page and beside the trunk, at every width that has a tree.
-        for width in stride(from: TreehouseLayout.minimumWidth, through: 900, by: 20) {
-            let layout = layout(camps, width: width)
-            for place in layout.places {
-                let half = TreehouseLayout.animalSize / 2
-                let right = place.isCamp ? TreehouseLayout.helperX(place, layout.helpersShown - 1) + TreehouseLayout.helperSize / 2 : place.x + half
-                precondition(place.x - half >= 0 && right <= width, "\(width): \(place)")
-                precondition(place.isLeft ? right < layout.trunkX - 18 : place.x - half > layout.trunkX + 18, "\(width): \(place)")
-                precondition(place.y > TreehouseLayout.animalSize && place.y + 20 <= layout.height, "\(width): \(place)")
+        // Two parties at most; a third agent with subagents fights on its own.
+        var parties = crowd
+        for index in 0..<3 { for helper in 0..<6 { parties[index].apply(.helperStarted(id: "h\(helper)", name: nil)) } }
+        let full = layout(parties)
+        precondition(full.places.filter { $0.role == .party }.map(\.id) == ["claude:0", "claude:1"] && full.places.count == 5 && full.hidden == 5)
+
+        // Everyone fits inside the page, right of the camp and clear of the others in the row.
+        for width in stride(from: QuestLayout.minimumWidth, through: 900, by: 20) {
+            for sessions in [crowd, parties, Array(parties[1...1]) + Array(crowd[3...])] {
+                let layout = layout(sessions, width: width)
+                let spans = layout.places.map { place in
+                    (row: place.isBack, left: place.x - place.size / 2, right: place.foeX + (place.role == .party ? 26 : place.isBack ? 12 : 16), place: place)
+                }
+                for span in spans {
+                    precondition(span.left >= QuestLayout.campWidth && span.right <= width, "\(width): \(span)")
+                    precondition(span.place.y - span.place.size >= QuestLayout.horizon - 6 && span.place.y + 20 <= layout.height, "\(width): \(span)")
+                }
+                for isBack in [false, true] {
+                    let row = spans.filter { $0.row == isBack }.sorted { $0.left < $1.left }
+                    for (left, right) in zip(row, row.dropFirst()) {
+                        precondition(left.right <= right.left, "\(width): \(left) meets \(right)")
+                    }
+                }
             }
         }
     }
 
+    private static func levels() {
+        precondition([0, 1, 3, 4, 9].map(QuestLevel.level) == [1, 2, 2, 3, 4], "each level takes more turns than the last")
+        precondition(QuestLevel.key("boughmate") == QuestLevel.key("boughmate") && !QuestLevel.key("boughmate").contains("bough"))
+        precondition((0..<12).compactMap { QuestEvent.roll($0) }.count == QuestEvent.allCases.count)
+    }
+
     private static func animals() {
         let pets = NotchPetCatalog.load(userDirectory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)).pets
-        precondition(Set(TreehouseAnimal.all) == Set(pets.map(\.id)), "every animal has its artwork")
-        precondition(TreehouseAnimal.pick(for: "boughmate") == TreehouseAnimal.pick(for: "boughmate"))
+        precondition(Set(QuestAnimal.all) == Set(pets.map(\.id)), "every animal has its artwork")
+        precondition(QuestAnimal.pick(for: "boughmate") == QuestAnimal.pick(for: "boughmate"))
         var taken: Set<String> = []
-        for index in TreehouseAnimal.all.indices { taken.insert(TreehouseAnimal.pick(for: "p\(index)", taken: taken)) }
-        precondition(taken.count == TreehouseAnimal.all.count, "no two alike while there are enough")
-        precondition(TreehouseAnimal.all.contains(TreehouseAnimal.pick(for: "one more", taken: taken)))
+        for index in QuestAnimal.all.indices { taken.insert(QuestAnimal.pick(for: "p\(index)", taken: taken)) }
+        precondition(taken.count == QuestAnimal.all.count, "no two alike while there are enough")
+        precondition(QuestAnimal.all.contains(QuestAnimal.pick(for: "one more", taken: taken)))
     }
 
     private static func approvals() {

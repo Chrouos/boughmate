@@ -59,7 +59,7 @@ SwiftUI 的 `ViewThatFits` 是主要工具：列出由寬到窄的幾種排法�
 3. 執行中的 App 收到後，記下這個來源最後一次事件的時間（`notifications.lastEvent.<來源>`），再交給 `NotchNotices` 排隊。
 4. `NotchNotices` 一次顯示一則：批准優先，其次時間新的優先，同一工作階段的新事件取代舊的。
 5. 控制器依 `UserPromptSubmit` 和結束事件追蹤進行中的工作階段，讓寵物跳步。3 小時沒有新事件就自動清除。Claude Code 的 `Stop` 若列出還在背景的子代理，工作階段會保留到它們結束。
-6. 工具與子代理的事件走本機 socket，更新樹屋裡那隻動物的動作。
+6. 工具與子代理的事件走本機 socket，更新冒險頁那隻動物的動作。
 
 Codex 事件一定要有 `turn_id`，沒有就丟掉。這是驗證時最容易踩到的地方。
 

@@ -106,7 +106,7 @@ enum NotchTab: String, CaseIterable {
     case music = "音樂"
     case status = "Status"
     case aiUsage = "AI Usage"
-    case agents = "樹屋"
+    case agents = "樹屋" // i18n-ignore: the saved name of what is now 冒險
     case timer = "計時器"
     case calendar = "行事曆"
     case keepAwake = "保持喚醒"
@@ -123,7 +123,7 @@ enum NotchTab: String, CaseIterable {
         case .music: "music.note"
         case .status: "waveform.path"
         case .aiUsage: "chart.bar.xaxis"
-        case .agents: "tree"
+        case .agents: "shield.lefthalf.filled"
         case .timer: "timer"
         case .calendar: "calendar"
         case .keepAwake: "cup.and.saucer"
@@ -138,6 +138,7 @@ enum NotchTab: String, CaseIterable {
         switch self {
         case .status: "系統狀態"
         case .aiUsage: "AI 額度"
+        case .agents: "冒險"
         default: rawValue
         }
     }

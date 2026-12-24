@@ -14,8 +14,12 @@ struct AgentSession: Equatable, Identifiable {
     let id: String
     let source: NotchNotice.Source
     var project: String?
-    /// The pet that stands for the project in the treehouse.
-    var animal = TreehouseAnimal.all[0]
+    /// The pet that stands for the project on the quest page.
+    var animal = QuestAnimal.all[0]
+    /// The project's level, or nil when the session names no project.
+    var level: Int?
+    /// The turn that just ended raised the level.
+    var leveledUp = false
     /// Who took the last step: a subagent's ID, or nil for the agent itself.
     private(set) var lastMover: String?
     /// The app the agent runs in, so a click can bring it forward.

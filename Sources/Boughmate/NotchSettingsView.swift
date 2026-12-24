@@ -489,7 +489,7 @@ struct NotchSettingsView: View {
         Section(tr("左側圖示")) {
             captionedToggle(tr("唱片"), tr("播放音樂時顯示，點一下打開音樂頁。"), isOn: $controller.compactDiscEnabled)
             captionedToggle(tr("工作中的助理"),
-                            tr("Codex 或 Claude Code 正在處理時顯示，等待批准時轉黃。點一下打開樹屋。"),
+                            tr("Codex 或 Claude Code 正在處理時顯示，等待批准時轉黃。點一下打開冒險。"),
                             isOn: $controller.compactAgentsEnabled)
             captionedToggle(tr("保持喚醒"), tr("保持喚醒開著時顯示咖啡杯，點一下關閉。"),
                             isOn: $controller.compactKeepAwakeEnabled)

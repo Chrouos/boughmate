@@ -46,7 +46,7 @@
 - [NotchNotice](../Sources/Boughmate/NotchNotice.swift) 解讀 Codex 或 Claude Code 從標準輸入傳來的 hook 事件，附上工作資料夾的名稱，透過 macOS 分散式通知交給執行中的 App。
 - [NotchNotices](../Sources/Boughmate/NotchNotice.swift) 一次顯示一則通知，其餘依批准優先、時間新者優先排隊，同一工作階段的新事件取代舊的。控制器依來源開關顯示提示，並依 `UserPromptSubmit` 與結束事件追蹤進行中的工作階段，超過 3 小時未結束就自動清除。
 - [AgentApproval](../Sources/Boughmate/AgentApproval.swift) 讓 `PermissionRequest` hook 透過只有使用者能連的 Unix socket 把請求交給 App，等瀏海上的允許或拒絕再印出助理要的回答；App 沒開、功能關閉、會議中或逾時都印出 `{}`，交回助理自己詢問。Claude Code 的 hook 同時追蹤工作階段紀錄，在終端機答覆後就離開。
-- [AgentReport](../Sources/Boughmate/AgentActivity.swift) 把 `PreToolUse`、`SubagentStart`、`SubagentStop` 縮成動作與檔名，把 `PostToolBatch`（Codex 是 `PostToolUse`）當成等待中的請求已有結果，走同一個 socket。它們會提到檔名與程式名稱，所以不用任何程式都收得到的分散式通知。hook 在背景執行、可能晚到，因此只更新已有的[工作階段](../Sources/Boughmate/AgentSession.swift)，不會新增。[TreehouseLayout](../Sources/Boughmate/TreehouseLayout.swift) 決定每個助理坐在哪裡，[NotchTreehouseView](../Sources/Boughmate/NotchTreehouseView.swift) 依此畫出樹屋。
+- [AgentReport](../Sources/Boughmate/AgentActivity.swift) 把 `PreToolUse`、`SubagentStart`、`SubagentStop` 縮成動作與檔名，把 `PostToolBatch`（Codex 是 `PostToolUse`）當成等待中的請求已有結果，走同一個 socket。它們會提到檔名與程式名稱，所以不用任何程式都收得到的分散式通知。hook 在背景執行、可能晚到，因此只更新已有的[工作階段](../Sources/Boughmate/AgentSession.swift)，不會新增。[QuestLayout](../Sources/Boughmate/QuestLayout.swift) 決定每個助理站在哪裡，[NotchQuestView](../Sources/Boughmate/NotchQuestView.swift) 放上動物與文字，[QuestScene](../Sources/Boughmate/QuestScene.swift) 畫出場景、怪物和武器。
 - [HookSetup](../Sources/Boughmate/HookSetup.swift) 把 hook 與 statusLine 合併寫入助理的設定檔：保留其他內容、取代舊的 Boughmate 項目、先備份原檔，無法解析的檔案不動；也提供可複製的設定。
 
 ### 檔案暫存

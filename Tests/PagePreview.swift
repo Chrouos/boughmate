@@ -79,6 +79,27 @@ enum PagePreview {
         controller.approvalHookWaits = { _ in true }
         controller.claudeNoticesEnabled = true
         controller.codexNoticesEnabled = true
+        // One finishes and levels up, the next thinks, then sets out; then a full field.
+        func send(_ kind: String, _ project: String) {
+            controller.receiveApproval(ApprovalServer.Incoming(
+                connection: 90, info: ["kind": kind, "source": "claude", "session": project, "project": project],
+                request: AgentApproval.Request(tool: "", summary: ""), wait: 60))
+        }
+        controller.readHookState = { _ in .installed }
+        controller.refreshHookStates()
+        for kind in ["UserPromptSubmit", "Stop"] { send(kind, "website") }
+        send("UserPromptSubmit", "lingtype")
+        try await page(.agents, "agents-thinking.png")
+        for (index, (project, tool)) in [("lingtype", "Edit"), ("api", "Bash"), ("docs", "Read"), ("infra", "Bash"), ("blog", "Edit"),
+                                         ("mobile-app-android", "Grep")].enumerated() {
+            if index > 0 { send("UserPromptSubmit", project) }
+            controller.receiveReport(AgentReport(session: "claude:" + project, step: .using(
+                AgentActivity(tool: tool, input: ["file_path": "/a/b.swift", "command": "make", "pattern": "x"])!, helper: nil)))
+            if index == 0 { try await page(.agents, "agents-lone.png") }
+        }
+        try await page(.agents, "agents-field.png")
+        controller.readHookState = { $0 == .codex ? .outdated : .installed }
+        controller.refreshHookStates()
         fillAgents(controller, count: 2)
         try await page(.agents, "agents-old-hooks.png")
         controller.readHookState = { _ in .installed }
@@ -352,7 +373,7 @@ enum PagePreview {
         case .mirror: NotchMirrorView.width
         case .status: 520
         case .home, .aiUsage, .calendar: 488
-        case .agents: NotchTreehouseView.width
+        case .agents: NotchQuestView.width
         }
     }
 
@@ -367,7 +388,7 @@ enum PagePreview {
         case .shelf: NotchShelfView.contentHeight
         case .mirror: NotchMirrorView.contentHeight
         case .aiUsage: NotchAIUsageView.contentHeight
-        case .agents: NotchTreehouseView.contentHeight(controller)
+        case .agents: NotchQuestView.contentHeight(controller)
         case .status: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans)
         case .music: NotchView.playbackHeight(showsLyrics: false)
         }

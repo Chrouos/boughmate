@@ -179,7 +179,7 @@ struct NotchView: View {
         switch tab {
         case .music: accent
         case .aiUsage: NotchAIUsageView.tint
-        case .agents: NotchTreehouseView.tint
+        case .agents: NotchQuestView.tint
         case .timer: NotchTimerView.tint
         case .calendar: NotchCalendarView.tint
         case .keepAwake: CompactKeepAwakeButton.tint
@@ -857,7 +857,7 @@ struct NotchView: View {
         case .aiUsage:
             NotchAIUsageView(controller: controller)
         case .agents:
-            NotchTreehouseView(controller: controller)
+            NotchQuestView(controller: controller)
         case .timer:
             NotchTimerView(controller: controller)
         case .calendar:
