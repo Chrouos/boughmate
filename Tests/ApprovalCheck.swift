@@ -43,6 +43,36 @@ enum ApprovalCheck {
         return try! JSONSerialization.data(withJSONObject: event)
     }
 
+    private static func checkDiffs() {
+        func diff(_ tool: String, _ input: [String: Any], _ current: RequestDiff.Current = .missing) -> String? {
+            RequestDiff.text(tool: tool, input: input, shortPath: { $0 }, current: { _ in current })
+        }
+        let old = (1...20).map(String.init).joined(separator: "\n")
+        let write: [String: Any] = ["file_path": "/a", "content": old.replacingOccurrences(of: "10", with: "ten")]
+        precondition(diff("Write", write, .text(old)) == "@ …\n 8\n 9\n-10\n+ten\n 11\n 12\n@ …", "lines far from a change are left out")
+        precondition(diff("Write", ["file_path": "/a", "content": "x\ny"]) == "+x\n+y", "a new file is all new")
+        precondition(diff("Write", ["file_path": "/a", "content": "x"], .unreadable) == "@ overwrite: true\n+x",
+                     "losing a file that cannot be shown is said")
+        precondition(diff("Write", ["file_path": "/a", "content": ""], .text("a\nb")) == "-a\n-b\n+", "emptying a file shows what goes")
+        precondition(diff("Edit", ["old_string": "a\r\nb", "new_string": "a\nb"]) == "-a␍\n+a\n b", "a changed line ending shows")
+        precondition(diff("MultiEdit", ["edits": [["old_string": "a", "new_string": "b"], ["old_string": "c", "new_string": "", "replace_all": true]]])
+                     == "@ 1/2\n-a\n+b\n@ 2/2 · replace_all: true\n-c\n+")
+        precondition(diff("NotebookEdit", ["new_source": "", "cell_id": "c1", "edit_mode": "delete"]) == "@ cell_id: c1 · edit_mode: delete")
+        precondition(diff("Bash", ["command": "ls"]) == nil && diff("Edit", ["file_path": "/a"]) == nil)
+        let long = (0..<4000).map { "a\($0)" }.joined(separator: "\n"), other = (0..<4000).map { "b\($0)" }.joined(separator: "\n")
+        let whole = RequestDiff.compare(long, other)
+        precondition(whole.count == 8000 && RequestDiff.counts(whole.joined(separator: "\n")) == (4000, 4000))
+        precondition(ApprovalRequestText.blocks(" a\n-b\n-c\n+d").map(\.text) == [" a", "-b\n-c", "+d"])
+
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        precondition(RequestDiff.read(file.path) == .missing)
+        try! Data("hi".utf8).write(to: file)
+        precondition(RequestDiff.read(file.path) == .text("hi"))
+        try! Data([0xFF, 0xFE, 0x00]).write(to: file)
+        precondition(RequestDiff.read(file.path) == .unreadable && RequestDiff.read("/dev/null") == .unreadable)
+        try! FileManager.default.removeItem(at: file)
+    }
+
     private static func checkRequests() {
         precondition(AgentApproval.isApprovalRequest(input("Bash", [:])))
         precondition(!AgentApproval.isApprovalRequest(Data(#"{"hook_event_name":"Stop","session_id":"s"}"#.utf8)))
@@ -58,7 +88,18 @@ enum ApprovalCheck {
         let patch = "*** Begin Patch\n*** Update File: /w/app/Sources/a.swift\n@@\n-x\n+y\n*** Add File: notes.md\n+hi\n*** End Patch"
         precondition(AgentApproval.request(from: input("apply_patch", ["command": patch]))?.summary ==
                      "Sources/a.swift, notes.md", "a patch shows the files it touches, inside the project relative to it")
+        precondition(AgentApproval.request(from: input("apply_patch", ["command": patch]))?.diff ==
+                     "@ Update File: Sources/a.swift\n@@\n-x\n+y\n@ Add File: notes.md\n+hi", "and what it does to each")
         precondition(AgentApproval.request(from: input("Edit", ["file_path": "/w/app/README.md"]))?.summary == "README.md")
+        let edit = AgentApproval.request(from: input("Edit", ["file_path": "/w/app/a", "old_string": "a\nb\nc", "new_string": "a\nB\nc",
+                                                              "replace_all": true]))
+        precondition(edit?.summary == "a\nreplace_all: true" && edit?.diff == " a\n-b\n+B\n c", "an edit shows what it changes")
+        precondition(AgentApproval.request(from: input("Edit", ["file_path": "/w/app/a", "old_string": "",
+                                                                "new_string": String(repeating: "a", count: 13_000)])) == nil,
+                     "a change too long to show stays in the agent")
+        precondition(AgentApproval.request(from: input("Edit", ["file_path": "/w/app/a", "old_string": "",
+                                                                "new_string": String(repeating: "\n", count: 700)])) == nil)
+        checkDiffs()
         precondition(AgentApproval.request(from: input("Write", ["file_path": "/elsewhere/x"]))?.summary == "/elsewhere/x")
         precondition(AgentApproval.request(from: input("WebFetch", ["url": "https://example.com"]))?.summary ==
                      "https://example.com")

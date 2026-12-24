@@ -29,6 +29,8 @@ enum AgentApproval {
         let summary: String
         /// The agent's own reason, when it gave one.
         var detail: String?
+        /// What would change in the files, as `RequestDiff` writes it.
+        var diff: String?
     }
 
     /// The hook's limit in the agent's settings, a little past the wait so the hook always answers.
@@ -70,10 +72,23 @@ enum AgentApproval {
               !toolsAnsweredInAgent.contains(tool) else { return nil }
         let toolInput = object["tool_input"] as? [String: Any] ?? [:]
         let summary = summary(tool: tool, input: toolInput, cwd: object["cwd"] as? String)
-        guard summary.utf8.count <= summaryLimit else { return nil }
+        let diff = RequestDiff.text(tool: tool, input: toolInput) { shortPath($0, cwd: object["cwd"] as? String) }
+        guard fits(summary: summary, diff: diff) else { return nil }
         var detail = (toolInput["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         if detail?.isEmpty == true || detail == summary { detail = nil }
-        return Request(tool: displayName(tool), summary: summary, detail: detail.map { clipped($0, to: detailLimit) })
+        return Request(tool: displayName(tool), summary: summary, detail: detail.map { clipped($0, to: detailLimit) }, diff: diff)
+    }
+
+    static func fits(summary: String, diff: String?) -> Bool {
+        summary.utf8.count + (diff?.utf8.count ?? 0) <= summaryLimit
+            && (diff.map { RequestDiff.split($0).count } ?? 0) <= RequestDiff.lineLimit
+    }
+
+    /// A path inside the project, relative to it.
+    private static func shortPath(_ path: String, cwd: String?) -> String {
+        guard let cwd, cwd.hasPrefix("/") else { return path }
+        let folder = cwd.hasSuffix("/") ? cwd : cwd + "/"
+        return path.hasPrefix(folder) ? String(path.dropFirst(folder.count)) : path
     }
 
     /// "server › tool" for an MCP tool, the name as given otherwise.
@@ -96,11 +111,7 @@ enum AgentApproval {
         func text(_ key: String) -> String? {
             (input[key] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         }
-        func shortPath(_ path: String) -> String {
-            guard let cwd, cwd.hasPrefix("/") else { return path }
-            let folder = cwd.hasSuffix("/") ? cwd : cwd + "/"
-            return path.hasPrefix(folder) ? String(path.dropFirst(folder.count)) : path
-        }
+        func shortPath(_ path: String) -> String { Self.shortPath(path, cwd: cwd) }
         switch tool {
         case "Bash":
             let command = text("command") ?? ""
@@ -111,7 +122,8 @@ enum AgentApproval {
             let files = patchedFiles(patch).map(shortPath)
             return files.isEmpty ? patch : files.joined(separator: ", ")
         case "Edit", "MultiEdit", "Write", "Read", "NotebookEdit":
-            return (text("file_path") ?? text("notebook_path")).map(shortPath) ?? ""
+            let file = (text("file_path") ?? text("notebook_path")).map(shortPath) ?? ""
+            return input["replace_all"] as? Bool == true ? file + "\nreplace_all: true" : file
         case "WebFetch":
             return text("url") ?? ""
         case "WebSearch":
@@ -193,6 +205,7 @@ enum AgentApproval {
             : nil
         var message: [String: Any] = ["event": event, "tool": request.tool, "summary": request.summary, "wait": limit]
         if let detail = request.detail { message["detail"] = detail }
+        if let diff = request.diff { message["diff"] = diff }
         guard socket.send(message) else {
             post(info)
             return output(.pass)
@@ -494,11 +507,13 @@ final class ApprovalServer {
     private static func incoming(_ object: [String: Any]?, connection: Int) -> Incoming? {
         guard let object, let info = object["event"] as? [String: String],
               let tool = object["tool"] as? String, !tool.isEmpty,
-              let summary = object["summary"] as? String, summary.utf8.count <= AgentApproval.summaryLimit,
+              let summary = object["summary"] as? String,
+              AgentApproval.fits(summary: summary, diff: object["diff"] as? String),
               let wait = object["wait"] as? Double, wait > 0 else { return nil }
         let request = AgentApproval.Request(tool: String(tool.prefix(256)),
                                             summary: summary,
-                                            detail: (object["detail"] as? String).map { String($0.prefix(AgentApproval.detailLimit)) })
+                                            detail: (object["detail"] as? String).map { String($0.prefix(AgentApproval.detailLimit)) },
+                                            diff: object["diff"] as? String)
         return Incoming(connection: connection, info: info, request: request, wait: min(wait, 3600))
     }
 

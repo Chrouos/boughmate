@@ -26,6 +26,9 @@ struct NotchQuestView: View {
     private static let hookNoteHeight: CGFloat = 30
     private static let hookRowHeight: CGFloat = 38
     private static let restingTitleHeight: CGFloat = 26
+    private static let logHeight: CGFloat = 50
+    /// The projects the log names; its title counts them all.
+    private static let logLimit = 3
 
     private var language: SettingsLanguage { controller.settingsLanguage }
     private var moves: Bool { controller.animatesAgents && !reduceMotion }
@@ -50,7 +53,8 @@ struct NotchQuestView: View {
     static func contentHeight(_ controller: NotchController) -> CGFloat {
         let count = controller.agentSessions.count
         guard count > 0 else {
-            return layout(controller).height + restingTitleHeight + CGFloat(NotchNotice.Source.allCases.count) * hookRowHeight + 10
+            return layout(controller).height + restingTitleHeight + (controller.questLog.shown() == nil ? 0 : logHeight)
+                + CGFloat(controller.hookSourcesToMention().count) * hookRowHeight + 6
         }
         let requests = CGFloat(min(requestLimit, self.requests(controller).count))
         let columns = columns(controller.agentsPageWidth)
@@ -436,16 +440,27 @@ struct NotchQuestView: View {
         .buttonStyle(.plain)
     }
 
-    /// Nobody at work: says for each agent whether it would show up here, from its hooks rather than
-    /// from the notification switches, since sessions arrive with those off too.
+    /// Nobody at work: what the week came to, and any hooks that need a hand. Hooks count rather than
+    /// the notification switches, since sessions arrive with those off too.
     private var resting: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(language.text("目前沒有助理在工作"))
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .frame(height: Self.restingTitleHeight, alignment: .top)
+            let log = controller.questLog.shown()
+            HStack {
+                Text(language.text("目前沒有助理在工作"))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                Spacer(minLength: 8)
+                if let log {
+                    Text(verbatim: language.format(log.isLast ? "上週完成 %d 輪" : "本週完成 %d 輪", log.week.wins))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Self.tint)
+                }
+            }
+            .lineLimit(1)
+            .frame(height: Self.restingTitleHeight, alignment: .top)
+            if let log { self.log(log.week) }
             TimelineView(.everyMinute) { context in
                 VStack(spacing: 0) {
-                    ForEach(NotchNotice.Source.allCases, id: \.self) { source in
+                    ForEach(controller.hookSourcesToMention(), id: \.self) { source in
                         let state = controller.hookStates[source] ?? .notInstalled
                         HStack(spacing: 8) {
                             Image(systemName: source.icon)
@@ -472,7 +487,36 @@ struct NotchQuestView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, 10)
+        .padding(.bottom, 6)
+    }
+
+    private func log(_ week: QuestLog.Week) -> some View {
+        HStack(spacing: 8) {
+            ForEach(week.ranked.prefix(Self.logLimit), id: \.name) { name, entry in
+                HStack(spacing: 8) {
+                    QuestSprite(controller: controller, animal: entry.animal, pose: .walk, size: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: name)
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .truncationMode(.middle)
+                        HStack(spacing: 6) {
+                            Text(verbatim: language.format("%d 輪", entry.wins)).foregroundStyle(.white.opacity(0.75))
+                            Text(verbatim: entry.level > entry.from ? "Lv.\(entry.from) → \(entry.level)" : "Lv.\(entry.level)")
+                                .foregroundStyle(entry.level > entry.from ? Self.tint : .white.opacity(0.75))
+                        }
+                        .font(.system(size: 11).monospacedDigit())
+                    }
+                    Spacer(minLength: 0)
+                }
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.logHeight - 6)
+                .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(height: Self.logHeight, alignment: .top)
     }
 }
 
@@ -577,15 +621,19 @@ private struct AgentRequest: View {
     }
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            HStack(spacing: 8) {
-                text.fixedSize(horizontal: false, vertical: true)
-                button("拒絕", tint: .white, resting: 0.16) { answer(false) }
-                button("允許", tint: StatusTone.warning.tint, resting: 0.85) { answer(true) }
-            }
-            HStack(spacing: 8) {
-                text.lineLimit(2).truncationMode(.tail)
-                button("查看完整請求", tint: .white, resting: 0.16, action: review)
+        Group {
+            // The strip only counts changed lines, so they are always read on the card.
+            if request.diff != nil {
+                shortened
+            } else {
+                ViewThatFits(in: .vertical) {
+                    HStack(spacing: 8) {
+                        text.fixedSize(horizontal: false, vertical: true)
+                        button("拒絕", tint: .white, resting: 0.16) { answer(false) }
+                        button("允許", tint: StatusTone.warning.tint, resting: 0.85) { answer(true) }
+                    }
+                    shortened
+                }
             }
         }
         .frame(height: 52)
@@ -593,10 +641,20 @@ private struct AgentRequest: View {
         .onChange(of: layout) { settledAt = .now }
     }
 
+    private var shortened: some View {
+        HStack(spacing: 8) {
+            text.lineLimit(2).truncationMode(.tail)
+            button("查看完整請求", tint: .white, resting: 0.16, action: review)
+        }
+    }
+
     private var text: some View {
         VStack(alignment: .leading, spacing: 1) {
-            (Text(verbatim: project).fontWeight(.bold) + Text(verbatim: " · " + request.tool).fontWeight(.semibold))
-                .foregroundStyle(StatusTone.warning.tint)
+            HStack(spacing: 6) {
+                (Text(verbatim: project).fontWeight(.bold) + Text(verbatim: " · " + request.tool).fontWeight(.semibold))
+                    .foregroundStyle(StatusTone.warning.tint)
+                if let diff = request.diff { DiffCounts(diff: diff).fontWeight(.semibold) }
+            }
             if let detail = request.detail { Text(verbatim: detail).foregroundStyle(.white.opacity(0.7)) }
             if !request.summary.isEmpty {
                 Text(verbatim: request.summary).font(.system(size: 11, design: .monospaced))

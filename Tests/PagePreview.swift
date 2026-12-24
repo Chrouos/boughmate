@@ -88,6 +88,10 @@ enum PagePreview {
         controller.readHookState = { _ in .installed }
         controller.refreshHookStates()
         for kind in ["UserPromptSubmit", "Stop"] { send(kind, "website") }
+        for (project, turns) in [("lingtype", 5), ("mobile-app-android", 2), ("docs", 1)] {
+            for _ in 0..<turns { for kind in ["UserPromptSubmit", "Stop"] { send(kind, project) } }
+        }
+        try await page(.agents, "agents-log.png")
         send("UserPromptSubmit", "lingtype")
         try await page(.agents, "agents-thinking.png")
         for (index, (project, tool)) in [("lingtype", "Edit"), ("api", "Bash"), ("docs", "Read"), ("infra", "Bash"), ("blog", "Edit"),

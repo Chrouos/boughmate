@@ -170,6 +170,25 @@ enum QuestCheck {
     private static func levels() {
         precondition([0, 1, 3, 4, 9].map(QuestLevel.level) == [1, 2, 2, 3, 4], "each level takes more turns than the last")
         precondition(QuestLevel.key("boughmate") == QuestLevel.key("boughmate") && !QuestLevel.key("boughmate").contains("bough"))
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let monday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 9))!
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: monday)! }
+        var log = QuestLog()
+        precondition(log.shown(at: monday, calendar: calendar) == nil)
+        log.record("a", animal: "campFox", from: 1, level: 2, at: monday, calendar: calendar)
+        for _ in 0..<2 { log.record("b", animal: "napBear", from: 2, level: 2, at: day(6), calendar: calendar) }
+        log.record("a", animal: "campFox", from: 2, level: 3, at: day(2), calendar: calendar)
+        log.record("b", animal: "napBear", from: 2, level: 3, at: day(6), calendar: calendar)
+        let week = log.shown(at: day(6), calendar: calendar)
+        precondition(week?.isLast == false && week?.week.wins == 5 && week?.week.ranked.map(\.name) == ["b", "a"])
+        precondition(week?.week.projects["a"]?.from == 1 && week?.week.projects["a"]?.level == 3, "a week keeps the level it began with")
+        precondition(log.shown(at: day(7), calendar: calendar)?.isLast == true, "last week shows until this one has a turn")
+        precondition(log.shown(at: day(14), calendar: calendar) == nil, "and is gone the week after")
+        log.record("c", animal: "campFox", from: 1, level: 2, at: day(8), calendar: calendar)
+        precondition(log.shown(at: day(8), calendar: calendar)?.week.ranked.map(\.name) == ["c"])
+        let saved = try! JSONDecoder().decode(QuestLog.self, from: JSONEncoder().encode(log))
+        precondition(saved == log)
         precondition((0..<12).compactMap { QuestEvent.roll($0) }.count == QuestEvent.allCases.count)
     }
 

@@ -37,8 +37,8 @@
 | AI 額度 | `CodexUsage.swift` | 透過 `codex app-server` 讀額度，`AIUsageFocus` |
 | AI 額度 | `ClaudeUsage.swift` | 接收 Claude Code 狀態列回報、本機快取 |
 | AI 額度 | `NotchAIUsageView.swift` | AI 額度頁 |
-| 冒險 | `NotchQuestView.swift`、`QuestLayout.swift`、`QuestScene.swift` | 冒險頁：助理的動物、站位、批准、場景與等級 |
-| 助理 | `ApprovalRequestText.swift` | 批准卡片裡可捲動的完整請求 |
+| 冒險 | `NotchQuestView.swift`、`QuestLayout.swift`、`QuestScene.swift`、`QuestLog.swift` | 冒險頁：助理的動物、站位、批准、場景與等級 |
+| 助理 | `ApprovalRequestText.swift`、`RequestDiff.swift` | 批准卡片裡可捲動的完整請求、檔案修改的逐行差異 |
 | 助理 | `AgentActivity.swift`、`AgentSession.swift` | 動作與子代理事件、工作階段狀態 |
 | 通知 | `NotchNotice.swift` | 解讀 hook 事件、`NotchNotices` 排隊 |
 | 通知 | `HookSetup.swift` | 把 hook 和狀態列合併寫進助理的設定檔 |
@@ -130,6 +130,7 @@ Codex 事件沒有 `turn_id` 會被丟掉，但命令照樣印出 `{}`。
 | `notifications.codex`、`notifications.claude` | 通知來源開關 |
 | `notifications.agentActivity` | 冒險頁顯示工作內容，預設開 |
 | `quest.wins` | 每個專案做完的輪數，鍵是專案名稱的雜湊值 |
+| `quest.log` | 最近一週的冒險日誌，含專案名稱 |
 | `notifications.lastEvent.<來源>` | 該來源最後一次 hook 事件的時間 |
 | `calendar.meetingReminder`、`calendar.meetingReminderLead` | 會議提醒開關、提前分鐘數 |
 | `calendar.remindedEvent` | 已經提醒過的活動，避免重複 |

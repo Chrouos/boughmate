@@ -167,7 +167,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         defaults.set(questWins, forKey: "quest.wins")
         session.level = level(of: project)
         session.leveledUp = session.level != before
+        questLog.record(project, animal: session.animal, from: before ?? 1, level: session.level ?? 1)
+        defaults.set(try? JSONEncoder().encode(questLog), forKey: "quest.log")
     }
+    /// Unlike the wins, it names its projects, since a list of hashes would tell nobody anything.
+    @Published private(set) var questLog = QuestLog()
     @Published private(set) var questEvent: QuestEvent?
 
     /// The quest page shows everyone in a grid instead, for more agents than the field has places.
@@ -240,10 +244,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var approvalCardScale: CGFloat { min(noticeBannerScale, 1.4) }
     /// The card grows with the request up to a dozen lines; past that the request scrolls.
     var approvalCardHeight: CGFloat {
-        let text = visiblePendingApproval.map { ApprovalRequestText.height($0.request, width: 340 - 20) } ?? 0
-        return (72 + text.clamped(to: 28...170)) * approvalCardScale
+        let request = visiblePendingApproval?.request
+        let text = request.map { ApprovalRequestText.height($0, width: approvalCardBaseWidth - 20) } ?? 0
+        return (72 + text.clamped(to: 28...(request?.diff == nil ? 170 : 230))) * approvalCardScale
     }
-    var approvalCardWidth: CGFloat { 340 * approvalCardScale }
+    /// Changed lines get more width, so code wraps less.
+    private var approvalCardBaseWidth: CGFloat { visiblePendingApproval?.request.diff == nil ? 340 : 460 }
+    var approvalCardWidth: CGFloat { approvalCardBaseWidth * approvalCardScale }
     @Published var codexNoticesEnabled: Bool {
         didSet { defaults.set(codexNoticesEnabled, forKey: "notifications.codex") }
     }
@@ -290,6 +297,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
     private lazy var codexTrustedDate: Date? = (defaults.object(forKey: "notifications.codexTrusted") as? Double)
         .map(Date.init(timeIntervalSince1970:))
+
+    /// The sources the quest page has something to say about: hooks to update or trust, or none
+    /// working yet. An agent someone never set up is not brought up beside one that works.
+    func hookSourcesToMention() -> [NotchNotice.Source] {
+        func state(_ source: NotchNotice.Source) -> HookSetup.InstallState { hookStates[source] ?? .notInstalled }
+        func works(_ source: NotchNotice.Source) -> Bool {
+            guard state(source) == .installed, lastAgentEventDates[source] != nil else { return false }
+            guard source == .codex, let written = hooksWrittenDates[source] else { return true }
+            return codexTrustedDate.map { $0 >= written } ?? false
+        }
+        let anyWorks = NotchNotice.Source.allCases.contains(where: works)
+        return NotchNotice.Source.allCases.filter { !works($0) && !(anyWorks && state($0) == .notInstalled) }
+    }
 
     /// Whether a source's hooks reach this app, in a line for Settings and the agents page.
     func hookCaption(for source: NotchNotice.Source, state: HookSetup.InstallState, now: Date) -> String {
@@ -1687,6 +1707,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lastAgentEventDates = savedDates("notifications.lastEvent.")
         hooksWrittenDates = savedDates("notifications.hooksWritten.")
         approvesInNotch = defaults.object(forKey: "notifications.approveInNotch") as? Bool ?? true
+        questLog = defaults.data(forKey: "quest.log").flatMap { try? JSONDecoder().decode(QuestLog.self, from: $0) } ?? QuestLog()
         petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")
