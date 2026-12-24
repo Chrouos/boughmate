@@ -87,9 +87,14 @@ enum PagePreview {
         }
         controller.readHookState = { _ in .installed }
         controller.refreshHookStates()
+        // A turn without a tool levels up too, but beats no monster.
         for kind in ["UserPromptSubmit", "Stop"] { send(kind, "website") }
         for (project, turns) in [("lingtype", 5), ("mobile-app-android", 2), ("docs", 1)] {
-            for _ in 0..<turns { for kind in ["UserPromptSubmit", "Stop"] { send(kind, project) } }
+            for _ in 0..<turns {
+                send("UserPromptSubmit", project)
+                controller.receiveReport(AgentReport(session: "claude:" + project, step: .using(AgentActivity(kind: .edit, object: "a.swift")!, helper: nil)))
+                send("Stop", project)
+            }
         }
         // The last to finish, while its win shows; then the camp with the week and the bestiary.
         try await page(.agents, "agents-win-last.png")

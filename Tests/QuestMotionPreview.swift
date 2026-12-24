@@ -82,6 +82,26 @@ enum QuestMotionPreview {
         try await write("win-two.png", crop: whole, at: later(win))
         controller.expireWins(now: .distantFuture)
 
+        // One jumps for its new level at the tent when another comes home, and goes in to make room.
+        for project in ["web", "infra"] { send("UserPromptSubmit", project); work(project, .edit) }
+        try await Task.sleep(for: .seconds(1.6))
+        send("Stop", "web")
+        try await Task.sleep(for: .seconds(2))
+        send("Stop", "infra")
+        try await write("win-next.png", crop: whole, at: later([0.75, 1.4, 1.9, 2.4, 2.5, 2.6, 2.8, 3.4]))
+        controller.expireWins(now: .distantFuture)
+
+        // A prompt on the way home turns it around where it is.
+        send("UserPromptSubmit", "web")
+        work("web", .edit)
+        try await Task.sleep(for: .seconds(1.6))
+        send("Stop", "web")
+        try await Task.sleep(for: .seconds(1.8))
+        send("UserPromptSubmit", "web")
+        work("web", .edit)
+        try await write("turn-back.png", crop: whole, at: later([0, 0.3, 0.6, 0.9, 1.2, 1.6]))
+        for project in ["web", "docs"] { send("Interrupt", project) }
+
         // What only passes by now and then, and the plane an agent sends.
         for event in QuestEvent.allCases {
             // The star is quick and rare: it crosses at the start of every eighth round.
