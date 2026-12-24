@@ -87,6 +87,15 @@ struct NotchSettingsView: View {
                 LabeledContent(tr("目前使用"), value: current)
             }
         }
+        // This section is always here, so it also notices a permission taken away.
+        .onAppear(perform: setup.refreshAccessibilityTrust)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            setup.refreshAccessibilityTrust()
+        }
+        // Once the first-launch note is gone, this is the only way back to the permission.
+        if !setup.showsOnboarding && !setup.isAccessibilityTrusted {
+            Section { accessibilityRow }
+        }
         loginItemSettings
         updateSettings
     }
@@ -97,16 +106,7 @@ struct NotchSettingsView: View {
         Section {
             Text(tr("Boughmate 住在螢幕頂端的瀏海。點一下展開，右鍵或選單列圖示可回到設定。"))
                 .fixedSize(horizontal: false, vertical: true)
-            LabeledContent {
-                if setup.isAccessibilityTrusted {
-                    Label(tr("已允許"), systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                } else {
-                    Button(tr("打開系統設定"), action: setup.openAccessibilitySettings)
-                }
-            } label: {
-                onboardingStep(tr("輔助使用權限"), detail: tr("在其他 App 中也能按 Esc 收合面板。"))
-            }
+            accessibilityRow
             HStack {
                 Spacer()
                 Button(tr("完成"), action: setup.finishOnboarding)
@@ -115,19 +115,24 @@ struct NotchSettingsView: View {
         } header: {
             Text(tr("開始使用"))
         }
-        .onAppear(perform: setup.refreshAccessibilityTrust)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            setup.refreshAccessibilityTrust()
-        }
     }
 
-    private func onboardingStep(_ title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var accessibilityRow: some View {
+        LabeledContent {
+            if setup.isAccessibilityTrusted {
+                Label(tr("已允許"), systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Button(tr("打開系統設定"), action: setup.openAccessibilitySettings)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tr("輔助使用權限"))
+                Text(tr("在其他 App 中也能按 Esc 收合面板。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
