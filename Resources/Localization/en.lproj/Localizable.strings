@@ -116,6 +116,7 @@
 "無" = "None";
 "狀態摘要尺寸" = "Status Summary Size";
 "切換到狀態摘要時會套用這組尺寸。" = "These dimensions apply when the status summary is shown.";
+"這是顯示音樂時的尺寸，沒有曲目時瀏海的大小會不同。" = "These dimensions apply while music is shown. The notch is a different size without a track.";
 "恢復自動尺寸" = "Restore Automatic Size";
 "收合尺寸" = "Collapsed Size";
 "音樂收合尺寸" = "Collapsed Music Size";

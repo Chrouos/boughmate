@@ -503,17 +503,32 @@ struct NotchSettingsView: View {
                 }
                 LabeledContent(tr("厚度")) {
                     HStack {
-                        Slider(value: $controller.thickness, in: NotchController.thicknessRange, step: 1)
+                        // Below its minimum the music bar would not change, so the slider starts there.
+                        let isEmpty = controller.compactContent == .none
+                        let thickness = isEmpty ? $controller.thickness : $controller.musicThickness
+                        let minimum = isEmpty ? NotchController.thicknessRange.lowerBound :
+                            controller.configuredMusicLayout.minimumThickness
+                        Slider(value: thickness, in: minimum...NotchController.thicknessRange.upperBound, step: 1)
                             .accessibilityLabel(tr("收合厚度"))
-                            .accessibilityValue(points(controller.thickness))
-                        measurement(points(controller.thickness))
+                            .accessibilityValue(points(thickness.wrappedValue))
+                        measurement(points(thickness.wrappedValue))
                     }
                 }
-                Button(tr("恢復預設尺寸")) {
-                    controller.widthAdjustment = 0
-                    controller.thickness = 28
+                if controller.compactContent != .none, !controller.showsCompactMusicText {
+                    Text(tr("這是顯示音樂時的尺寸，沒有曲目時瀏海的大小會不同。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .disabled(controller.widthAdjustment == 0 && controller.thickness == 28)
+                if controller.compactContent == .none {
+                    Button(tr("恢復預設尺寸")) {
+                        controller.widthAdjustment = 0
+                        controller.thickness = NotchController.defaultThickness
+                    }
+                    .disabled(controller.widthAdjustment == 0 && controller.thickness == NotchController.defaultThickness)
+                } else {
+                    Button(tr("恢復預設尺寸"), action: controller.resetMusicSize)
+                        .disabled(controller.musicSizeIsDefault)
+                }
             }
         }
 
@@ -799,14 +814,12 @@ struct NotchSettingsView: View {
         let showsMusic = controller.compactContent != .none
         let width = showsMusic ? controller.configuredMusicPreviewWidth : controller.collapsedWidth
         let inset = controller.cameraInset
-        let besideCamera = controller.cameraWidth > 0 &&
-            width >= controller.cameraWidth + 2 * NotchController.minimumCompactMusicSideWidth
-        let rowHeight = max(controller.thickness, showsMusic ? NotchController.compactTextHeight : 0)
-        let height = showsMusic && besideCamera ? max(inset, rowHeight) : inset + rowHeight
+        let music = controller.configuredMusicLayout
+        let height = showsMusic ? music.height(controller.thickness) : inset + controller.thickness
         return GeometryReader { geometry in
             let scale = min(1, geometry.size.width / max(1, width))
             NotchBackground(theme: controller.backgroundTheme, outline: shape, isPreview: true)
-                .overlay(alignment: showsMusic && besideCamera ? .leading : .bottom) {
+                .overlay(alignment: showsMusic && music.besideCamera ? .leading : .bottom) {
                     if showsMusic {
                         Text(tr("範例曲目"))
                             .font(.caption)

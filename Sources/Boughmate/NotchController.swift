@@ -6,8 +6,9 @@ import SwiftUI
 final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let widthRange = -20.0...220.0
     static let thicknessRange = 12.0...72.0
+    static let defaultThickness = 28.0
     static let hoverDelayRange = 0.1...0.8
-    static let compactTextHeight: CGFloat = 34
+    nonisolated static let compactTextHeight: CGFloat = 34
     static let compactMusicSideWidth: CGFloat = 120
     static let minimumCompactMusicSideWidth: CGFloat = 100
     static let defaultCompactStatusHeight: CGFloat = 30
@@ -1236,7 +1237,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    private var showsCompactMusicText: Bool {
+    var showsCompactMusicText: Bool {
         hasCompactTrack && resolvedCompactContent == .music
     }
 
@@ -1278,6 +1279,30 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var configuredMusicPreviewWidth: CGFloat {
         let automaticWidth = cameraWidth > 0 ? cameraWidth + 2 * Self.compactMusicSideWidth : 220
         return min(availablePanelWidth, automaticWidth + widthAdjustment)
+    }
+
+    /// The music bar Settings sizes and previews, whatever the bar shows now.
+    var configuredMusicLayout: CompactMusicLayout {
+        CompactMusicLayout(cameraInset: cameraInset, besideCamera: cameraWidth > 0 &&
+            configuredMusicPreviewWidth >= cameraWidth + 2 * Self.minimumCompactMusicSideWidth)
+    }
+
+    /// The thickness the music bar is drawn at. `thickness` is shared with the empty bar, which can
+    /// be thinner, so it is written only when this changes.
+    var musicThickness: Double {
+        get { configuredMusicLayout.drawnThickness(thickness) }
+        set { if newValue != musicThickness { thickness = newValue } }
+    }
+
+    private var musicThicknessIsDefault: Bool {
+        musicThickness == configuredMusicLayout.drawnThickness(Self.defaultThickness)
+    }
+
+    var musicSizeIsDefault: Bool { widthAdjustment == 0 && musicThicknessIsDefault }
+
+    func resetMusicSize() {
+        widthAdjustment = 0
+        if !musicThicknessIsDefault { thickness = Self.defaultThickness }
     }
 
     var compactStatusLayout: CompactStatusLayout {
@@ -1747,7 +1772,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         preferredDisplayID = defaults.string(forKey: "notch.preferredDisplayID")
         let savedWidth = defaults.object(forKey: "notch.widthAdjustment") as? Double ?? 0
         widthAdjustment = savedWidth.clamped(to: Self.widthRange)
-        let savedThickness = defaults.object(forKey: "notch.thickness") as? Double ?? 28
+        let savedThickness = defaults.object(forKey: "notch.thickness") as? Double ?? Self.defaultThickness
         thickness = savedThickness.clamped(to: Self.thicknessRange)
         let savedDelay = defaults.object(forKey: "notch.hoverDelay") as? Double ?? 0.4
         hoverDelay = savedDelay.clamped(to: Self.hoverDelayRange)
@@ -2401,13 +2426,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         let expandedWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))
         let expandedHeight = topInset + NotchView.headerHeight + pageHeight
-        let contentHeight = showsCompactText ? Self.compactTextHeight :
-            (showsCompactLeading && minimumWidth == 0 ? compactDiscDiameter : 0)
+        let contentHeight = showsCompactLeading && minimumWidth == 0 ? compactDiscDiameter : 0
         let compactHeight: CGFloat
         if usesStatusRow {
             compactHeight = compactStatusBaseHeight + (showsSupplementalStatus ? compactStatusRevealHeight : 0)
-        } else if showsCompactMusicBesideCamera {
-            compactHeight = max(topInset, thickness, Self.compactTextHeight)
+        } else if showsCompactMusicText {
+            compactHeight = CompactMusicLayout(cameraInset: topInset, besideCamera: showsCompactMusicBesideCamera)
+                .height(thickness)
         } else {
             compactHeight = topInset + max(thickness, contentHeight)
         }
@@ -2525,6 +2550,24 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             caption.orderFrontRegardless()
         }
         return (caption, frame)
+    }
+}
+
+/// How thick the collapsed bar is with a title or lyrics in it.
+struct CompactMusicLayout {
+    let cameraInset: CGFloat
+    let besideCamera: Bool
+
+    /// The text needs its own height, and beside the camera the bar also covers the camera.
+    var minimumThickness: CGFloat {
+        besideCamera ? max(cameraInset, NotchController.compactTextHeight) : NotchController.compactTextHeight
+    }
+
+    func drawnThickness(_ thickness: CGFloat) -> CGFloat { max(thickness, minimumThickness) }
+
+    /// Text that does not fit beside the camera hangs below it.
+    func height(_ thickness: CGFloat) -> CGFloat {
+        (besideCamera ? 0 : cameraInset) + drawnThickness(thickness)
     }
 }
 

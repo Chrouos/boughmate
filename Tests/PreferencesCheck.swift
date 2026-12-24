@@ -451,6 +451,33 @@ enum PreferencesCheck {
                      "a locked screen stops sampling and asking for the quota, on the pages too")
         watched.workspaceVisibilityChanged(Notification(name: NotchController.screenUnlocked))
         precondition(watched.systemStatus.snapshot != nil && watched.visibleCodexRefreshInterval != nil)
+
+        // The music bar cannot be thinner than its text, or than the camera beside it.
+        let beside = CompactMusicLayout(cameraInset: 38, besideCamera: true)
+        let below = CompactMusicLayout(cameraInset: 38, besideCamera: false)
+        let external = CompactMusicLayout(cameraInset: 0, besideCamera: false)
+        precondition(beside.minimumThickness == 38 && below.minimumThickness == 34 && external.minimumThickness == 34)
+        precondition(CompactMusicLayout(cameraInset: 32, besideCamera: true).minimumThickness == 34)
+        for bar in [beside, below, external] {
+            let steps = (Int(bar.minimumThickness)...72).map { bar.height(CGFloat($0)) }
+            precondition(zip(steps, steps.dropFirst()).allSatisfy { $1 == $0 + 1 }, "every step of the slider changes the bar")
+            precondition(bar.height(12) == steps[0], "and it starts at the thinnest bar drawn")
+        }
+        precondition(beside.height(50) == 50 && below.height(50) == 88 && external.height(50) == 50)
+
+        let sizes = NotchController(defaults: suiteDefaults("sizes"))
+        defer { defaults.removePersistentDomain(forName: suite + ".sizes") }
+        sizes.compactContent = .music
+        precondition(sizes.thickness == 28 && sizes.musicThickness == 34 && sizes.musicSizeIsDefault,
+                     "the default reads as the thickness drawn")
+        sizes.thickness = 20
+        sizes.musicThickness = 34
+        sizes.resetMusicSize()
+        precondition(sizes.thickness == 20 && sizes.musicSizeIsDefault, "the empty bar's own thickness is kept until the slider moves")
+        sizes.musicThickness = 40
+        precondition(sizes.thickness == 40 && sizes.musicThickness == 40 && !sizes.musicSizeIsDefault)
+        sizes.resetMusicSize()
+        precondition(sizes.thickness == 28 && sizes.musicSizeIsDefault)
         print("PASS preference bounds, persistence, and fallback")
     }
 }
