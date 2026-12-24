@@ -239,7 +239,7 @@ struct NotchSettingsView: View {
         }
         if let pet = controller.selectedPet {
             Section(tr("動作預覽")) {
-                HStack(spacing: 12) {
+                HStack(alignment: .top, spacing: 8) {
                     ForEach(pet.poses) { pose in
                         VStack(spacing: 7) {
                             NotchPetView(pet: pet, pose: pose, diameter: 38,

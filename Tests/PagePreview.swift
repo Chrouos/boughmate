@@ -219,6 +219,7 @@ enum PagePreview {
         try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 900),
                         to: output.appendingPathComponent("settings-notifications.png"))
         print("wrote settings-notifications.png")
+        try await pets(controller, output)
 
         try await collapsedBar(output: output, scratch: scratch)
         exit(0)
@@ -425,6 +426,29 @@ enum PagePreview {
         case .status: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans)
         case .music: NotchView.playbackHeight(showsLyrics: false)
         }
+    }
+
+    /// Pet settings, then every pet in every pose at the size of a collapsed bar.
+    @MainActor
+    private static func pets(_ controller: NotchController, _ output: URL) async throws {
+        controller.settingsCategory = .pet
+        try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 560),
+                        to: output.appendingPathComponent("settings-pet.png"))
+        print("wrote settings-pet.png")
+        let sheet = Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+            ForEach(controller.petCatalog.pets) { pet in
+                GridRow {
+                    ForEach(pet.poses) { pose in
+                        NotchPetView(pet: pet, pose: pose, diameter: 40, theme: controller.backgroundTheme, animates: false,
+                                     startsAt: pose == .poke || pose == .cheer ? .now : nil)
+                    }
+                }
+            }
+        }
+        let columns = CGFloat(NotchPetPose.allCases.count), rows = CGFloat(controller.petCatalog.pets.count)
+        try await write(sheet.background(Color.gray), size: CGSize(width: columns * 52, height: rows * 52),
+                        to: output.appendingPathComponent("pets.png"))
+        print("wrote pets.png")
     }
 
     /// Draws the view in an off-screen window at twice its size, as on a Retina display.
