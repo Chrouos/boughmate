@@ -1,16 +1,26 @@
 import SwiftUI
 
 enum NotchPetPose: String, CaseIterable, Identifiable {
-    case sleep, walk, run, mail, poke
+    case sleep, idle, walk, run, mail, poke, cheer
     var id: Self { self }
+
+    /// A pet file may leave these out, and the pet then does without them.
+    var isOptional: Bool {
+        switch self {
+        case .sleep, .walk, .run, .mail: false
+        case .idle, .poke, .cheer: true
+        }
+    }
 
     var title: String {
         switch self {
         case .sleep: "睡覺"
+        case .idle: "醒著"
         case .walk: "走路"
         case .run: "跑步"
         case .mail: "叼信"
         case .poke: "戳一下"
+        case .cheer: "歡呼"
         }
     }
 }
@@ -137,6 +147,7 @@ struct PetArtwork: View {
 struct NotchPetBadge: View {
     @ObservedObject var controller: NotchController
     @ObservedObject var status: SystemStatus
+    @ObservedObject private var mood: NotchPetMood
     let diameter: CGFloat
     let theme: NotchBackgroundTheme
     let pet: NotchPetDefinition
@@ -145,6 +156,7 @@ struct NotchPetBadge: View {
     /// The strain has lasted long enough to show; the pet runs for as long as it does.
     private var strained = State(wrappedValue: false)
     private var pokeStarted = State<Date?>(wrappedValue: nil)
+    private var cheerStarted = State<Date?>(wrappedValue: nil)
     private var hovering = State(wrappedValue: false)
 
     // Spelled out: before Swift 6.4, a private property with a default value makes the
@@ -153,15 +165,14 @@ struct NotchPetBadge: View {
          pet: NotchPetDefinition) {
         _controller = ObservedObject(wrappedValue: controller)
         _status = ObservedObject(wrappedValue: status)
+        _mood = ObservedObject(wrappedValue: controller.petMood)
         self.diameter = diameter
         self.theme = theme
         self.pet = pet
     }
 
-    private var notice: NotchNotice? {
-        controller.notices.visible ?? controller.notices.unread
-    }
-    private var mail: NotchNotice? { controller.notices.isReviewing ? nil : notice }
+    private var notice: NotchNotice? { controller.notices.current }
+    private var mail: NotchNotice? { controller.notices.mail }
 
     /// Memory above this share of the total also makes the pet run. It is read in every sample
     /// already, so watching it costs no extra sampling.
@@ -172,10 +183,15 @@ struct NotchPetBadge: View {
     private var warning: Bool { Self.isStrained(status.snapshot) }
 
     private var pose: NotchPetPose {
-        Self.pose(hasMail: mail != nil, isPoked: pokeStarted.wrappedValue != nil && pet.motion(.poke) != nil,
+        Self.pose(from: pet.poses, hasMail: mail != nil, isPoked: pokeStarted.wrappedValue != nil, isCheering: isCheering,
                   snapshot: status.snapshot, hasLastedLongEnough: strained.wrappedValue,
                   isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                  agentsAreWorking: !controller.activeAgentSessions.isEmpty)
+                  agentsAreWorking: !controller.activeAgentSessions.isEmpty, isAwake: mood.isAwake)
+    }
+
+    /// Out of sight, a cheer waits, since nobody would see it. Once begun it no longer runs out of time.
+    private var isCheering: Bool {
+        controller.isPanelInSight && (cheerStarted.wrappedValue != nil || mood.wantsToCheer())
     }
 
     /// A reading past the limit that makes the pet run. Without a sample, nothing is strained.
@@ -187,17 +203,21 @@ struct NotchPetBadge: View {
     }
 
     /// Picks the pose, first match wins, in the order of the table in docs/module/pet.md.
-    /// `hasLastedLongEnough` says the strain has held for the 4 seconds the pet waits.
-    static func pose(hasMail: Bool, isPoked: Bool, snapshot: SystemStatus.Snapshot?, hasLastedLongEnough: Bool,
-                     isLowPowerMode: Bool, agentsAreWorking: Bool) -> NotchPetPose {
+    /// `poses` are the ones the pet has; `hasLastedLongEnough` says the strain has held for the
+    /// 4 seconds the pet waits.
+    static func pose(from poses: [NotchPetPose], hasMail: Bool, isPoked: Bool, isCheering: Bool,
+                     snapshot: SystemStatus.Snapshot?, hasLastedLongEnough: Bool, isLowPowerMode: Bool,
+                     agentsAreWorking: Bool, isAwake: Bool) -> NotchPetPose {
         if hasMail { return .mail }
-        if isPoked { return .poke }
+        if isPoked, poses.contains(.poke) { return .poke }
+        if isCheering, poses.contains(.cheer) { return .cheer }
         // A nearly empty battery that is not charging puts the pet to sleep.
         if StatusTone.battery(snapshot?.battery) == .critical { return .sleep }
         if hasLastedLongEnough && isStrained(snapshot) && canRun(battery: snapshot?.battery, isLowPowerMode: isLowPowerMode) {
             return .run
         }
-        return agentsAreWorking ? .walk : .sleep
+        if agentsAreWorking { return .walk }
+        return isAwake && poses.contains(.idle) ? .idle : .sleep
     }
 
     /// Running animates without pause, so it waits for power: plugged in, or a battery at or
@@ -208,6 +228,15 @@ struct NotchPetBadge: View {
         return battery.fraction >= runBatteryFloor
     }
 
+    /// The poses that play once count their frames from here.
+    private func startsAt(_ pose: NotchPetPose) -> Date? {
+        switch pose {
+        case .poke: pokeStarted.wrappedValue
+        case .cheer: cheerStarted.wrappedValue ?? .now
+        default: nil
+        }
+    }
+
     var body: some View {
         let language = controller.settingsLanguage
         let selectedPose = pose
@@ -216,7 +245,7 @@ struct NotchPetBadge: View {
                                   animates: controller.motion != .off && controller.isPanelInSight &&
                                       (selectedPose != .mail || animatedMailID.wrappedValue == mail?.badgeID),
                                   animatesSurface: controller.motion != .off && controller.isPanelInSight,
-                                  startsAt: selectedPose == .poke ? pokeStarted.wrappedValue : nil,
+                                  startsAt: startsAt(selectedPose),
                                   highlighted: notice != nil,
                                   hovering: hovering.wrappedValue && (notice != nil || pet.motion(.poke) != nil))
         return Group {
@@ -227,6 +256,7 @@ struct NotchPetBadge: View {
                         controller.openNotice()
                     } else {
                         pokeStarted.wrappedValue = .now
+                        mood.stir()
                     }
                 } label: {
                     sprite.contentShape(Circle())
@@ -249,9 +279,18 @@ struct NotchPetBadge: View {
         .task(id: pokeStarted.wrappedValue) {
             guard let start = pokeStarted.wrappedValue, let motion = pet.motion(.poke) else { return }
             do {
-                try await Task.sleep(for: .seconds(Double(motion.frames.count) * motion.interval(for: .poke)))
+                try await Task.sleep(for: .seconds(motion.duration(for: .poke)))
             } catch { return }
             if pokeStarted.wrappedValue == start { pokeStarted.wrappedValue = nil }
+        }
+        .task(id: selectedPose == .cheer) {
+            guard selectedPose == .cheer, let motion = pet.motion(.cheer) else { return }
+            let start = Date.now
+            cheerStarted.wrappedValue = start
+            defer { if cheerStarted.wrappedValue == start { cheerStarted.wrappedValue = nil } }
+            // Mail or a poke cuts it short. The pet then cheers afterwards instead.
+            do { try await Task.sleep(for: .seconds(motion.duration(for: .cheer))) } catch { return }
+            mood.cheered()
         }
         .task(id: mail?.badgeID) {
             guard let mail else { return }

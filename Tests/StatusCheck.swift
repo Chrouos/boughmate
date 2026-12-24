@@ -179,10 +179,11 @@ enum StatusCheck {
             SystemStatus.Snapshot(cpu: cpu, memory: .init(used: UInt64(memory * 1000), total: 1000), battery: battery,
                                   thermal: thermal, disk: diskFree.map { .init(free: $0, total: 100) }, network: nil)
         }
-        func pose(_ snapshot: SystemStatus.Snapshot?, mail: Bool = false, poked: Bool = false, held: Bool = true,
-                  lowPower: Bool = false, working: Bool = false) -> NotchPetPose {
-            Badge.pose(hasMail: mail, isPoked: poked, snapshot: snapshot, hasLastedLongEnough: held,
-                       isLowPowerMode: lowPower, agentsAreWorking: working)
+        func pose(_ snapshot: SystemStatus.Snapshot?, mail: Bool = false, poked: Bool = false, cheering: Bool = false,
+                  held: Bool = true, lowPower: Bool = false, working: Bool = false, awake: Bool = false,
+                  from poses: [NotchPetPose] = NotchPetPose.allCases) -> NotchPetPose {
+            Badge.pose(from: poses, hasMail: mail, isPoked: poked, isCheering: cheering, snapshot: snapshot,
+                       hasLastedLongEnough: held, isLowPowerMode: lowPower, agentsAreWorking: working, isAwake: awake)
         }
         let plugged = SystemStatus.Battery(fraction: 0.05, isCharging: false, isPluggedIn: true)
         func onBattery(_ fraction: Double) -> SystemStatus.Battery { .init(fraction: fraction, isCharging: false) }
@@ -195,16 +196,24 @@ enum StatusCheck {
         precondition(!Badge.isStrained(reading(battery: onBattery(0.05))), "a low battery is not strain")
         precondition(!Badge.isStrained(nil), "no sample, no strain")
 
-        // Order: mail, poke, low-battery sleep, run, walk, sleep.
+        // Order: mail, poke, cheer, low-battery sleep, run, walk, idle, sleep.
         let strained = reading(cpu: 0.96, memory: 0.84)
-        precondition(pose(strained, mail: true, poked: true) == .mail)
-        precondition(pose(strained, poked: true) == .poke)
-        precondition(pose(reading(cpu: 0.96, battery: onBattery(0.10)), working: true) == .sleep,
-                     "a battery at 10% sleeps over running and working")
+        precondition(pose(strained, mail: true, poked: true, cheering: true) == .mail)
+        precondition(pose(strained, poked: true, cheering: true) == .poke)
+        precondition(pose(reading(cpu: 0.96, battery: onBattery(0.10)), cheering: true, working: true) == .cheer)
+        precondition(pose(reading(cpu: 0.96, battery: onBattery(0.10)), working: true, awake: true) == .sleep,
+                     "a battery at 10% sleeps over running, working and sitting awake")
         precondition(pose(reading(battery: onBattery(0.11)), working: true) == .walk)
-        precondition(pose(strained, working: true) == .run, "strain runs over working")
+        precondition(pose(strained, working: true, awake: true) == .run, "strain runs over working")
         precondition(pose(strained, held: false, working: true) == .walk, "strain waits 4 seconds")
-        precondition(pose(reading(), working: true) == .walk && pose(reading()) == .sleep && pose(nil) == .sleep)
+        precondition(pose(reading(), working: true, awake: true) == .walk && pose(reading(), awake: true) == .idle &&
+                     pose(nil, awake: true) == .idle && pose(reading()) == .sleep && pose(nil) == .sleep)
+
+        // A pet without an optional motion goes on to what it would do otherwise.
+        let required = NotchPetPose.allCases.filter { !$0.isOptional }
+        precondition(required == [.sleep, .walk, .run, .mail])
+        precondition(pose(reading(), poked: true, cheering: true, working: true, from: required) == .walk)
+        precondition(pose(reading(), cheering: true, awake: true, from: required) == .sleep)
 
         // Running waits for power.
         precondition(pose(reading(cpu: 0.96, battery: onBattery(0.19))) == .sleep, "below 20% on battery it does not run")
@@ -212,6 +221,88 @@ enum StatusCheck {
         precondition(pose(reading(cpu: 0.96, battery: onBattery(0.20))) == .run)
         precondition(pose(reading(cpu: 0.96, battery: plugged)) == .run, "plugged in, any charge runs")
         precondition(pose(strained, lowPower: true) == .sleep, "Low Power Mode stops the run")
-        print("PASS pet poses follow mail, poke, battery, strain, and work in order")
+        print("PASS pet poses follow mail, poke, cheer, battery, strain, work, and time awake in order")
+
+        try await checkPetMood()
+    }
+
+    /// The pet sits awake for a while after the last thing that happened to it, then sleeps.
+    @MainActor
+    private static func checkPetMood() async throws {
+        let mood = NotchPetMood(awakeDuration: 1)
+        var changes = 0
+        let watch = mood.$isAwake.dropFirst().sink { _ in changes += 1 }
+        defer { watch.cancel() }
+        func wait(_ seconds: Double) async throws { try await Task.sleep(for: .seconds(seconds)) }
+        precondition(!mood.isAwake, "asleep at launch")
+
+        mood.isBusy = true
+        mood.isBusy = false
+        try await wait(0.6)
+        mood.stir()
+        try await wait(0.6)
+        precondition(mood.isAwake, "a poke starts the time again, and the earlier wake-up is gone")
+        mood.isBusy = true
+        try await wait(1.2)
+        precondition(mood.isAwake, "work calls the wake-up off, however long it takes")
+        mood.isBusy = false
+        try await wait(1.5)
+        precondition(!mood.isAwake && changes == 2, "it woke once and dozed off once: \(changes)")
+
+        // A cheer waits for mail, but not for long.
+        precondition(!mood.wantsToCheer())
+        let finished = Date.now
+        mood.turnFinished(at: finished)
+        precondition(mood.wantsToCheer(at: finished) &&
+                     mood.wantsToCheer(at: finished.addingTimeInterval(NotchController.noticeLifetime + 5)),
+                     "a reply nobody opened leaves in time for the cheer")
+        precondition(!mood.wantsToCheer(at: finished.addingTimeInterval(NotchPetMood.cheerPatience)))
+        mood.cheered()
+        precondition(!mood.wantsToCheer(at: finished), "it cheers once")
+
+        try checkPetFollowsAgents()
+        print("PASS the pet stays awake after work, mail and pokes, and cheers finished turns once")
+    }
+
+    /// What the agents' hook events make of the pet.
+    @MainActor
+    private static func checkPetFollowsAgents() throws {
+        let suite = "Boughmate.check.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = NotchController(defaults: defaults)
+        controller.sounds.isEnabled = false
+        let mood = controller.petMood
+        func send(_ kind: String, id: String? = nil, helpers: String? = nil) {
+            var info = ["kind": kind, "source": "claude", "session": "s", "project": "pets"]
+            info["id"] = id
+            info["helpers"] = helpers
+            controller.handleAgentEvent(info)
+        }
+        precondition(!mood.isAwake && !mood.isBusy, "asleep at launch")
+        for end in ["Interrupt", "StopFailure", "SessionEnd"] {
+            send("UserPromptSubmit")
+            precondition(mood.isBusy && mood.isAwake)
+            send(end)
+            precondition(!mood.isBusy && mood.isAwake && !mood.wantsToCheer(), "\(end) is nothing to cheer")
+        }
+        send("Stop")
+        precondition(!mood.wantsToCheer(), "a stop without a turn finished nothing")
+        send("UserPromptSubmit")
+        send("Stop", helpers: "a1")
+        precondition(mood.isBusy && !mood.wantsToCheer(), "subagents are still at work")
+        send("Stop")
+        precondition(!mood.isBusy && mood.wantsToCheer(), "a finished turn is worth a cheer")
+        mood.cheered()
+
+        // With notices on, the pet carries the reply first and still has its cheer once it is opened.
+        controller.claudeNoticesEnabled = true
+        send("UserPromptSubmit")
+        send("Stop", id: "s:t1")
+        precondition(controller.notices.mail?.kind == .reply && mood.isBusy && mood.wantsToCheer())
+        controller.openNotice()
+        precondition(controller.notices.mail == nil && !mood.isBusy && mood.isAwake && mood.wantsToCheer(),
+                     "an opened letter leaves it awake, with a cheer to give")
+        controller.dismissNotice()
     }
 }

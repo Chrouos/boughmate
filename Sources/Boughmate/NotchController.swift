@@ -44,7 +44,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     var shouldRevealStatusSizeInSettings = false
-    @Published private(set) var notices = NotchNotices()
+    @Published private(set) var notices = NotchNotices() {
+        didSet { updatePetMood() }
+    }
     static let noticeGap: CGFloat = 7
     var expandedNoticeRowHeight: CGFloat { max(34, noticeSize) }
     static let noticeDisplayDuration: TimeInterval = 8
@@ -72,6 +74,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var selectedPetID: String {
         didSet { defaults.set(selectedPetID, forKey: "pet.species") }
     }
+    let petMood = NotchPetMood()
     @Published private(set) var petCatalog = NotchPetCatalog.load()
     /// The pet a new install starts with, whatever other pets sort ahead of it.
     static let defaultPetID = "snowSparrow"
@@ -127,6 +130,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if oldValue.isEmpty != agentSessions.isEmpty, levelUp == nil, compactAgentsEnabled { compactAgentsChanged() }
             if agentSessions.isEmpty, showsAllAgents { showsAllAgents = false }
             if oldValue != agentSessions { fitAgentsPage() }
+            updatePetMood()
         }
     }
     /// A session whose last turn just raised its project's level, for the moment the circle shows it.
@@ -799,6 +803,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                         session.lastEvent = .now
                         win(&session)
                         celebrate(session)
+                        petMood.turnFinished()
                         rest(session, id: key)
                     }
                     agentSessions[key] = nil

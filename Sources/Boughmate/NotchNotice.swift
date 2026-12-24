@@ -157,6 +157,8 @@ struct NotchNotices {
 
     /// The notice on show, read or not.
     var current: NotchNotice? { visible ?? unread }
+    /// The notice the pet carries: the one on show, until the person opens it.
+    var mail: NotchNotice? { isReviewing ? nil : current }
 
     @discardableResult
     mutating func receive(_ notice: NotchNotice) -> Bool {

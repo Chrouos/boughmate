@@ -12,12 +12,15 @@ struct NotchPetDefinition: Decodable, Identifiable {
 
         func interval(for pose: NotchPetPose) -> TimeInterval {
             let defaultMilliseconds = switch pose {
-            case .sleep, .walk: 320
+            case .sleep, .idle, .walk: 320
             case .run, .mail: 160
-            case .poke: 110
+            case .poke, .cheer: 110
             }
             return Double(frameMilliseconds ?? defaultMilliseconds) / 1000
         }
+
+        /// Every frame once.
+        func duration(for pose: NotchPetPose) -> TimeInterval { Double(frames.count) * interval(for: pose) }
 
         private enum CodingKeys: String, CodingKey { case label, frameMilliseconds, frames }
 
@@ -70,8 +73,10 @@ struct NotchPetDefinition: Decodable, Identifiable {
             throw NotchPetProblem.metadata
         }
         for pose in NotchPetPose.allCases {
-            if pose == .poke && motions[pose.rawValue] == nil { continue }
-            guard let motion = motions[pose.rawValue] else { throw NotchPetProblem.missingMotion(pose.rawValue) }
+            guard let motion = motions[pose.rawValue] else {
+                if pose.isOptional { continue }
+                throw NotchPetProblem.missingMotion(pose.rawValue)
+            }
             guard (1...16).contains(motion.frames.count) else { throw NotchPetProblem.frameCount(pose.rawValue) }
             if let milliseconds = motion.frameMilliseconds, !(80...2000).contains(milliseconds) {
                 throw NotchPetProblem.frameInterval(pose.rawValue, milliseconds)
