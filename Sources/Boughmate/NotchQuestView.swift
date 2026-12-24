@@ -38,9 +38,9 @@ struct NotchQuestView: View {
 
     @MainActor
     static func layout(_ controller: NotchController) -> QuestLayout {
-        let winners = celebrated(controller).map(\.session)
-        return QuestLayout(sessions: controller.agentSessions.values, winners: winners, width: controller.agentsPageWidth,
-                           thinking: Set((winners + controller.agentSessions.values).filter(controller.isThinking).map(\.id)))
+        let winners = celebrated(controller)
+        return QuestLayout(sessions: controller.agentSessions.values, winners: winners.map(\.session), width: controller.agentsPageWidth,
+                           thinking: Set(winners.filter { $0.foe == nil }.map(\.id) + controller.agentSessions.values.filter(controller.isThinking).map(\.id)))
     }
 
     /// The wins the field shows. A page too narrow for the field has nowhere to fight.
@@ -172,13 +172,18 @@ struct NotchQuestView: View {
         let arrival = win == nil ? session.departure.map { SpriteMotion.arrive(from: Self.way(to: $0.from, from: place), at: $0.at) } : nil
         let walks = arrival.flatMap { walk in walk.start.map { Date.now < $0.addingTimeInterval(walk.duration) } } ?? false
         let helpers = Array(session.helpers.prefix(QuestLayout.helperLimit).enumerated())
+        let foe = win.map(\.foe) ?? controller.foe(of: session)
         return ZStack(alignment: .topLeading) {
-            if place.role != .thinker {
-                Duel(foe: .pick(for: session), weapon: place.role == .party ? nil : Weapon(session.activity?.kind),
-                     isBack: place.isBack, foeOffset: place.foeX - place.x, fights: fights, arrival: arrival, win: win)
-                    .frame(width: 170, height: 64)
-                    .position(x: place.x + 85, y: place.y - 32)
+            // Whoever still thinks out here has no monster before it yet.
+            Group {
+                if let foe {
+                    Duel(foe: foe, weapon: place.role == .party ? nil : Weapon(session.activity?.kind),
+                         isBack: place.isBack, foeOffset: place.foeX - place.x, fights: fights, arrival: arrival, win: win)
+                        .frame(width: 170, height: 64)
+                        .position(x: place.x + 85, y: place.y - 32)
+                }
             }
+            .animation(moves && !walks ? .easeInOut(duration: 0.3) : nil, value: foe)
             if place.role == .party {
                 ForEach(helpers.sorted { QuestLayout.helper(place, $0.offset).y < QuestLayout.helper(place, $1.offset).y },
                         id: \.element.id) { index, helper in
@@ -205,7 +210,7 @@ struct NotchQuestView: View {
                         animal(session, size: place.size)
                     } else {
                         standing(session.animal, pose: Self.pose(session), size: place.size,
-                                 motion: place.role == .thinker ? .breathing : .lunge(place.size), entrance: arrival)
+                                 motion: foe == nil ? .breathing : .lunge(place.size), entrance: arrival)
                     }
                 }
                 .contentShape(Rectangle())
@@ -423,7 +428,7 @@ struct NotchQuestView: View {
     }
 
     private func says(_ win: QuestWin) -> String {
-        [language.format("打敗%@", language.text(win.foe.name)), win.session.level.map { "Lv.\($0)" }, controller.levelProgress(of: win.session.project)]
+        [win.foe.map { language.format("打敗%@", language.text($0.name)) } ?? language.text("做完了"), win.session.level.map { "Lv.\($0)" }, controller.levelProgress(of: win.session.project)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -855,6 +860,9 @@ extension NotchController {
         showsAgentActivity && hookStates[session.source] == .installed && session.activity == nil
             && !session.facesBoss && session.state == .working
     }
+
+    /// The monster before it, or nil while it still thinks. Without steps it is shown at work from the start.
+    func foe(of session: AgentSession) -> Foe? { isThinking(session) ? nil : .pick(for: session) }
 
     var animatesAgents: Bool { motion != .off && isPanelInSight }
 

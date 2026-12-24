@@ -1,14 +1,15 @@
 import Foundation
 
-/// A turn that just finished: who won and when. The monster and the end of the celebration follow
-/// from those, so nothing about a win can disagree with the rest of it.
+/// A turn that just finished: who won, against what and when. Whatever shows a win reads it from
+/// here, so nothing about it can disagree with the rest.
 struct QuestWin: Equatable, Identifiable {
     /// As the turn ended, with the level it reached.
     let session: AgentSession
+    /// What it beat. A turn that ended without a tool met no monster.
+    let foe: Foe?
     let at: Date
 
     var id: String { session.id }
-    var foe: Foe { .pick(for: session) }
     /// A new level is celebrated a little longer, at the tent.
     var duration: TimeInterval { session.leveledUp ? 4 : 2.6 }
     var ends: Date { at.addingTimeInterval(duration) }

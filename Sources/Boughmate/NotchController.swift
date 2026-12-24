@@ -216,12 +216,15 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// A turn that really finished: its monster is beaten, its project one turn further, and its
     /// animal goes home to rest.
     private func win(_ finished: AgentSession) {
+        let foe = foe(of: finished)
         var session = finished
         session.lastEvent = .now
         session.isAwaitingHelpers = false
         session.settleApprovals()
-        bestiary.beat(.pick(for: session))
-        defaults.set(bestiary.saved, forKey: "quest.bestiary")
+        if let foe {
+            bestiary.beat(foe)
+            defaults.set(bestiary.saved, forKey: "quest.bestiary")
+        }
         if let project = session.project {
             let before = level(of: project)
             questWins[QuestLevel.key(project), default: 0] += 1
@@ -235,7 +238,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             questLog.record(project, animal: session.animal, from: before ?? 1, level: session.level ?? 1)
             defaults.set(try? JSONEncoder().encode(questLog), forKey: "quest.log")
         }
-        wins.append(QuestWin(session: session, at: .now))
+        wins.append(QuestWin(session: session, foe: foe, at: .now))
         expireWins()
         rest(session, id: session.id)
         petMood.turnFinished()

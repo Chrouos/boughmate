@@ -14,6 +14,7 @@ enum QuestCheck {
         turnEnds()
         approvals()
         wins()
+        winsWithoutAFoe()
         await winsEnd()
         departures()
         effects()
@@ -442,6 +443,36 @@ enum QuestCheck {
                      "a winner makes room for whoever asks, before anyone at work does")
     }
 
+    /// A question answered without a tool never left the campfire, so there was no monster to beat.
+    @MainActor
+    private static func winsWithoutAFoe() {
+        let quest = Quest(), controller = quest.controller
+        defer { quest.forget() }
+        quest.send("UserPromptSubmit", "a")
+        precondition(controller.foe(of: controller.agentSessions["claude:a"]!) == nil, "nothing stands before one who thinks")
+        quest.send("Stop", "a")
+        precondition(controller.wins.first?.foe == nil && controller.bestiary.counts.isEmpty, "no monster, so none is counted")
+        precondition(controller.finishedTurns(of: "a") == 1 && controller.levelUp?.level == 2 && controller.questLog.shown()?.week.wins == 1,
+                     "it is still a finished turn")
+        precondition(NotchQuestView.layout(controller).places.map(\.role) == [.thinker], "it celebrates where it sat")
+        controller.expireWins(now: .distantFuture)
+
+        // One tool is enough to meet a monster, and so is a turn whose tools nobody can see.
+        quest.finish("a")
+        precondition(controller.wins.first?.foe != nil && controller.bestiary.counts.values.reduce(0, +) == 1)
+        controller.expireWins(now: .distantFuture)
+        controller.showsAgentActivity = false
+        quest.finish("a")
+        precondition(controller.wins.first?.foe != nil && controller.bestiary.counts.values.reduce(0, +) == 2, "hidden steps are shown fighting")
+        controller.expireWins(now: .distantFuture)
+        controller.showsAgentActivity = true
+        controller.readHookState = { _ in .outdated }
+        controller.refreshHookStates()
+        quest.send("UserPromptSubmit", "a")
+        quest.send("Stop", "a")
+        precondition(controller.wins.first?.foe != nil && controller.bestiary.counts.values.reduce(0, +) == 3, "and so are old hooks")
+    }
+
     /// Nobody has to ask: celebrations end by themselves, together, so none moves another's place.
     @MainActor
     private static func winsEnd() async {
@@ -511,6 +542,7 @@ enum QuestCheck {
         quest.send("UserPromptSubmit", "a")
         quest.send("UserPromptSubmit", "a2", project: "a")
         precondition(controller.agentSessions["claude:a2"]?.level == 2)
+        quest.edit("a")
         quest.send("Stop", "a")
         precondition(controller.levelUp?.level == 3 && controller.agentSessions["claude:a2"]?.level == 3,
                      "a new level is the project's, so another agent at work in it has it too")
@@ -518,9 +550,10 @@ enum QuestCheck {
         quest.step("boss", .helperStarted(id: "h", name: nil))
         quest.send("Stop", "boss")
         controller.handleAgentEvent(["kind": "UserPromptSubmit", "source": "claude", "session": "nameless"])
+        quest.edit("nameless")
         controller.handleAgentEvent(["kind": "Stop", "source": "claude", "session": "nameless"])
         let counts = controller.bestiary.counts
-        precondition(counts.values.reduce(0, +) == 3 && counts[.dragon] == 1, "every finished turn counts one, with a project or without")
+        precondition(counts.values.reduce(0, +) == 3 && counts[.dragon] == 1, "every monster beaten counts one, with a project or without")
 
         let reopened = Quest(suite: quest.suite).controller
         precondition(reopened.bestiary.counts == counts && reopened.finishedTurns(of: "a") == 4, "the counts outlive the app")

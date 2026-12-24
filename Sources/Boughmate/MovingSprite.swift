@@ -121,12 +121,14 @@ struct SpriteMotion: Equatable {
         min(1.5, 0.6 + hypot(offset.width, offset.height) / 400)
     }
 
-    /// The last blow and two jumps for joy, all within the win, then home to `home` if there is one.
-    /// Whoever `rests` stays there; the others go into the tent.
+    /// The last blow, if there was a monster, and two jumps for joy, all within the win, then home to
+    /// `home` if there is one. Whoever `rests` stays there; the others go into the tent.
     static func triumph(_ size: CGFloat, jump: CGFloat, home: CGSize? = nil, scale: CGFloat = 1, rests: Bool = true, win: QuestWin) -> Self {
         let all = win.duration, leaves = QuestWin.leaves, arrives = QuestWin.arrives
-        var x: [(Double, Double)] = [(0, 0), (0.12, -size * 0.05), (0.26, size * 0.18), (0.5, 0)]
-        var y: [(Double, Double)] = [(0, 0), (0.12, 0), (0.2, jump * 0.3), (0.3, 0), (0.55, 0), (0.72, jump), (0.88, 0), (0.94, 0), (1.1, jump * 0.8), (1.25, 0)]
+        let strikes = win.foe != nil
+        var x: [(Double, Double)] = strikes ? [(0, 0), (0.12, -size * 0.05), (0.26, size * 0.18), (0.5, 0)] : [(0, 0)]
+        var y: [(Double, Double)] = (strikes ? [(0, 0), (0.12, 0), (0.2, jump * 0.3), (0.3, 0)] : [(0, 0)])
+            + [(0.55, 0), (0.72, jump), (0.88, 0), (0.94, 0), (1.1, jump * 0.8), (1.25, 0)]
         var stretch: [(Double, Double)] = [(0, 1), (0.55, 1), (0.6, 0.88), (0.72, 1.06), (0.88, 0.9), (1, 1), (1.25, 1)]
         var width: [(Double, Double)] = [(0, 1)], facing: [(Double, Double)] = [(0, 1)], opacity: [(Double, Double)] = [(0, 1)]
         var ground = 0.0, jumps = 1.4

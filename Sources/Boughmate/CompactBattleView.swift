@@ -156,7 +156,7 @@ struct CompactBattleView: View {
                 QuestSprite(controller: controller, animal: session.animal, pose: pose, size: size,
                             tint: scene == .asking ? StatusTone.warning.tint : nil, holdsStill: true)
             }
-            if strikes || (scene.win != nil && moves) {
+            if strikes || (scene.win?.foe != nil && moves) {
                 let weapon = Weapon(session.activity?.kind)
                 MovingSprite(key: [AnyHashable("\(weapon)"), unit], motion: scene.win.map { .lastSwing(size, jump: size * 0.12, win: $0) } ?? .swing(size), moves: moves) {
                     PixelSprite(art: weapon.art, unit: unit)
@@ -185,14 +185,16 @@ struct CompactBattleView: View {
             case .thinking:
                 Campfire(burns: moves).scaleEffect(size / 34).transition(.opacity)
             case .won(let win):
-                let art = win.foe.art, unit = CompactBattleLayout.unit(height: height, rows: art.rows.count, columns: art.width)
                 ZStack(alignment: .bottom) {
                     Color.clear
-                    if moves { FoeSprite(foe: win.foe, unit: unit, reach: size * 0.5, back: size * 0.06, moves: true, win: win) }
+                    if moves, let foe = win.foe {
+                        FoeSprite(foe: foe, unit: CompactBattleLayout.unit(height: height, rows: foe.art.rows.count, columns: foe.art.width),
+                                  reach: size * 0.5, back: size * 0.06, moves: true, win: win)
+                    }
                 }
                 .overlay {
-                    // It leaves a tick where the monster was, or a star for a new level.
-                    MovingSprite(key: size, motion: .pop(after: 0.95, win: win), moves: moves) {
+                    // It leaves a tick where the monster or the fire was, or a star for a new level.
+                    MovingSprite(key: size, motion: .pop(after: win.foe == nil ? 0.3 : 0.95, win: win), moves: moves) {
                         Image(systemName: win.session.leveledUp ? "star.fill" : "checkmark")
                             .font(.system(size: size * (win.session.leveledUp ? 0.62 : 0.5), weight: .black))
                             .foregroundStyle(NotchQuestView.tint)
