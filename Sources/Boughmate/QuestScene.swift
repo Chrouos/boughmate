@@ -240,22 +240,18 @@ struct Healing: View {
     }
 }
 
-/// The night, the road to the castle and the camp, drawn once for each layout.
+/// The night, the road to the castle and the camp, drawn once for each turn's surprise. Whoever is out
+/// there comes and goes above it.
 struct QuestScene: View, Equatable {
-    let layout: QuestLayout
     let showsField: Bool
     let event: QuestEvent?
-    /// Those on their way home, who leave no shadow where they stood.
-    let away: Set<String>
 
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.layout == rhs.layout && lhs.showsField == rhs.showsField && lhs.event == rhs.event && lhs.away == rhs.away
-    }
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.showsField == rhs.showsField && lhs.event == rhs.event }
 
     var body: some View {
         Canvas { drawing, size in
-            var scene = Painter(drawing: drawing, size: size, layout: layout)
-            scene.paint(showsField: showsField, event: event, away: away)
+            var scene = Painter(drawing: drawing, size: size)
+            scene.paint(showsField: showsField, event: event)
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
@@ -264,7 +260,6 @@ struct QuestScene: View, Equatable {
     private struct Painter {
         let drawing: GraphicsContext
         let size: CGSize
-        let layout: QuestLayout
         /// The same grass and stars every time the scene is drawn.
         var seed: UInt64 = 11
 
@@ -290,7 +285,7 @@ struct QuestScene: View, Equatable {
             drawing.fill(Path(ellipseIn: CGRect(x: x - width / 2, y: y - 4, width: width, height: 8)), with: .color(.black.opacity(0.32)))
         }
 
-        mutating func paint(showsField: Bool, event: QuestEvent?, away: Set<String>) {
+        mutating func paint(showsField: Bool, event: QuestEvent?) {
             let horizon = showsField ? QuestLayout.horizon : size.height
             // The sky starts clear, so the panel's own background carries on from the header.
             func edge(_ step: Int) -> CGFloat { (CGFloat(step) * horizon / 12).rounded() * 2 }
@@ -314,10 +309,6 @@ struct QuestScene: View, Equatable {
             if event == .chest { chest(QuestLayout.chest.x, QuestLayout.chest.y) }
             if event == .merchant { merchant(size.width * QuestLayout.merchant.x, QuestLayout.merchant.y) }
             shadow(QuestLayout.fire.x, QuestLayout.fire.y, 30)
-            for place in layout.places where !away.contains(place.id) {
-                shadow(place.x, place.y - 1, place.size * 0.85)
-                if place.role != .thinker { shadow(place.foeX, place.y - 1, place.role == .party ? 50 : place.size * 0.75) }
-            }
         }
 
         private mutating func ground(_ horizon: CGFloat) {

@@ -120,10 +120,12 @@ struct SpriteMotion: Equatable {
         Self(tracks: [Track("opacity", [(0, 0), (1, 0)])], duration: walk.duration, start: walk.start)
     }
 
-    /// The last blow, if there was a monster, and two jumps for joy, all within the win, then home to
-    /// `home` if there is one. Whoever `rests` stays there; the others go into the tent.
-    static func triumph(_ size: CGFloat, jump: CGFloat, home: CGSize? = nil, scale: CGFloat = 1, rests: Bool = true, win: QuestWin) -> Self {
-        let all = win.duration, leaves = QuestWin.leaves, arrives = QuestWin.arrives
+    /// The last blow, if there was a monster, and two jumps for joy. Then it walks from its `place` home to
+    /// the tent, if it has one, and goes in when the bed is no longer its own.
+    static func triumph(_ size: CGFloat, jump: CGFloat, from place: QuestSpot? = nil, until: Date = .distantFuture, win: QuestWin) -> Self {
+        let leaves = QuestWin.leaves, arrives = QuestWin.arrives
+        let goesIn = until == .distantFuture ? nil : until.timeIntervalSince(win.at)
+        let all = max(win.duration, (goesIn ?? 0) + 0.25)
         let strikes = win.foe != nil
         var x: [(Double, Double)] = strikes ? [(0, 0), (0.12, -size * 0.05), (0.26, size * 0.18), (0.5, 0)] : [(0, 0)]
         var y: [(Double, Double)] = (strikes ? [(0, 0), (0.12, 0), (0.2, jump * 0.3), (0.3, 0)] : [(0, 0)])
@@ -131,7 +133,8 @@ struct SpriteMotion: Equatable {
         var stretch: [(Double, Double)] = [(0, 1), (0.55, 1), (0.6, 0.88), (0.72, 1.06), (0.88, 0.9), (1, 1), (1.25, 1)]
         var width: [(Double, Double)] = [(0, 1)], facing: [(Double, Double)] = [(0, 1)], opacity: [(Double, Double)] = [(0, 1)]
         var ground = 0.0, jumps = 1.4
-        if let home {
+        if let place {
+            let home = way(home: place), scale = QuestSpot.tent.size / place.size
             let path = steps(from: .zero, to: home, during: leaves...arrives, of: all)
             x += zip(path[0].times, path[0].values).map { ($0 * all, $1) }
             y += zip(path[1].times, path[1].values).map { ($0 * all, $1) }
@@ -139,12 +142,22 @@ struct SpriteMotion: Equatable {
             facing += [(leaves - 0.01, 1), (leaves, -1), (arrives, -1), (arrives + 0.01, 1)]
             width += [(leaves, 1), (arrives, scale)]
             stretch += [(leaves, 1), (arrives, scale)]
-            if !rests { opacity += [(arrives - 0.25, 1), (arrives, 0)] }
             ground = -home.height
             jumps = arrives + 0.1
         }
         if win.session.leveledUp {
-            for start in stride(from: jumps, to: all - 0.45, by: 0.45) { y += [(start, ground), (start + 0.2, ground + jump * 0.7), (start + 0.4, ground)] }
+            for start in stride(from: jumps, to: min(win.duration, goesIn ?? all) - 0.45, by: 0.45) {
+                y += [(start, ground), (start + 0.2, ground + jump * 0.7), (start + 0.4, ground)]
+            }
+        }
+        if let goesIn {
+            // Through the opening, which is behind the bed.
+            let inside = goesIn + 0.25
+            x += [(goesIn, x.last!.1), (inside, x.last!.1 + 5)]
+            y += [(goesIn, ground), (inside, ground + 7)]
+            width += [(goesIn, width.last!.1), (inside, width.last!.1 * 0.8)]
+            stretch += [(goesIn, stretch.last!.1), (inside, stretch.last!.1 * 0.8)]
+            opacity += [(goesIn, 1), (inside, 0)]
         }
         func track(_ path: String, isSteady: Bool = false, _ points: [(Double, Double)]) -> Track {
             Track(path, isSteady: isSteady, of: all, points + [(all, points.last!.1)])
@@ -153,6 +166,23 @@ struct SpriteMotion: Equatable {
                              track("transform.scale.y", stretch), track(Self.facing, isSteady: true, facing), track("opacity", opacity)],
                     duration: all, start: win.at)
     }
+
+    /// An animal's shadow stays under it all the way home, where it lies down.
+    static func shadow(from place: QuestSpot, win: QuestWin) -> Self {
+        let all = win.duration, leaves = QuestWin.leaves, arrives = QuestWin.arrives, scale = QuestSpot.tent.size / place.size
+        return Self(tracks: steps(from: .zero, to: way(home: place), during: leaves...arrives, of: all, hop: 0) + [
+            Track("transform.scale", isSteady: true, of: all, [(0, 1), (leaves, 1), (arrives, scale), (all, scale)]),
+            Track("opacity", of: all, [(0, 1), (arrives - 0.2, 1), (arrives, 0), (all, 0)])
+        ], duration: all, start: win.at)
+    }
+
+    /// A monster's goes with it.
+    static func shadowFades(win: QuestWin) -> Self {
+        Self(tracks: [Track("opacity", of: win.duration, [(0, 1), (0.6, 1), (0.72, 0), (win.duration, 0)])], duration: win.duration, start: win.at)
+    }
+
+    /// Does nothing by itself.
+    static let still = Self(tracks: [])
 
     /// The weapon's last swing. It is put away before the walk home.
     static func lastSwing(_ size: CGFloat, jump: CGFloat, win: QuestWin) -> Self {
@@ -193,6 +223,10 @@ struct SpriteMotion: Equatable {
             Track("transform.scale", of: win.duration, [(0, 0.2), (moment, 0.2), (moment + 0.2, 1.3), (moment + 0.34, 0.92), (moment + 0.46, 1),
                                                          (win.duration, 1)])
         ], anchor: CGPoint(x: 0.5, y: 0.5), duration: win.duration, start: win.at)
+    }
+
+    private static func way(home place: QuestSpot) -> CGSize {
+        CGSize(width: QuestSpot.tent.point.x - place.point.x, height: QuestSpot.tent.point.y - place.point.y)
     }
 
     /// Two tracks that go in short hops at one speed. The page counts down its height, a layer counts up.

@@ -185,9 +185,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// Sessions that finished their turn and wait for the next prompt, the latest last. The latest
     /// sleeps at the camp.
     @Published private(set) var restingAgents: [AgentSession] = []
-    /// Whoever sleeps at the camp: the last to finish. The bed is free while someone is on the way to it.
+    /// Whoever sleeps at the camp: the last to finish and celebrate. `QuestBed` says until when.
     var sleeper: AgentSession? {
-        wins.isEmpty ? restingAgents.last { Date.now.timeIntervalSince($0.lastEvent) < Self.agentSessionTimeout } : nil
+        restingAgents.last { agent in
+            Date.now.timeIntervalSince(agent.lastEvent) < Self.agentSessionTimeout && !wins.contains { $0.id == agent.id }
+        }
     }
 
     private func questPlace(of key: String) -> QuestLayout.Place? { NotchQuestView.layout(self).places.first { $0.id == key } }
@@ -851,6 +853,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                     // Only a finished turn earns a nap; a closed session is gone.
                     if rawKind == "SessionEnd" {
                         rest(nil, id: key)
+                        if let index = wins.firstIndex(where: { $0.id == key && $0.closed == nil }) { wins[index].closed = .now }
                     } else if rawKind == "Stop", let session = agentSessions[key] {
                         win(session)
                     }

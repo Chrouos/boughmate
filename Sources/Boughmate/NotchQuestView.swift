@@ -94,7 +94,14 @@ struct NotchQuestView: View {
         let layout = Self.layout(controller)
         let grid = Self.showsGrid(controller)
         VStack(spacing: 0) {
-            if grid { everyone } else { field(layout) }
+            if grid {
+                everyone
+            } else {
+                // Drawn again when someone arrives or leaves; the walking itself needs no drawing.
+                TimelineView(.explicit(Self.turningPoints(controller, layout, moves: moves))) { context in
+                    field(layout, now: max(context.date, .now))
+                }
+            }
             if controller.agentSessions.isEmpty {
                 resting
             } else {
@@ -104,8 +111,7 @@ struct NotchQuestView: View {
         }
         .frame(width: controller.agentsPageWidth)
         .background(alignment: .top) {
-            QuestScene(layout: layout, showsField: !grid, event: controller.questEvent,
-                       away: moves ? Set(controller.wins.map(\.id)) : []).equatable()
+            QuestScene(showsField: !grid, event: controller.questEvent).equatable()
                 .overlay(alignment: .top) {
                     if !grid { QuestScenery(width: layout.width, event: controller.questEvent, moves: moves) }
                 }
@@ -119,8 +125,20 @@ struct NotchQuestView: View {
 
     // MARK: The field
 
-    private func field(_ layout: QuestLayout) -> some View {
+    /// When someone reaches its place, turns for home, or takes the bed. SwiftUI draws nothing new for the
+    /// first and the last date of a schedule, so one before and one after make every point in between count.
+    @MainActor
+    static func turningPoints(_ controller: NotchController, _ layout: QuestLayout, moves: Bool) -> [Date] {
+        guard moves else { return [.distantPast, .distantFuture] }
+        let arrivals = layout.places.compactMap { place in controller.agentSessions[place.id]?.walk(to: place.spot)?.ends }
+        return [.distantPast] + (arrivals + celebrated(controller).flatMap { [$0.turns, $0.home] }).sorted() + [.distantFuture]
+    }
+
+    private func field(_ layout: QuestLayout, now: Date) -> some View {
         let sessions = controller.agentSessions, wins = Self.celebrated(controller)
+        // While nothing moves, the winners stand in the field and the bed stays as it was. One the page
+        // has no room for cannot be seen coming home either.
+        let bed = QuestBed(rested: controller.sleeper, wins: moves ? wins.filter { win in layout.places.contains { $0.id == win.id } } : [])
         return ZStack(alignment: .topLeading) {
             Color.clear
             // Once the last celebration is over, the monsters line up where the fights were.
@@ -130,13 +148,21 @@ struct NotchQuestView: View {
                     .padding(.bottom, 6)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
-            sleeper
+            ForEach(layout.places) { place in
+                if let session = sessions[place.id] {
+                    shadows(session, at: place)
+                } else if let win = wins.first(where: { $0.id == place.id }) {
+                    shadows(win.session, win: win, at: place)
+                }
+            }
+            let holder = bed.holder(at: now)
+            Group { sleeper(holder, wins: wins) }.animation(moves ? .easeInOut(duration: 0.2) : nil, value: holder?.id)
             // Whoever stands further away is drawn first.
             ForEach(layout.places.sorted { $0.y < $1.y }) { place in
                 if let session = sessions[place.id] {
-                    fighter(session, at: place, layout)
+                    fighter(session, at: place, layout, now: now)
                 } else if let win = wins.first(where: { $0.id == place.id }) {
-                    fighter(win.session, win: win, at: place, layout)
+                    fighter(win.session, win: win, until: bed.goesIn(win), at: place, layout, now: now)
                 }
             }
             // The way to the field and back goes round behind the fire.
@@ -144,8 +170,8 @@ struct NotchQuestView: View {
             // Over everyone, so no neighbour covers what it says.
             ForEach(layout.places) { place in
                 if let session = sessions[place.id] {
-                    bubble(session, at: place, layout)
-                } else if let win = wins.first(where: { $0.id == place.id }), hovered == win.id {
+                    if isHere(session, at: place, now) { bubble(session, at: place, layout) }
+                } else if let win = wins.first(where: { $0.id == place.id }), hovered == win.id, isHere(win.session, win: win, at: place, now) {
                     speech(says(win), x: place.x, y: place.y - place.size, layout)
                 }
             }
@@ -161,18 +187,48 @@ struct NotchQuestView: View {
         .animation(moves ? .easeInOut(duration: 0.3) : nil, value: wins.isEmpty)
     }
 
-    /// How far the tent is from where someone stands.
-    private static func way(home place: QuestLayout.Place) -> CGSize {
-        CGSize(width: QuestLayout.bed.x - place.x, height: QuestLayout.bed.y - place.y)
+    /// Whether its place is where it is now. On the way there and back, its name and what it says would
+    /// float over empty grass.
+    private func isHere(_ session: AgentSession, win: QuestWin? = nil, at place: QuestLayout.Place, _ now: Date) -> Bool {
+        guard moves else { return true }
+        if let win { return now < win.turns }
+        return session.walk(to: place.spot).map { now >= $0.ends } ?? true
     }
 
-    private func fighter(_ session: AgentSession, win: QuestWin? = nil, at place: QuestLayout.Place, _ layout: QuestLayout) -> some View {
+    private func foe(of session: AgentSession, win: QuestWin?) -> Foe? {
+        if let win { return win.foe }
+        return controller.foe(of: session)
+    }
+
+    /// Below everyone, so nobody's shadow falls on another.
+    @ViewBuilder
+    private func shadows(_ session: AgentSession, win: QuestWin? = nil, at place: QuestLayout.Place) -> some View {
+        let walk = win == nil ? session.walk(to: place.spot) : nil
+        shadow(place.size * 0.85, motion: win.map { .shadow(from: place.spot, win: $0) } ?? .still, entrance: walk.map { .arrive($0, hop: 0) })
+            .position(x: place.x, y: place.y - 1)
+        if foe(of: session, win: win) != nil {
+            shadow(place.role == .party ? 50 : place.size * 0.75, motion: win.map(SpriteMotion.shadowFades) ?? .still, entrance: walk.map(SpriteMotion.appear))
+                .position(x: place.foeX, y: place.y - 1)
+        }
+    }
+
+    private func shadow(_ width: CGFloat, motion: SpriteMotion, entrance: SpriteMotion?) -> some View {
+        MovingSprite(key: width, motion: motion, entrance: entrance, moves: moves) {
+            Ellipse().fill(.black.opacity(0.32)).frame(width: width, height: 8)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// `until` is when a winner goes into the tent.
+    private func fighter(_ session: AgentSession, win: QuestWin? = nil, until: Date = .distantFuture, at place: QuestLayout.Place,
+                         _ layout: QuestLayout, now: Date) -> some View {
         let isAsking = session.state == .askedForApproval
         let fights = moves && !isAsking
         let arrival = win == nil ? session.walk(to: place.spot) : nil
-        let walks = arrival.map { Date.now < $0.ends } ?? false
+        let walks = arrival.map { now < $0.ends } ?? false, isHere = isHere(session, win: win, at: place, now)
         let helpers = Array(session.helpers.prefix(QuestLayout.helperLimit).enumerated())
-        let foe = win.map(\.foe) ?? controller.foe(of: session)
+        let foe = foe(of: session, win: win)
         return ZStack(alignment: .topLeading) {
             // Whoever still thinks out here has no monster before it yet.
             Group {
@@ -191,7 +247,7 @@ struct NotchQuestView: View {
                     // Each strikes a moment after the one before it.
                     standing(QuestAnimal.pick(for: helper.id, taken: [session.animal]), pose: win == nil ? Self.pose(helper.activity) : .celebrating,
                              size: QuestLayout.helperSize,
-                             motion: win.map { .triumph(QuestLayout.helperSize, jump: 10, win: $0) }
+                             motion: win.map { .triumph(QuestLayout.helperSize, jump: 10, from: QuestSpot(point: spot, size: QuestLayout.helperSize), until: $0.home, win: $0) }
                                  ?? .lunge(QuestLayout.helperSize).delayed(by: 0.1 + 0.11 * Double(index)))
                         .contentShape(Rectangle())
                         .onHover { hover($0, session.id + "/" + helper.id) }
@@ -204,8 +260,7 @@ struct NotchQuestView: View {
                 Group {
                     if let win {
                         standing(session.animal, pose: .celebrating, size: place.size,
-                                 motion: .triumph(place.size, jump: place.size * 0.34, home: Self.way(home: place),
-                                                  scale: QuestLayout.bedSize / place.size, rests: controller.restingAgents.last?.id == win.id, win: win))
+                                 motion: .triumph(place.size, jump: place.size * 0.34, from: place.spot, until: until, win: win))
                     } else if isAsking || session.isAwaitingHelpers {
                         animal(session, size: place.size)
                     } else {
@@ -218,6 +273,9 @@ struct NotchQuestView: View {
             .buttonStyle(.plain)
             .onHover { hover($0, session.id) }
             .modifier(AgentDescription(controller: controller, session: session, win: win))
+            .allowsHitTesting(isHere)
+            // The pointer may stay where the animal was.
+            .onChange(of: isHere) { if !isHere { hover(false, session.id) } }
             .position(x: place.x, y: place.y - place.size / 2)
             if isAsking {
                 Text(verbatim: "!")
@@ -226,14 +284,18 @@ struct NotchQuestView: View {
                     .position(x: place.x, y: place.y - place.size - 8)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-            } else if win == nil, session.activity?.kind == .message, place.role == .solo {
+            } else if win == nil, isHere, session.activity?.kind == .message, place.role == .solo {
                 plane.position(x: place.x + place.size / 2 + 4, y: place.y - place.size - 4)
             }
             name(session, win: win, detail: win == nil ? detail(session, at: place) : detail(session, won: true))
                 .frame(maxWidth: place.room)
                 .fixedSize(horizontal: false, vertical: true)
+                .opacity(isHere ? 1 : 0)
+                // Setting out, it is gone at once: its new place is somewhere else.
+                .animation(moves && (isHere || win != nil) ? .easeInOut(duration: 0.2) : nil, value: isHere)
                 .position(x: place.middle, y: place.y + (place.role == .party ? 17 : 12))
                 .onTapGesture { controller.switchToAgent(appID: session.appID) }
+                .allowsHitTesting(isHere)
                 .accessibilityHidden(true)
         }
         .frame(width: layout.width, height: layout.height)
@@ -342,9 +404,11 @@ struct NotchQuestView: View {
             .accessibilityHidden(true)
     }
 
+    /// Whoever has the bed, with its new level floating over the tent. A winner is drawn where it walks,
+    /// so only one that slept there before is asleep.
     @ViewBuilder
-    private var sleeper: some View {
-        let last = controller.sleeper
+    private func sleeper(_ holder: QuestBed.Stay?, wins: [QuestWin]) -> some View {
+        let win = wins.first { $0.id == holder?.id }, last = win == nil ? holder?.session : nil
         // With nobody at work and nobody to rest, the house bear keeps the camp.
         if let animal = last?.animal ?? (controller.agentSessions.isEmpty && controller.wins.isEmpty ? "napBear" : nil) {
             let title = last.map { rested in
@@ -365,12 +429,8 @@ struct NotchQuestView: View {
                 Healing(rises: moves).position(x: QuestLayout.bed.x + 2, y: QuestLayout.bed.y - 40)
             }
         }
-        // It rises as the animal reaches the tent, and floats there for as long as the animal rests.
-        // While nothing moves, the winner stands in the field with its new level beside its name.
-        if let win = Self.celebrated(controller).last(where: { $0.session.leveledUp }), let level = win.session.level {
-            if moves { levelMark(level, win: win) }
-        } else if let last, last.leveledUp, let level = last.level {
-            levelMark(level, win: nil)
+        if let holder, holder.session.leveledUp, let level = holder.session.level {
+            levelMark(level, win: win).id(holder.id)
         }
     }
 

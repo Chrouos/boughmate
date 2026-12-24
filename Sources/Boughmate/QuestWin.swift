@@ -8,6 +8,8 @@ struct QuestWin: Equatable, Identifiable {
     /// What it beat. A turn that ended without a tool met no monster.
     let foe: Foe?
     let at: Date
+    /// When its session closed. It still celebrates, and then goes into the tent instead of resting in front.
+    var closed: Date?
 
     var id: String { session.id }
     /// A new level is celebrated a little longer, at the tent.
@@ -24,6 +26,36 @@ struct QuestWin: Equatable, Identifiable {
     func spot(from place: QuestSpot, at date: Date) -> QuestSpot? {
         date < turns ? nil : place.toward(.tent, date.timeIntervalSince(turns) / home.timeIntervalSince(turns))
     }
+}
+
+/// Who has the bed in front of the tent, and when. Whoever comes home takes it on arrival and keeps it
+/// until the next one arrives or its own session closes; then it goes into the tent. The level over the
+/// tent belongs to whoever has the bed.
+struct QuestBed: Equatable {
+    struct Stay: Equatable, Identifiable {
+        let session: AgentSession
+        let from: Date
+        fileprivate(set) var until: Date
+
+        var id: String { session.id }
+    }
+
+    private(set) var stays: [Stay] = []
+
+    /// `rested` slept there before the first of the `wins`, which come in the order they were won.
+    init(rested: AgentSession?, wins: [QuestWin]) {
+        if let rested { stays.append(Stay(session: rested, from: .distantPast, until: .distantFuture)) }
+        // Whoever closed on the way walks straight into the tent, and the bed stays as it was.
+        for win in wins where win.closed.map({ $0 > win.home }) ?? true {
+            if let last = stays.indices.last { stays[last].until = min(stays[last].until, win.home) }
+            stays.append(Stay(session: win.session, from: win.home, until: win.closed ?? .distantFuture))
+        }
+    }
+
+    func holder(at date: Date) -> Stay? { stays.last { $0.from <= date && date < $0.until } }
+
+    /// When a winner goes into the tent; the distant future if it may stay in front.
+    func goesIn(_ win: QuestWin) -> Date { stays.last { $0.id == win.id }?.until ?? win.home }
 }
 
 /// How often each monster was beaten, on this Mac and by nothing more than a count.

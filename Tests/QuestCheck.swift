@@ -16,7 +16,9 @@ enum QuestCheck {
         wins()
         winsWithoutAFoe()
         await winsEnd()
+        bed()
         await departures()
+        turningPoints()
         effects()
         bestiary()
         pages()
@@ -496,6 +498,51 @@ enum QuestCheck {
         precondition(controller.wins.isEmpty && controller.sleeper?.id == "claude:b")
     }
 
+    /// One bed, one owner at a time: whoever came home last. The level over the tent is the owner's.
+    @MainActor
+    private static func bed() {
+        let start = Date.now
+        func win(_ id: String, _ seconds: TimeInterval, closed: TimeInterval? = nil) -> QuestWin {
+            QuestWin(session: session(id), foe: .blueSlime, at: start.addingTimeInterval(seconds), closed: closed.map(start.addingTimeInterval))
+        }
+        func holders(_ bed: QuestBed, _ seconds: [TimeInterval]) -> [String?] { seconds.map { bed.holder(at: start.addingTimeInterval($0))?.id } }
+        let home = QuestWin.arrives
+
+        let a = win("a", 0), b = win("b", 1), both = QuestBed(rested: session("r"), wins: [a, b])
+        precondition(holders(both, [-9, 0, home - 0.01, home, home + 0.99, home + 1, 99]) == ["r", "r", "r", "a", "a", "b", "b"],
+                     "each keeps the bed until the next one is there")
+        precondition(both.goesIn(a) == b.home && both.goesIn(b) == .distantFuture, "then it goes in, and the last one stays")
+        precondition(holders(QuestBed(rested: nil, wins: [a]), [0, home]) == [nil, "a"])
+
+        // Whoever closes on the way walks into the tent and leaves the bed as it was.
+        let left = win("a", 0, closed: 1.5), passing = QuestBed(rested: session("r"), wins: [left, b])
+        precondition(holders(passing, [home, home + 0.99, home + 1]) == ["r", "r", "b"] && passing.goesIn(left) == left.home)
+        let late = win("a", 0, closed: 3), rising = QuestBed(rested: nil, wins: [late, b])
+        precondition(holders(rising, [2.9, 3.1, home + 1]) == ["a", nil, "b"] && rising.goesIn(late) == late.closed,
+                     "closing at the tent gives the bed up at once")
+
+        // The controller knows who slept there and who closed.
+        let quest = Quest(), controller = quest.controller
+        defer { quest.forget() }
+        quest.finish("r")
+        controller.expireWins(now: .distantFuture)
+        quest.finish("a")
+        precondition(controller.sleeper?.id == "claude:r", "the bed is not empty while the next one is still on its way")
+        quest.send("SessionEnd", "a")
+        precondition(controller.wins.first?.closed != nil && controller.sleeper?.id == "claude:r")
+        controller.expireWins(now: .distantFuture)
+        precondition(controller.sleeper?.id == "claude:r", "whoever closed is not in it afterwards either")
+
+        // Going in is fading out, no earlier than it has to.
+        func hides(_ until: Date) -> [Double] {
+            let motion = SpriteMotion.triumph(42, jump: 14, from: .fire, until: until, win: a)
+            guard let fade = motion.tracks.first(where: { $0.path == "opacity" }) else { return [] }
+            return zip(fade.times, fade.values).filter { $0.1 == 0 }.map { $0.0 * motion.duration }
+        }
+        precondition(hides(.distantFuture).isEmpty)
+        precondition(hides(b.home).allSatisfy { $0 >= home + 1 } && !hides(b.home).isEmpty, "a winner is in sight until the next one is there")
+    }
+
     /// An animal walks into the field from where it is, and only if it is not there already.
     @MainActor
     private static func departures() async {
@@ -553,6 +600,36 @@ enum QuestCheck {
         precondition(walk.spot(at: walk.start) == .tent && walk.spot(at: walk.ends) == field)
         let growth = SpriteMotion.arrive(walk).tracks.first { $0.path == "transform.scale" }!.values
         precondition(growth.first == QuestSpot.tent.size / field.size && growth.last == 1, "it leaves the tent as small as it slept there and grows on the way")
+    }
+
+    /// Names, shadows and the bed change hands at these moments only, and nothing is drawn in between.
+    @MainActor
+    private static func turningPoints() {
+        let quest = Quest(), controller = quest.controller
+        defer { quest.forget() }
+        func points(moves: Bool = true) -> [Date] { NotchQuestView.turningPoints(controller, NotchQuestView.layout(controller), moves: moves) }
+        precondition(points() == [.distantPast, .distantFuture], "an empty field waits for nobody")
+        quest.send("UserPromptSubmit", "a")
+        quest.finish("b")
+        let win = controller.wins[0], place = NotchQuestView.layout(controller).places.first { $0.id == "claude:a" }!
+        let walk = controller.agentSessions["claude:a"]!.walk(to: place.spot)!
+        precondition(points() == [.distantPast] + [walk.ends, win.turns, win.home].sorted() + [.distantFuture])
+        precondition(points(moves: false) == [.distantPast, .distantFuture], "still pictures are complete from the start")
+        // Whoever asks stands in its place at once, so its name and its question do too.
+        quest.send("PermissionRequest", "a")
+        precondition(controller.agentSessions["claude:a"]!.walk(to: place.spot) == nil)
+
+        // Shadows leave with whoever casts them.
+        let shadow = SpriteMotion.shadow(from: place.spot, win: win), foe = SpriteMotion.shadowFades(win: win)
+        func opacity(_ motion: SpriteMotion, _ seconds: TimeInterval) -> Double {
+            let track = motion.tracks.first { $0.path == "opacity" }!, now = seconds / motion.duration
+            let next = track.times.firstIndex { $0 >= now }!
+            guard next > 0 else { return track.values[0] }
+            let from = track.times[next - 1], share = (now - from) / (track.times[next] - from)
+            return track.values[next - 1] + (track.values[next] - track.values[next - 1]) * share
+        }
+        precondition(opacity(shadow, 0) == 1 && opacity(shadow, QuestWin.leaves) == 1 && opacity(shadow, QuestWin.arrives) < 0.01)
+        precondition(opacity(foe, 0) == 1 && opacity(foe, 0.3) == 1 && opacity(foe, 1) == 0, "the monster's stays until it has fallen")
     }
 
     /// A layer shows as drawn wherever no motion covers it, such as the wait for the beat after a walk.
