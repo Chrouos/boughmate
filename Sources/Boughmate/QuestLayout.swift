@@ -16,9 +16,11 @@ struct QuestLayout: Equatable {
         let isBack: Bool
         /// The room its name has.
         let room: CGFloat
+        /// How far off the monster stands.
+        let reach: CGFloat
 
         var size: CGFloat { isBack ? 34 : QuestLayout.animalSize }
-        var foeX: CGFloat { x + (role == .party ? 116 : isBack ? 44 : 54) }
+        var foeX: CGFloat { x + reach }
         /// The middle of the fight, where the name goes.
         var middle: CGFloat { role == .thinker ? x : (x + foeX) / 2 }
     }
@@ -38,8 +40,10 @@ struct QuestLayout: Equatable {
     static let fire = CGPoint(x: 104, y: 126)
     static let bed = CGPoint(x: 38, y: 112)
     private static let front: CGFloat = 138
-    private static let back: CGFloat = 78
-    private static let partySpan: CGFloat = 166
+    /// High enough that its names clear the subagents in front.
+    private static let back: CGFloat = 68
+    /// Leaves a boss room to breathe fire between it and the party.
+    private static let bossReach: CGFloat = 138
 
     let width: CGFloat
     let places: [Place]
@@ -76,20 +80,23 @@ struct QuestLayout: Equatable {
         let thinker = standing.first { thinking.contains($0.id) }?.id
         var places: [Place] = zip(standing, slots).map { session, slot in
             if session.id == thinker {
-                return Place(id: session.id, role: .thinker, x: 70, y: Self.front - 2, isBack: false, room: 116)
+                return Place(id: session.id, role: .thinker, x: 70, y: Self.front - 2, isBack: false, room: 116, reach: 0)
             }
             // A few points off the grid, so nobody stands on a ruler.
             let shift: CGFloat = slot.isBack ? [6, -5, 3][slot.column] : [0, 4, -5][slot.column]
             let drop: CGFloat = slot.isBack ? [2, -4, 0][slot.column] : [0, -5, -2][slot.column]
             let middle = Self.campWidth + cell * (CGFloat(slot.column) + 0.5) + shift
             return Place(id: session.id, role: .solo, x: middle - (slot.isBack ? 22 : 27),
-                         y: (slot.isBack ? Self.back : Self.front) + drop, isBack: slot.isBack, room: cell - 12)
+                         y: (slot.isBack ? Self.back : Self.front) + drop, isBack: slot.isBack, room: cell - 12,
+                         reach: slot.isBack ? 44 : 54)
         }
+        // On a narrow page the boss stands closer. The rest of a party's width is half an animal and half a boss.
+        let reach = min(Self.bossReach, field / 2 - 50), span = reach + 47
         for (index, session) in parties.enumerated() {
             // The first party stands on the right, the second on the left.
-            let left = Self.campWidth + (index == 0 ? field / 2 : 0) + (field / 2 - Self.partySpan) / 2
+            let left = Self.campWidth + (index == 0 ? field / 2 : 0) + (field / 2 - span) / 2
             places.append(Place(id: session.id, role: .party, x: left + Self.animalSize / 2, y: Self.front - 4,
-                                isBack: false, room: field / 2 - 8))
+                                isBack: false, room: field / 2 - 8, reach: reach))
         }
         self.places = places
         hasBackRow = places.contains(where: \.isBack)

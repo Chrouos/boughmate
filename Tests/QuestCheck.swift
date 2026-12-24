@@ -164,6 +164,18 @@ enum QuestCheck {
         precondition(full.places.filter { $0.role == .party }.map(\.id) == ["claude:0", "claude:1"] && full.places.count == 5 && full.hidden == 5)
 
         // Everyone fits inside the page, right of the camp and clear of the others in the row.
+        // Two parties in front of a lone agent, as when several projects send out subagents.
+        var led = Array(crowd.prefix(3))
+        for index in 0..<2 { for helper in 0..<4 { led[index].apply(.helperStarted(id: "h\(helper)", name: nil)) } }
+        let march = layout(led)
+        let helpers = march.places.filter { $0.role == .party }.flatMap { party in (0..<4).map { QuestLayout.helper(party, $0) } }
+        let nameBottom = march.places.filter(\.isBack).map { $0.y + 20 }.max()!
+        precondition(helpers.allSatisfy { $0.y - QuestLayout.helperSize >= nameBottom }, "nobody in front covers a name behind")
+        for party in march.places where party.role == .party {
+            let last = (0..<4).map { QuestLayout.helper(party, $0).x + QuestLayout.helperSize / 2 }.max()!
+            precondition(party.foeX - 46 >= last, "a boss breathes before the party, not on it")
+        }
+
         for width in stride(from: QuestLayout.minimumWidth, through: 900, by: 20) {
             for sessions in [crowd, parties, Array(parties[1...1]) + Array(crowd[3...])] {
                 let layout = layout(sessions, width: width)
@@ -198,6 +210,9 @@ enum QuestCheck {
         log.record("a", animal: "campFox", from: 2, level: 3, at: day(2), calendar: calendar)
         log.record("b", animal: "napBear", from: 2, level: 3, at: day(6), calendar: calendar)
         let week = log.shown(at: day(6), calendar: calendar)
+        var abroad = calendar
+        abroad.timeZone = TimeZone(identifier: "Europe/Paris")!
+        precondition(log.shown(at: day(6), calendar: abroad)?.week == week?.week, "a trip abroad keeps the week")
         precondition(week?.isLast == false && week?.week.wins == 5 && week?.week.ranked.map(\.name) == ["b", "a"])
         precondition(week?.week.projects["a"]?.from == 1 && week?.week.projects["a"]?.level == 3, "a week keeps the level it began with")
         precondition(log.shown(at: day(7), calendar: calendar)?.isLast == true, "last week shows until this one has a turn")

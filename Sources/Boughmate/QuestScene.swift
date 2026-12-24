@@ -141,7 +141,7 @@ struct Duel: View {
                     .offset(x: foeOffset - 13 * unit, y: -unit * 4)
             } else {
                 MovingSprite(key: unit, motion: .breath, moves: fights, isEffect: true) { PixelSprite(art: .flame, unit: unit) }
-                    .offset(x: foeOffset - 48, y: -14)
+                    .offset(x: foeOffset - 46, y: -14)
             }
         }
         .accessibilityHidden(true)

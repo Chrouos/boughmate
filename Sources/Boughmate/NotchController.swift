@@ -155,12 +155,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private func compactAgentsChanged() {
         guard !isExpanded else { return }
         if compactContent == .automatic {
-            hoverTask?.cancel()
-            hoverTask = nil
             supplementalStatusClosingUntil = nil
             updatePanelObservation()
         }
-        updatePanelSize()
+        // Someone who starts work brings a tucked bar out for a moment; the last to leave does not.
+        updatePanelSize(peeks: showsCompactAgents)
     }
     /// Shows the agents at work while collapsed: in the bar itself when it picks its own content,
     /// otherwise as a circle on its left.
@@ -1865,6 +1864,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             self, selector: #selector(receiveCodexEvent(_:)), name: NotchNotice.agentEvent, object: nil
         )
         startApprovalServer()
+        // The collapsed fight tells thinking from working only when it knows the hooks report steps.
+        refreshHookStates()
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(receiveClaudeUsage(_:)), name: ClaudeUsage.updated, object: nil
         )
@@ -2030,12 +2031,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         defaults.set(pinnedApps.map(\.rawValue), forKey: Self.pinnedAppsKey)
     }
 
-    private func updatePanelSize() {
+    private func updatePanelSize(peeks: Bool = true) {
         hoverTask?.cancel()
         showsSupplementalStatus = false
         supplementalStatusClosingUntil = nil
         positionPanel()
-        peek()
+        if peeks { peek() }
     }
 
     private func setExpanded(_ expanded: Bool) {

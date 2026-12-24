@@ -26,7 +26,7 @@ struct QuestLog: Codable, Equatable {
 
     mutating func record(_ project: String, animal: String, from: Int, level: Int, at date: Date = .now, calendar: Calendar = .current) {
         guard let start = Self.weekStart(date, calendar) else { return }
-        if latest?.start != start { latest = Week(start: start) }
+        if latest.map({ Self.isSame($0.start, start) }) != true { latest = Week(start: start) }
         var entry = latest?.projects[project] ?? Entry(wins: 0, from: from, level: level, animal: animal)
         entry.wins += 1
         entry.level = level
@@ -36,9 +36,12 @@ struct QuestLog: Codable, Equatable {
     /// This week, or last week until this one has something to show.
     func shown(at date: Date = .now, calendar: Calendar = .current) -> (week: Week, isLast: Bool)? {
         guard let latest, let start = Self.weekStart(date, calendar) else { return nil }
-        if latest.start == start { return (latest, false) }
-        return calendar.date(byAdding: .weekOfYear, value: 1, to: latest.start) == start ? (latest, true) : nil
+        if Self.isSame(latest.start, start) { return (latest, false) }
+        return calendar.date(byAdding: .weekOfYear, value: 1, to: latest.start).map { Self.isSame($0, start) } == true ? (latest, true) : nil
     }
+
+    /// Another time zone begins the same week some hours apart.
+    private static func isSame(_ first: Date, _ second: Date) -> Bool { abs(first.timeIntervalSince(second)) < 86_400 }
 
     private static func weekStart(_ date: Date, _ calendar: Calendar) -> Date? {
         calendar.dateInterval(of: .weekOfYear, for: date)?.start

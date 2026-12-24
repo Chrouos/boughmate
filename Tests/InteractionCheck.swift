@@ -672,6 +672,20 @@ enum InteractionCheck {
         check(controller.activeAgentSessions.contains("codex:pet-work"), "a recent session keeps the pet active")
         controller.expireAgentSessions(now: .now.addingTimeInterval(NotchController.agentSessionTimeout))
         check(controller.activeAgentSessions.isEmpty, "a session with no end event stops pet activity after the timeout")
+        controller.autoHide = true
+        func turn(_ kind: String) {
+            controller.receiveApproval(ApprovalServer.Incoming(
+                connection: -1, info: ["kind": kind, "source": "codex", "session": "tucked", "project": "tucked"],
+                request: AgentApproval.Request(tool: "", summary: ""), wait: 1))
+        }
+        func tuck() { controller.updateAutoHide(pointer: NSPoint(x: -10_000, y: -10_000), immediate: true) }
+        turn("UserPromptSubmit")
+        turn("Stop")
+        tuck()
+        check(controller.levelUp != nil && controller.isTucked, "the bar tucks away during a celebration")
+        controller.expireLevelUp()
+        check(controller.isTucked, "and its end does not bring it back out")
+        controller.autoHide = false
         NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"pet-work"}"#.utf8))
         for _ in 0..<200 where controller.activeAgentSessions.isEmpty {
             try? await Task.sleep(for: .milliseconds(25))
