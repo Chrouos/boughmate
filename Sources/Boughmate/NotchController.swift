@@ -1323,8 +1323,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
     private var supplementalStatusClosingUntil: ContinuousClock.Instant?
 
+    /// Hovering can do one thing: with it set to open the panel, the panel shows the other metrics.
+    var hoverShowsSupplementalStatus: Bool { trigger != .hover }
+
     private var canShowSupplementalStatus: Bool {
-        !isExpanded && !isTucked && showsStatusSummary &&
+        hoverShowsSupplementalStatus && !isExpanded && !isTucked && showsStatusSummary &&
             cameraWidth > 0 && displayedCompactMetrics.count > 2
     }
 
@@ -2281,7 +2284,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if showsSupplementalStatus { setSupplementalStatus(false) }
             return
         }
-        // The supplemental row uses hover in Status; a click opens the full panel.
+        // When a click opens the panel, hovering over Status shows the supplemental row.
         let showsSupplemental = canShowSupplementalStatus
         guard !isExpanded, !isResizingForToggle, showsSupplemental || trigger == .hover else { return }
         if showsSupplemental, let closingUntil = supplementalStatusClosingUntil,

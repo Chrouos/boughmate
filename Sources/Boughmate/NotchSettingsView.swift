@@ -624,6 +624,11 @@ struct NotchSettingsView: View {
             Text(tr("「瀏海」設定的「收合時顯示」選狀態摘要，或選自動且沒有助理工作、沒有播放音樂時，會顯示這些項目。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if controller.cameraWidth > 0, selected.count > 2, !controller.hoverShowsSupplementalStatus {
+                Text(tr("展開方式選滑鼠停留時，收合的瀏海只顯示前兩項。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if selected.count == 1 {
                 Text(tr("至少保留一項指標。"))
                     .font(.caption)
@@ -664,7 +669,9 @@ struct NotchSettingsView: View {
             ? CompactStatusLayout(metrics: controller.compactStatusMetrics, cameraWidth: controller.cameraWidth)
             : controller.compactStatusLayout
         let width = controller.compactStatusWidth(for: layout)
-        let showsSupplemental = layout.hasCamera && !layout.supplemental.isEmpty
+        // The Status page keeps the row to arrange its metrics even when hovering opens the panel.
+        let showsSupplemental = layout.hasCamera && !layout.supplemental.isEmpty &&
+            (allowsReordering || controller.hoverShowsSupplementalStatus)
         let height = controller.compactStatusBaseHeight + (showsSupplemental ? controller.compactStatusRevealHeight : 0)
         var preview = CompactStatusPreview(status: controller.systemStatus, layout: layout,
                                            cameraInset: controller.cameraInset, rowHeight: controller.compactStatusHeight,
@@ -705,7 +712,7 @@ struct NotchSettingsView: View {
                 }
             }
             let layout = controller.compactStatusLayout
-            if !layout.supplemental.isEmpty {
+            if !layout.supplemental.isEmpty, !layout.hasCamera || controller.hoverShowsSupplementalStatus {
                 let thicknessLabel = layout.hasCamera ? tr("補充列厚度") : tr("摘要厚度")
                 LabeledContent(thicknessLabel) {
                     HStack {

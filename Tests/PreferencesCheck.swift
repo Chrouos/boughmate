@@ -494,6 +494,20 @@ enum PreferencesCheck {
                          "Automatic does not claim a screen someone chose")
             sizes.preferredDisplayID = nil
             precondition(sizes.automaticDisplayTitle == "自動（\(name)）")
+
+            precondition(sizes.displayedCompactMetrics.count > 2)
+            sizes.hoverDelay = NotchController.hoverDelayRange.lowerBound
+            sizes.hoverChanged(true)
+            try await Task.sleep(for: .milliseconds(500))
+            precondition(!sizes.isExpanded && sizes.showsSupplementalStatus == (sizes.cameraWidth > 0),
+                         "with a click to open, hovering only adds the row below the camera")
+            sizes.hoverChanged(false)
+            sizes.trigger = .hover
+            sizes.hoverChanged(true)
+            try await Task.sleep(for: .milliseconds(500))
+            precondition(sizes.isExpanded && !sizes.showsSupplementalStatus, "set to hover, hovering opens the panel")
+            sizes.toggle()
+            if sizes.cameraWidth == 0 { print("SKIP hovering beside a camera: this display has none") }
         }
         print("PASS preference bounds, persistence, and fallback")
     }

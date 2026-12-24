@@ -139,6 +139,7 @@
 "調整摘要尺寸" = "Adjust Summary Size";
 "顯示項目" = "Shown Metrics";
 "至少保留一項指標。" = "Keep at least one metric enabled.";
+"展開方式選滑鼠停留時，收合的瀏海只顯示前兩項。" = "When hovering opens the panel, the collapsed notch shows only the first two metrics.";
 "範例資料 · 拖曳指標可交換位置" = "Sample data · Drag metrics to swap them";
 "摘要寬度" = "Summary Width";
 "補充列厚度" = "Additional Row Height";
