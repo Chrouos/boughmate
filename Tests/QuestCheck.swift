@@ -964,6 +964,15 @@ enum QuestCheck {
         let role = { (id: String) in NotchQuestView.layout(controller).places.first { $0.id == "claude:" + id }?.role }
         precondition(left("a") == second && role("a") == .solo, "a prompt to one already in the field does not take it back to the camp")
 
+        // One seat by the fire: whoever found it taken stays in the field when it is free again.
+        let camp = Quest()
+        defer { camp.forget() }
+        for id in ["a", "b"] { camp.send("UserPromptSubmit", id) }
+        let seated = { NotchQuestView.layout(camp.controller).places.filter { $0.role == .thinker }.map(\.id) }
+        precondition(seated() == ["claude:a"])
+        camp.edit("a")
+        precondition(seated().isEmpty, "the other does not walk back to the fire")
+
         // Still celebrating: it stays where it is, whether it thinks first or not.
         quest.edit("a")
         quest.send("Stop", "a")

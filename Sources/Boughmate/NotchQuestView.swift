@@ -112,13 +112,14 @@ struct NotchQuestView: View {
             }
         }
         .frame(width: controller.agentsPageWidth)
+        // The grass fills the panel while its height still follows the page.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(alignment: .top) {
             QuestScene(showsField: !grid, event: controller.questEvent).equatable()
                 .overlay(alignment: .top) {
                     if !grid { QuestScenery(width: layout.width, event: controller.questEvent, moves: moves) }
                 }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             controller.refreshHookStates()
@@ -149,21 +150,18 @@ struct NotchQuestView: View {
                     .padding(.bottom, 6)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
+            // At work or celebrating it is one view, so whoever wins or is called back has no double fading beside it.
             ForEach(layout.places) { place in
-                if let session = sessions[place.id] {
-                    shadows(session, at: place)
-                } else if let win = wins.first(where: { $0.id == place.id }) {
-                    shadows(win.session, win: win, at: place)
-                }
+                let session = sessions[place.id], win = session == nil ? wins.first { $0.id == place.id } : nil
+                if let shown = session ?? win?.session { shadows(shown, win: win, at: place, now: now) }
             }
             let holder = bed.holder(at: now)
             Group { sleeper(holder, wins: wins) }.animation(moves ? .easeInOut(duration: 0.2) : nil, value: holder?.id)
             // Whoever stands further away is drawn first.
             ForEach(layout.places.sorted { $0.y < $1.y }) { place in
-                if let session = sessions[place.id] {
-                    fighter(session, at: place, layout, now: now)
-                } else if let win = wins.first(where: { $0.id == place.id }) {
-                    fighter(win.session, win: win, until: bed.goesIn(win), at: place, layout, now: now)
+                let session = sessions[place.id], win = session == nil ? wins.first { $0.id == place.id } : nil
+                if let shown = session ?? win?.session {
+                    fighter(shown, win: win, until: win.map(bed.goesIn) ?? .distantFuture, at: place, layout, now: now)
                 }
             }
             // The way to the field and back goes round behind the fire.
@@ -202,15 +200,18 @@ struct NotchQuestView: View {
     }
 
     /// Below everyone, so nobody's shadow falls on another.
-    @ViewBuilder
-    private func shadows(_ session: AgentSession, win: QuestWin? = nil, at place: QuestLayout.Place) -> some View {
-        let walk = win == nil ? session.walk(to: place.spot) : nil
-        shadow(place.size * 0.85, motion: win.map { .shadow(from: place.spot, win: $0) } ?? .still, entrance: walk.map { .arrive($0, hop: 0) })
-            .position(x: place.x, y: place.y - 1)
-        if foe(of: session, win: win) != nil {
-            shadow(place.role == .party ? 50 : place.size * 0.75, motion: win.map(SpriteMotion.shadowFades) ?? .still, entrance: walk.map(SpriteMotion.appear))
-                .position(x: place.foeX, y: place.y - 1)
+    private func shadows(_ session: AgentSession, win: QuestWin? = nil, at place: QuestLayout.Place, now: Date) -> some View {
+        let walk = win == nil ? session.walk(to: place.spot) : nil, walks = walk.map { now < $0.ends } ?? false
+        return Group {
+            shadow(place.size * 0.85, motion: win.map { .shadow(from: place.spot, win: $0) } ?? .still, entrance: walk.map { .arrive($0, hop: 0) })
+                .position(x: place.x, y: place.y - 1)
+            if foe(of: session, win: win) != nil {
+                shadow(place.role == .party ? 50 : place.size * 0.75, motion: win.map(SpriteMotion.shadowFades) ?? .still, entrance: walk.map(SpriteMotion.appear))
+                    .position(x: place.foeX, y: place.y - 1)
+            }
         }
+        // As for the animal itself: the walk already goes to the new place.
+        .transaction { if walks { $0.animation = nil } }
     }
 
     private func shadow(_ width: CGFloat, motion: SpriteMotion, entrance: SpriteMotion?) -> some View {
@@ -302,6 +303,8 @@ struct NotchQuestView: View {
         .frame(width: layout.width, height: layout.height)
         // The walk already goes to the new place; sliding there as well would go twice as far.
         .transaction { if walks { $0.animation = nil } }
+        // It jumps for joy at once instead of fading from one pose into the other.
+        .transaction(value: win == nil) { $0.animation = nil }
     }
 
     private func detail(_ session: AgentSession, at place: QuestLayout.Place) -> String? {

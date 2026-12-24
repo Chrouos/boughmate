@@ -147,6 +147,8 @@ struct Duel: View {
             // Alone before a boss there is less room than a party has.
             FoeSprite(foe: foe, unit: foe == .dragon && weapon != nil ? unit - 0.5 : unit, reach: reach, back: reach * 0.5, moves: fights,
                       entrance: arrival.map(SpriteMotion.appear), win: win)
+                // The dragon takes the place of another monster at its own size.
+                .id(foe)
                 .frame(width: 0, alignment: .center)
                 .offset(x: foeOffset, y: foe.flies && (win == nil || fights) ? -6 : 0)
             // Won and at rest, there is nothing left to fight with.

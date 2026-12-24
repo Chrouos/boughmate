@@ -848,6 +848,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 session.animal = animal(for: session.project ?? key)
                 session.level = level(of: session.project)
                 agentSessions[key] = session
+                // Whoever finds the seat by the fire taken thinks in the field, also once it is free.
+                if questPlace(of: key)?.role != .thinker { agentSessions[key]?.beganInField = true }
                 setOut(key)
                 scheduleAgentSessionExpiry()
             case "PermissionRequest":
