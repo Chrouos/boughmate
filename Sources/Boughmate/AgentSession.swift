@@ -55,34 +55,40 @@ struct AgentSession: Equatable, Identifiable {
     /// Who asked for approval, by subagent ID ("" for the agent itself), and the calls each asked
     /// about. One asker can wait on several calls it made side by side.
     private(set) var askers: [String: [String]] = [:]
+    /// How long the turn has worked and waited. It follows `askers`, except that a later step from whoever
+    /// asked ends the wait here, while the hand stays up until the request is known to be answered.
+    var meter = TurnMeter()
 
     static let helperLimit = 32
 
     /// A new request usually means the asker's earlier ones were answered: one declined in Codex's own
     /// window sends no result. `besideOpen` says an earlier one still waits, so these came side by side.
-    mutating func ask(helper: String?, call: String?, besideOpen: Bool = false) {
+    mutating func ask(helper: String?, call: String?, besideOpen: Bool = false, at now: TurnMeter.Instant = .now) {
         state = .askedForApproval
         if !besideOpen { askers[helper ?? ""] = nil }
         askers[helper ?? "", default: []].append(call ?? "")
+        meter.ask(helper ?? "", call ?? "", at: now)
     }
 
     /// Someone answered this one; others may still wait, even one that asks for the same call.
-    mutating func answer(asker: String, call: String) {
+    mutating func answer(asker: String, call: String, at now: TurnMeter.Instant = .now) {
         if let index = askers[asker]?.firstIndex(of: call) { askers[asker]?.remove(at: index) }
         if askers[asker]?.isEmpty == true { askers[asker] = nil }
+        meter.keep(askers, at: now)
         if askers.isEmpty { state = .working }
     }
 
     func isWaiting(asker: String, call: String) -> Bool { askers[asker]?.contains(call) == true }
 
-    mutating func settleApprovals() {
+    mutating func settleApprovals(at now: TurnMeter.Instant = .now) {
         state = .working
         askers = [:]
+        meter.keep(askers, at: now)
     }
 
     /// Takes in a step. A tool about to run does not answer an approval: it may come from another
     /// call or subagent running beside the one that asked. A result for the call that asked does.
-    mutating func apply(_ step: AgentReport.Step) {
+    mutating func apply(_ step: AgentReport.Step, at now: TurnMeter.Instant = .now) {
         switch step {
         case .using(let activity, nil):
             self.activity = named(activity)
@@ -99,13 +105,13 @@ struct AgentSession: Equatable, Identifiable {
         case .helperStopped(let id):
             helpers.removeAll { $0.id == id }
             if lastMover == id { lastMover = nil }
-            withdraw { asker, _ in asker == id }
+            withdraw(at: now) { asker, _ in asker == id }
             // The agent wakes to read the last result, and its next Stop ends the session.
             if helpers.isEmpty { isAwaitingHelpers = false }
         case .resolved(let helper, nil):
-            withdraw { asker, _ in asker == helper ?? "" }
+            withdraw(at: now) { asker, _ in asker == helper ?? "" }
         case .resolved(_, let call?):
-            withdraw { _, asked in asked == call }
+            withdraw(at: now) { _, asked in asked == call }
         }
     }
 
@@ -115,7 +121,7 @@ struct AgentSession: Equatable, Identifiable {
         return AgentActivity(kind: .message, object: name) ?? activity
     }
 
-    private mutating func withdraw(_ isAnswered: (_ asker: String, _ call: String) -> Bool) {
+    private mutating func withdraw(at now: TurnMeter.Instant, _ isAnswered: (_ asker: String, _ call: String) -> Bool) {
         var waiting: [String: [String]] = [:]
         for (asker, calls) in askers {
             let open = calls.filter { !isAnswered(asker, $0) }
@@ -123,6 +129,7 @@ struct AgentSession: Equatable, Identifiable {
         }
         guard waiting != askers else { return }
         askers = waiting
+        meter.keep(askers, at: now)
         if waiting.isEmpty { state = .working }
     }
 
@@ -133,21 +140,24 @@ struct AgentSession: Equatable, Identifiable {
 
     /// The turn ended with these subagents still running in the background. The agent's own list
     /// settles any whose start or end was missed. Those still out may be waiting for an answer.
-    mutating func awaitHelpers(_ ids: [String]) {
+    mutating func awaitHelpers(_ ids: [String], at now: TurnMeter.Instant = .now) {
         helpers = ids.prefix(Self.helperLimit).map { id in helpers.first { $0.id == id } ?? AgentHelper(id: id) }
         activity = nil
-        keepApprovals(askers)
+        keepApprovals(askers, at: now)
         isAwaitingHelpers = true
     }
 
-    /// A new prompt while subagents work in the background leaves them at it, their requests open.
-    mutating func takeHelpers(from earlier: AgentSession) {
+    /// A new prompt while subagents work in the background leaves them at it, their requests open. The
+    /// turn they belong to has not ended, so its time goes on.
+    mutating func takeHelpers(from earlier: AgentSession, at now: TurnMeter.Instant = .now) {
         helpers = earlier.helpers
-        keepApprovals(earlier.askers)
+        meter = earlier.meter
+        keepApprovals(earlier.askers, at: now)
     }
 
-    private mutating func keepApprovals(_ open: [String: [String]]) {
+    private mutating func keepApprovals(_ open: [String: [String]], at now: TurnMeter.Instant) {
         askers = open.filter { asker, _ in helpers.contains { $0.id == asker } }
+        meter.keep(askers, at: now)
         state = askers.isEmpty ? .working : .askedForApproval
     }
 

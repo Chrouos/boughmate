@@ -218,6 +218,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         return animal
     }
 
+    /// Times the turns. It stands still while the Mac sleeps.
+    var turnClock: () -> TurnMeter.Instant = { .now }
+
     /// Finished turns by project, which make its level. Keyed by a hash, so no project name is saved.
     private lazy var questWins = defaults.dictionary(forKey: "quest.wins") as? [String: Int] ?? [:]
     /// The finished turns saved for a project, or nil when the session names none.
@@ -228,7 +231,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// A turn that really finished: its monster is beaten, its project one turn further, and its
     /// animal goes home to rest.
     private func win(_ finished: AgentSession) {
-        let foe = foe(of: finished)
+        let foe = foe(of: finished), time = finished.meter.finished(at: turnClock())
         var session = finished
         session.lastEvent = .now
         session.isAwaitingHelpers = false
@@ -247,7 +250,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             for key in agentSessions.keys where session.leveledUp && agentSessions[key]?.project == project {
                 agentSessions[key]?.level = session.level
             }
-            questLog.record(project, animal: session.animal, from: before ?? 1, level: session.level ?? 1)
+            questLog.record(project, animal: session.animal, from: before ?? 1, level: session.level ?? 1, time: time)
             defaults.set(try? JSONEncoder().encode(questLog), forKey: "quest.log")
         }
         wins.append(QuestWin(session: session, foe: foe, at: .now))
@@ -302,7 +305,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let seat = isThinking(session) ? questPlace(of: session.id).flatMap { $0.role == .thinker ? $0.spot : nil } : nil
         // The first tool can come before it has sat down.
         let spot = seat.map { session.walk(to: $0)?.spot(at: .now) ?? $0 }
-        session.apply(report.step)
+        let now = turnClock()
+        session.apply(report.step, at: now)
+        // While the notch holds a request, whoever asked can only be on a call made beside it.
+        if case .using(_, let helper) = report.step, pendingApprovals[report.session]?.asker != helper ?? "" {
+            session.meter.stepped(helper ?? "", at: now)
+        }
         if let spot, !isThinking(session) { session.departure = AgentSession.Departure(from: spot, at: .now) }
         if !showsAgentActivity { session.hideActivity() }
         session.lastEvent = .now
@@ -485,6 +493,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func answerApproval(session key: String, allow: Bool) {
         guard let pending = pendingApprovals.removeValue(forKey: key) else { return }
+        agentSessions[key]?.meter.waited(pending.asker, pending.call, until: turnClock())
         approvalServer?.reply(pending.connection, allow ? .allow : .deny)
         settleAnsweredApproval(session: key, answering: pending)
     }
@@ -520,7 +529,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// `pending` is the request just answered, unless the session's own step already settled it.
     private func settleAnsweredApproval(session key: String, answering pending: PendingApproval? = nil) {
         if var session = agentSessions[key] {
-            if let pending { session.answer(asker: pending.asker, call: pending.call) }
+            if let pending { session.answer(asker: pending.asker, call: pending.call, at: turnClock()) }
             session.lastEvent = .now
             agentSessions[key] = session
             // Another request of the session still waits in the agent's window.
@@ -538,8 +547,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if answered {
             settleAnsweredApproval(session: key, answering: pending)
         } else {
+            timeHandedOver(pending, session: key)
             refreshNotice()
         }
+    }
+
+    /// Codex asks in its own window only once the notch lets go, so nobody can have answered before.
+    /// Claude Code asks in both at once, and tells of an answer only when the call has its result.
+    private func timeHandedOver(_ pending: PendingApproval, session key: String) {
+        guard pending.handsOver else { return }
+        agentSessions[key]?.meter.waited(pending.asker, pending.call, until: turnClock())
     }
 
     /// A request whose notice was closed or pushed out has no card left to answer it.
@@ -550,6 +567,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func passPendingApproval(session key: String) {
         guard let pending = pendingApprovals.removeValue(forKey: key) else { return }
+        timeHandedOver(pending, session: key)
         approvalServer?.reply(pending.connection, .pass)
     }
     @Published private(set) var codexUsage = CodexUsage.State.idle
@@ -810,13 +828,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let appID = info["app"].flatMap { AgentApp.isValid($0) ? $0 : nil }
         var keepsApproval = false
         if let session = info["session"], !session.isEmpty, session.utf8.count <= 256 {
-            let key = source.rawValue + ":" + session
+            let key = source.rawValue + ":" + session, now = turnClock()
             switch rawKind {
             case "UserPromptSubmit":
                 var session = AgentSession(id: key, source: source, project: project, appID: appID,
-                                           state: .working, started: .now, lastEvent: .now)
-                // A new prompt while subagents work in the background leaves them at it.
-                if let earlier = agentSessions[key], earlier.isAwaitingHelpers { session.takeHelpers(from: earlier) }
+                                           state: .working, started: .now, lastEvent: .now, meter: TurnMeter(at: now))
+                // A new prompt while subagents work in the background leaves them at it. One over a turn that
+                // is still open says nothing of when that turn stopped, so its time is measured from here.
+                if let earlier = agentSessions[key], earlier.isAwaitingHelpers { session.takeHelpers(from: earlier, at: now) }
                 if let spot = departureSpot(of: key) {
                     session.departure = AgentSession.Departure(from: spot, at: .now)
                 } else {
@@ -832,10 +851,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 // A turn that began before Boughmate opened is still under way.
                 var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project,
                                                                  animal: animal(for: project ?? key), appID: appID,
-                                                                 state: .working, started: .now, lastEvent: .now)
+                                                                 state: .working, started: .now, lastEvent: .now,
+                                                                 meter: TurnMeter(at: now))
                 // The new request has yet to take the card from one the notch still holds.
                 asking.ask(helper: info["agent"], call: info["call"],
-                           besideOpen: pendingApprovals[key]?.asker == info["agent"] ?? "")
+                           besideOpen: pendingApprovals[key]?.asker == info["agent"] ?? "", at: now)
                 asking.lastEvent = .now
                 asking.project = project ?? asking.project
                 asking.appID = appID ?? asking.appID
@@ -846,7 +866,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             case "Stop", "Interrupt", "StopFailure", "SessionEnd":
                 let helpers = (info["helpers"] ?? "").split(separator: ",").map(String.init)
                 if rawKind == "Stop", !helpers.isEmpty, var session = agentSessions[key] {
-                    session.awaitHelpers(helpers)
+                    session.awaitHelpers(helpers, at: now)
                     session.lastEvent = .now
                     agentSessions[key] = session
                 } else {
@@ -869,7 +889,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 keepsApproval = true
             } else if rawKind != "PermissionRequest" {
                 passPendingApproval(session: key)
-                agentSessions[key]?.settleApprovals()
+                agentSessions[key]?.settleApprovals(at: now)
                 if notices.settleApproval(session: key) { refreshNotice() }
             }
         }

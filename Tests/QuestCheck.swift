@@ -11,6 +11,9 @@ enum QuestCheck {
         places()
         animals()
         levels()
+        times()
+        await turnTimes()
+        weeks()
         turnEnds()
         approvals()
         wins()
@@ -225,10 +228,10 @@ enum QuestCheck {
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: monday)! }
         var log = QuestLog()
         precondition(log.shown(at: monday, calendar: calendar) == nil)
-        log.record("a", animal: "campFox", from: 1, level: 2, at: monday, calendar: calendar)
-        for _ in 0..<2 { log.record("b", animal: "napBear", from: 2, level: 2, at: day(6), calendar: calendar) }
-        log.record("a", animal: "campFox", from: 2, level: 3, at: day(2), calendar: calendar)
-        log.record("b", animal: "napBear", from: 2, level: 3, at: day(6), calendar: calendar)
+        log.record("a", animal: "campFox", from: 1, level: 2, time: TurnTime(), at: monday, calendar: calendar)
+        for _ in 0..<2 { log.record("b", animal: "napBear", from: 2, level: 2, time: TurnTime(), at: day(6), calendar: calendar) }
+        log.record("a", animal: "campFox", from: 2, level: 3, time: TurnTime(), at: day(2), calendar: calendar)
+        log.record("b", animal: "napBear", from: 2, level: 3, time: TurnTime(), at: day(6), calendar: calendar)
         let week = log.shown(at: day(6), calendar: calendar)
         var abroad = calendar
         abroad.timeZone = TimeZone(identifier: "Europe/Paris")!
@@ -237,11 +240,247 @@ enum QuestCheck {
         precondition(week?.week.projects["a"]?.from == 1 && week?.week.projects["a"]?.level == 3, "a week keeps the level it began with")
         precondition(log.shown(at: day(7), calendar: calendar)?.isLast == true, "last week shows until this one has a turn")
         precondition(log.shown(at: day(14), calendar: calendar) == nil, "and is gone the week after")
-        log.record("c", animal: "campFox", from: 1, level: 2, at: day(8), calendar: calendar)
+        log.record("c", animal: "campFox", from: 1, level: 2, time: TurnTime(), at: day(8), calendar: calendar)
         precondition(log.shown(at: day(8), calendar: calendar)?.week.ranked.map(\.name) == ["c"])
         let saved = try! JSONDecoder().decode(QuestLog.self, from: JSONEncoder().encode(log))
         precondition(saved == log)
         precondition((0..<12).compactMap { QuestEvent.roll($0) }.count == QuestEvent.allCases.count)
+    }
+
+    /// One turn, with every moment given in seconds from its start.
+    private struct Turn {
+        private let start = SuspendingClock.now
+        var session: AgentSession
+
+        init(_ source: NotchNotice.Source = .claude) {
+            session = AgentSession(id: source.rawValue + ":t", source: source, state: .working, started: .now, lastEvent: .now,
+                                   meter: TurnMeter(at: start))
+        }
+
+        private func at(_ second: Double) -> TurnMeter.Instant { start.advanced(by: .seconds(second)) }
+        mutating func ask(_ second: Double, _ call: String = "make", by helper: String? = nil, besideOpen: Bool = false) {
+            session.ask(helper: helper, call: call, besideOpen: besideOpen, at: at(second))
+        }
+        mutating func answerInNotch(_ second: Double, _ call: String = "make", by helper: String? = nil) {
+            session.meter.waited(helper ?? "", call, until: at(second))
+            session.answer(asker: helper ?? "", call: call, at: at(second))
+        }
+        mutating func apply(_ second: Double, _ step: AgentReport.Step) { session.apply(step, at: at(second)) }
+        mutating func goOn(_ second: Double, by helper: String? = nil) { session.meter.stepped(helper ?? "", at: at(second)) }
+        /// Working, waiting and untimed seconds.
+        func ends(_ second: Double) -> [Double] {
+            let time = session.meter.finished(at: at(second))
+            return [time.working, time.waiting, time.untimed]
+        }
+    }
+
+    /// What of a turn is work, what is waiting, and what nobody can tell.
+    private static func times() {
+        precondition(Turn().ends(100) == [100, 0, 0])
+        var one = Turn()
+        one.ask(10)
+        precondition(one.ends(35) == [10, 0, 25], "a turn that ends with a request open says nothing of when it was answered")
+        one.answerInNotch(40)
+        precondition(one.ends(100) == [70, 30, 0], "waiting is not work")
+        one.ask(100)
+        one.answerInNotch(105)
+        precondition(one.ends(110) == [75, 35, 0], "and adds up over the turn")
+
+        // Several open at once count once, whichever is answered first.
+        for (first, second) in [("a", "b"), ("b", "a")] {
+            var both = Turn()
+            both.ask(10, by: "a")
+            both.ask(20, by: "b")
+            both.answerInNotch(30, by: first)
+            both.answerInNotch(50, by: second)
+            precondition(both.ends(60) == [20, 40, 0], "\(first) before \(second)")
+        }
+        var side = Turn()
+        side.ask(0, "x")
+        side.ask(5, "y", besideOpen: true)
+        side.answerInNotch(20, "y")
+        side.answerInNotch(30, "x")
+        precondition(side.ends(30) == [0, 30, 0], "nor do two calls of one agent count twice")
+
+        // Answered in the agent's window: the result comes after the command has run, for ten minutes here.
+        var elsewhere = Turn()
+        elsewhere.ask(10)
+        elsewhere.apply(620, .resolved(helper: nil, call: nil))
+        precondition(elsewhere.ends(700) == [90, 0, 610], "a long command is not a long wait, and a long wait is not work")
+        // Beside it one was answered in the notch, so for those seconds someone certainly waited.
+        var mixed = Turn()
+        mixed.ask(0, by: "a")
+        mixed.ask(10, by: "b")
+        mixed.answerInNotch(20, by: "b")
+        mixed.apply(100, .resolved(helper: "a", call: nil))
+        precondition(mixed.ends(100) == [0, 10, 90])
+
+        // Codex takes over after a minute. A refusal there sends nothing; the next step shows it is over.
+        var refused = Turn(.codex)
+        refused.ask(0, by: "h")
+        refused.goOn(9, by: "h")
+        refused.goOn(50)
+        precondition(refused.ends(50) == [0, 0, 50], "a call made beside the request, or another agent's step, does not answer it")
+        refused.goOn(100, by: "h")
+        precondition(refused.session.state == .askedForApproval && refused.ends(400) == [300, 0, 100], "its own later step does, and work goes on")
+        // The same command asked for again is a new request, not the old one still open.
+        refused.ask(400, by: "h")
+        refused.answerInNotch(420, by: "h")
+        precondition(refused.ends(420) == [300, 20, 100])
+        var again = Turn(.codex)
+        again.ask(0)
+        again.ask(200)
+        again.answerInNotch(230)
+        precondition(again.ends(230) == [0, 30, 200])
+
+        // A subagent that goes takes its request along; so does the agent's own, once the turn is over.
+        var party = Turn()
+        party.apply(0, .helperStarted(id: "h", name: nil))
+        party.ask(10, by: "h")
+        party.apply(40, .helperStopped(id: "h"))
+        precondition(party.ends(60) == [30, 0, 30])
+    }
+
+    /// The same through the controller, from the events the hooks send to the log.
+    @MainActor
+    private static func turnTimes() async {
+        let quest = Quest(), controller = quest.controller
+        defer { quest.forget() }
+        controller.approvalHookWaits = { _ in true }
+        controller.claudeNoticesEnabled = true
+        controller.codexNoticesEnabled = true
+        controller.quietInMeetings = false
+        let start = SuspendingClock.now
+        var second = 0.0
+        controller.turnClock = { start.advanced(by: .seconds(second)) }
+        func time(_ project: String) -> [Double]? {
+            controller.questLog.shown()?.week.projects[project]?.time.map { [$0.working, $0.waiting, $0.untimed] }
+        }
+
+        // The date moves on and the turn's clock stands still, as while the Mac sleeps.
+        quest.send("UserPromptSubmit", "sleep")
+        second = 5
+        try? await Task.sleep(for: .milliseconds(120))
+        quest.send("Stop", "sleep")
+        precondition(time("sleep") == [5, 0, 0], "sleep is neither work nor waiting")
+
+        second = 0
+        quest.send("UserPromptSubmit", "notch")
+        second = 20; quest.ask("notch")
+        second = 25; quest.edit("notch")
+        second = 50; quest.edit("notch")
+        second = 80; controller.answerApproval(session: "claude:notch", allow: true)
+        second = 100; quest.send("Stop", "notch")
+        precondition(time("notch") == [40, 60, 0], "a step while the notch holds the request does not answer it")
+
+        // Only finished turns count, so the times go with the number of turns.
+        for end in ["Interrupt", "StopFailure", "SessionEnd"] {
+            quest.send("UserPromptSubmit", "notch")
+            second += 50
+            quest.send(end, "notch")
+        }
+        precondition(time("notch") == [40, 60, 0] && controller.questLog.shown()?.week.projects["notch"]?.wins == 1)
+        second = 0; quest.send("UserPromptSubmit", "notch")
+        second = 7; quest.send("Stop", "notch")
+        precondition(time("notch") == [47, 60, 0], "a project's turns add up")
+
+        // Answered in the terminal, which only the result tells.
+        second = 0; quest.send("UserPromptSubmit", "terminal")
+        second = 10; quest.ask("terminal")
+        second = 300; quest.step("terminal", .resolved(helper: nil, call: nil))
+        second = 310; quest.send("Stop", "terminal")
+        precondition(time("terminal") == [20, 0, 290])
+
+        // The terminal has the question too, so leaving the notch says nothing of when it was answered there.
+        second = 0; quest.send("UserPromptSubmit", "closed")
+        second = 10; quest.ask("closed")
+        second = 60; controller.dismissNotice()
+        precondition(controller.pendingApprovals.isEmpty)
+        second = 100; quest.step("closed", .resolved(helper: nil, call: nil))
+        quest.send("Stop", "closed")
+        precondition(time("closed") == [10, 0, 90])
+
+        // Boughmate was opened in the middle, and Codex asked first. It waits for the notch until it is let go.
+        second = 0; quest.ask("codex", .codex)
+        second = 45; controller.approvesInNotch = false
+        controller.approvesInNotch = true
+        second = 90
+        controller.receiveReport(AgentReport(session: "codex:codex", step: .using(AgentActivity(kind: .edit, object: "a")!, helper: nil)))
+        second = 200
+        controller.handleAgentEvent(["kind": "Stop", "source": "codex", "session": "codex", "project": "codex"])
+        precondition(time("codex") == [110, 45, 45], "certain until the hand-over, unknown until the next step")
+
+        // The reply is not the end while a subagent is out, and a new prompt does not start the time anew.
+        second = 0; quest.send("UserPromptSubmit", "party")
+        quest.step("party", .helperStarted(id: "h", name: nil))
+        second = 50; quest.ask("party", agent: "h")
+        second = 100; quest.send("Stop", "party", helpers: "h")
+        precondition(time("party") == nil)
+        second = 200; quest.send("UserPromptSubmit", "party")
+        second = 250; controller.answerApproval(session: "claude:party", allow: true)
+        second = 300; quest.step("party", .helperStopped(id: "h"))
+        second = 400; quest.send("Stop", "party")
+        precondition(time("party") == [200, 200, 0] && controller.questLog.shown()?.week.projects["party"]?.wins == 1)
+
+        // Nobody knows when a turn without an end stopped.
+        second = 0; quest.send("UserPromptSubmit", "lost")
+        second = 9000; quest.send("UserPromptSubmit", "lost")
+        second = 9060; quest.send("Stop", "lost")
+        precondition(time("lost") == [60, 0, 0])
+
+        let week = controller.questLog.shown()!.week
+        precondition(week.time == week.chart().compactMap(\.time).reduce(TurnTime(), +) && week.chart().filter { $0.time != nil }.map(\.isToday) == [true],
+                     "all of it finished today")
+        let reopened = Quest(suite: quest.suite).controller
+        precondition(reopened.questLog == controller.questLog, "the times outlive the app")
+    }
+
+    /// The day and the week a turn finished in, whatever day the week begins with.
+    private static func weeks() {
+        func date(_ day: Int, _ hour: Int, _ minute: Int, _ calendar: Calendar) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+        }
+        func work(_ minutes: Double) -> TurnTime { TurnTime(working: minutes * 60) }
+        func minutes(_ days: [QuestLog.Day]) -> [Double?] { days.map { $0.time.map { $0.working / 60 } } }
+        var monday = Calendar(identifier: .gregorian)
+        monday.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        monday.firstWeekday = 2
+        var sunday = monday
+        sunday.firstWeekday = 1
+
+        // Wednesday 23, Saturday 26 to Sunday 27 across midnight, and Monday 28.
+        func log(_ calendar: Calendar, through last: Date) -> QuestLog {
+            var log = QuestLog()
+            for (at, time) in [(date(23, 9, 0, calendar), 30.0), (date(23, 23, 59, calendar), 15), (date(26, 23, 59, calendar), 20),
+                               (date(27, 0, 1, calendar), 40), (date(28, 0, 1, calendar), 5)] where at <= last {
+                log.record("a", animal: "campFox", from: 1, level: 2, time: work(time), at: at, calendar: calendar)
+            }
+            return log
+        }
+        let sundayNight = date(27, 23, 0, monday), first = log(monday, through: sundayNight).shown(at: sundayNight, calendar: monday)!
+        precondition(minutes(first.week.chart(at: sundayNight, calendar: monday)) == [nil, nil, 45, nil, nil, 20, 40] && first.week.time == work(105))
+        precondition(first.week.chart(at: sundayNight, calendar: monday).map(\.isToday) == [false, false, false, false, false, false, true])
+        let other = log(sunday, through: sundayNight).shown(at: sundayNight, calendar: sunday)!
+        precondition(minutes(other.week.chart(at: sundayNight, calendar: sunday)) == [40, nil, nil, nil, nil, nil, nil] && other.week.time == work(40),
+                     "a week from Sunday begins anew at that midnight")
+        precondition(other.week.chart(at: sundayNight, calendar: sunday)[0].isToday)
+
+        // On Monday last week still shows, with no day of it today, until the new one has a turn.
+        let mondayNoon = date(28, 12, 0, monday), last = log(monday, through: sundayNight).shown(at: mondayNoon, calendar: monday)!
+        precondition(last.isLast && last.week.time == work(105) && !last.week.chart(at: mondayNoon, calendar: monday).contains { $0.isToday })
+        let new = log(monday, through: mondayNoon).shown(at: mondayNoon, calendar: monday)!
+        precondition(!new.isLast && new.week.time == work(5) && minutes(new.week.chart(at: mondayNoon, calendar: monday)) == [5, nil, nil, nil, nil, nil, nil])
+
+        // As a version without times saved it: the turns are there and nobody claims to know how long they took.
+        let start = monday.dateInterval(of: .weekOfYear, for: mondayNoon)!.start.timeIntervalSinceReferenceDate
+        let saved = #"{"latest":{"start":\#(start),"projects":{"a":{"wins":3,"from":1,"level":2,"animal":"campFox"},"b":{"wins":1,"from":1,"level":2,"animal":"napBear"}}}}"#
+        var old = try! JSONDecoder().decode(QuestLog.self, from: Data(saved.utf8))
+        let before = old.shown(at: mondayNoon, calendar: monday)!.week
+        precondition(before.wins == 4 && before.time == nil && before.chart(at: mondayNoon, calendar: monday).allSatisfy { $0.time == nil })
+        old.record("a", animal: "campFox", from: 2, level: 3, time: work(12), at: mondayNoon, calendar: monday)
+        let after = old.shown(at: mondayNoon, calendar: monday)!.week
+        precondition(after.wins == 5 && after.time == work(12) && after.projects["b"]?.time == nil, "the count goes on, and only what was timed has a time")
+        precondition(try! JSONDecoder().decode(QuestLog.self, from: JSONEncoder().encode(old)) == old)
     }
 
     private static func animals() {
@@ -368,6 +607,14 @@ enum QuestCheck {
             controller.receiveReport(AgentReport(session: "claude:" + session, step: step))
         }
         func edit(_ session: String) { step(session, .using(AgentActivity(kind: .edit, object: "a.swift")!, helper: nil)) }
+        /// A request the notch holds, with its buttons.
+        func ask(_ session: String, _ source: NotchNotice.Source = .claude, agent: String? = nil, call: String = "make") {
+            var info = ["kind": "PermissionRequest", "source": source.rawValue, "session": session, "project": session, "id": "\(session):\(call)", "call": call]
+            info["agent"] = agent
+            controller.receiveApproval(ApprovalServer.Incoming(connection: Int.random(in: 1...1 << 40), info: info,
+                                                               request: AgentApproval.Request(tool: "Bash", summary: call), wait: 60))
+            precondition(controller.pendingApprovals[source.rawValue + ":" + session] != nil, "the notch holds it")
+        }
         func finish(_ sessions: String...) {
             for session in sessions { send("UserPromptSubmit", session); edit(session) }
             for session in sessions { send("Stop", session) }
