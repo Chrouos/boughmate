@@ -171,6 +171,8 @@ enum QuestMotionPreview {
             if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
             take()
             hold(root, at: moment)
+            // Holding the clock lets the window lay out what changed, which can take the layer back.
+            if layer.superlayer !== root { take(); hold(root, at: moment) }
             renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
             renderer.addUpdate(renderer.bounds)
             renderer.render()
