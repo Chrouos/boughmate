@@ -48,6 +48,7 @@ enum MotionCheck {
         try? await Task.sleep(for: .milliseconds(75))
         let tabMiddle = panel.frame
         try? await Task.sleep(for: .milliseconds(350))
+        print("tab resize \(tabStart) -> \(tabMiddle) -> \(panel.frame), target \(tabTarget)")
         let tabResizeIsSmooth = tabTarget != end.size && tabStart.size != tabTarget &&
             tabMiddle.height > end.height && tabMiddle.height < tabTarget.height &&
             panel.frame.size == tabTarget && !controller.isResizingForToggle &&
@@ -88,7 +89,12 @@ enum MotionCheck {
         controller.selectedTab = .status
         let tabResizeWithoutMotion = panel.frame.size == controller.shapeSize && !controller.isResizingForToggle
         panel.orderOut(nil)
-        if !bounded || !anchored || !tabResizeIsSmooth || !tabResizeRetargets || !tabResizeWithoutMotion || !reversed || !resizeSettled || !contentMatches ||
-            !hidContentDuringResize || !revealedContent || controller.isResizingForToggle { exit(1) }
+        let failed = [
+            "bounded": bounded, "anchored": anchored, "tabResizeIsSmooth": tabResizeIsSmooth, "tabResizeRetargets": tabResizeRetargets,
+            "tabResizeWithoutMotion": tabResizeWithoutMotion, "reversed": reversed, "resizeSettled": resizeSettled,
+            "contentMatches": contentMatches, "hidContentDuringResize": hidContentDuringResize, "revealedContent": revealedContent,
+            "settled": !controller.isResizingForToggle
+        ].filter { !$0.value }.keys.sorted()
+        if !failed.isEmpty { print("FAIL \(failed.joined(separator: ", "))"); exit(1) }
     }
 }
