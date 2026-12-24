@@ -200,7 +200,7 @@ struct NotchQuestView: View {
                     if let win {
                         standing(session.animal, pose: .celebrating, size: place.size,
                                  motion: .triumph(place.size, jump: place.size * 0.34, home: Self.way(to: .tent, from: place),
-                                                  scale: QuestLayout.bedSize / place.size, rests: controller.wins.last == win, win: win))
+                                                  scale: QuestLayout.bedSize / place.size, rests: controller.restingAgents.last?.id == win.id, win: win))
                     } else if isAsking || session.isAwaitingHelpers {
                         animal(session, size: place.size)
                     } else {

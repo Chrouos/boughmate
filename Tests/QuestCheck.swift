@@ -441,12 +441,12 @@ enum QuestCheck {
                      "a winner makes room for whoever asks, before anyone at work does")
     }
 
-    /// Nobody has to ask: a celebration ends by itself, and one that starts later ends later.
+    /// Nobody has to ask: celebrations end by themselves, together, so none moves another's place.
     @MainActor
     private static func winsEnd() async {
-        let quest = Quest(saved: ["quest.wins": ["a", "b"].reduce(into: [String: Int]()) { $0[QuestLevel.key($1)] = 1 }]), controller = quest.controller
+        let quest = Quest(saved: ["quest.wins": [QuestLevel.key("b"): 1]]), controller = quest.controller
         defer { quest.forget() }
-        // Every change is noted, so a slow machine cannot miss the moment only one is left.
+        // Every change is noted, so a slow machine cannot miss a moment with only one left.
         var changes: [(wins: [QuestWin], at: Date)] = []
         let watch = controller.$wins.sink { changes.append(($0, .now)) }
         defer { watch.cancel() }
@@ -456,9 +456,11 @@ enum QuestCheck {
         quest.finish("b")
         let second = controller.wins[1]
         while !controller.wins.isEmpty, Date.now < second.ends.addingTimeInterval(20) { try? await Task.sleep(for: .milliseconds(50)) }
+        // The first gained a level and celebrates longer, so the last to finish is not the last to end.
+        precondition(first.ends > second.ends)
         let left = changes.drop { $0.wins.count < 2 }.dropFirst()
-        precondition(left.map { $0.wins.map(\.id) } == [["claude:b"], []], "the first ends and leaves the second")
-        precondition(left.first!.at >= first.ends && left.last!.at >= second.ends, "each in its own time")
+        precondition(left.map { $0.wins.map(\.id) } == [[]], "both stay until neither celebrates")
+        precondition(left.first!.at >= first.ends)
         precondition(controller.wins.isEmpty && controller.sleeper?.id == "claude:b")
     }
 

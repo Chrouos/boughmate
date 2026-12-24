@@ -133,8 +133,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             updatePetMood()
         }
     }
-    /// Turns that just finished, the latest last, each for as long as its monster falls and its
-    /// animal goes home. Several can finish at once, and each keeps its own time.
+    /// Turns that just finished, the latest last, while their monsters fall and their animals go
+    /// home. Several can finish close together; all stay until the last is over, since one leaving
+    /// early would pull the others out of place.
     @Published private(set) var wins: [QuestWin] = [] {
         didSet {
             guard oldValue.isEmpty != wins.isEmpty, agentSessions.isEmpty, compactAgentsEnabled else { return }
@@ -145,14 +146,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var levelUp: AgentSession? { wins.last { $0.session.leveledUp }?.session }
     private var winEnd: Task<Void, Never>?
 
-    /// Drops the celebrations that are over, then waits for the next one to end.
+    /// Drops the celebrations once all are over, or waits until they are.
     func expireWins(now: Date = .now) {
         winEnd?.cancel()
         winEnd = nil
-        if wins.contains(where: { $0.ends <= now }) { wins.removeAll { $0.ends <= now } }
-        guard let next = wins.map(\.ends).min() else { return }
+        guard let last = wins.map(\.ends).max() else { return }
+        if last <= now { return wins.removeAll() }
         winEnd = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(max(0.01, next.timeIntervalSinceNow))) } catch { return }
+            do { try await Task.sleep(for: .seconds(max(0.01, last.timeIntervalSinceNow))) } catch { return }
             self?.expireWins()
         }
     }
