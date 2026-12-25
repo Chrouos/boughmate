@@ -59,9 +59,9 @@ struct AgentSession: Equatable, Identifiable {
     var isAwaitingHelpers = false
     /// What the hooks call the turn, or nil if they did not say.
     private(set) var turn: String?
-    private var formerTurn: String?
+    private(set) var formerTurn: String?
     /// The agent has replied, with subagents still out. They wake it with a prompt that has a new name for the turn.
-    private var hasReplied = false
+    private(set) var hasReplied = false
     /// Nothing is known of the agent itself: a subagent asked after its turn had ended.
     var isOnlyHelpers = false
     /// Whoever was left has come back.
