@@ -158,9 +158,6 @@ struct BelowNotchLyricsView: View {
 struct NotchView: View {
     @ObservedObject var controller: NotchController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private typealias SeenState = State<Int?>
-    /// The connection of the last request whose end has been on screen.
-    @SeenState private var seenApproval: Int?
 
     // Spelled out for the CI toolchain, like the other views with private state.
     init(controller: NotchController) { self.controller = controller }
@@ -353,7 +350,8 @@ struct NotchView: View {
                 let pending = controller.closingNotice == nil ? controller.visiblePendingApproval : nil
                 Group {
                     if let pending {
-                        approvalCard(notice, pending)
+                        ApprovalCard(controller: controller, notice: notice, pending: pending,
+                                     maxWidth: max(0, controller.shapeSize.width - controller.compactDiscSpace))
                     } else {
                         noticeBanner(notice)
                     }
@@ -427,7 +425,7 @@ struct NotchView: View {
     }
 
     private func noticeBadge(_ notice: NotchNotice, size: CGSize, rowHeight: CGFloat) -> some View {
-        let title = noticeTitle(notice)
+        let title = notice.fullTitle(in: language)
         return Button(action: controller.openNotice) {
             noticeEnvelope(height: size.height)
                 .frame(width: size.width, height: size.height)
@@ -451,7 +449,7 @@ struct NotchView: View {
             .overlay(alignment: .topTrailing) {
                 if controller.notices.waiting.count > 0 {
                     // A dot says more notices wait behind this one; the banner gives the count.
-                    Circle().fill(noticeTint(.approval))
+                    Circle().fill(NotchNotice.Kind.approval.tint)
                         .frame(width: max(4, height * 0.18), height: max(4, height * 0.18))
                         .offset(x: height * 0.12, y: -height * 0.06)
                 }
@@ -460,10 +458,6 @@ struct NotchView: View {
     }
 
     /// The notice's title with its project, as read aloud and in the summary.
-    private func noticeTitle(_ notice: NotchNotice) -> String {
-        [notice.title(in: language), notice.project].compactMap { $0 }.joined(separator: " · ")
-    }
-
     private var waitingDescription: String? {
         let count = controller.notices.waiting.count
         return count > 0 ? language.format("還有 %@ 則通知", "\(count)") : nil
@@ -482,18 +476,6 @@ struct NotchView: View {
         case .approval: "exclamationmark"
         case .reply: "checkmark"
         case .quotaReset: "arrow.clockwise"
-        }
-    }
-
-    private func noticeTint(_ kind: NotchNotice.Kind) -> Color {
-        kind == .approval ? Color(red: 1, green: 0.84, blue: 0.3) : Color(red: 0.54, green: 0.92, blue: 0.72)
-    }
-
-    /// Each agent keeps its own colour; the status dot carries approval versus reply.
-    private func sourceTint(_ source: NotchNotice.Source) -> Color {
-        switch source {
-        case .codex: Color(red: 0.62, green: 0.74, blue: 1)
-        case .claude: Color(red: 0.89, green: 0.52, blue: 0.38)
         }
     }
 
@@ -547,8 +529,8 @@ struct NotchView: View {
     }
 
     private func noticeBanner(_ notice: NotchNotice) -> some View {
-        let tint = sourceTint(notice.source)
-        let status = noticeTint(notice.kind)
+        let tint = notice.source.tint
+        let status = notice.kind.tint
         let height = controller.noticeBannerHeight
         let scale = controller.noticeBannerScale
         let app = AgentApp.running(notice.appID)
@@ -565,11 +547,11 @@ struct NotchView: View {
             }
             .buttonStyle(.plain)
             .help(language.text("收回通知"))
-            .accessibilityLabel(noticeTitle(notice))
+            .accessibilityLabel(notice.fullTitle(in: language))
             .accessibilityValue(waitingDescription ?? "")
             .accessibilityHint(language.text("收回通知"))
             if let app {
-                agentAppButton(app, size: 22 * scale) {
+                AgentAppButton(app: app, size: 22 * scale, language: language) {
                     controller.switchToAgent(appID: notice.appID, dismissing: notice)
                 }
             }
@@ -588,150 +570,6 @@ struct NotchView: View {
         .shadow(color: tint.opacity(0.35), radius: 6 * scale, y: 1)
         .contentShape(Capsule())
         .environment(\.locale, language.locale)
-    }
-
-    private func approvalHeader(_ notice: NotchNotice, _ pending: PendingApproval, spellsOutCountdown: Bool) -> some View {
-        let tint = sourceTint(notice.source)
-        let scale = controller.approvalCardScale
-        return HStack(spacing: 7 * scale) {
-            Image(systemName: notice.source.icon)
-                .font(.system(size: 10 * scale, weight: .bold))
-                .foregroundStyle(tint)
-                .frame(width: 20 * scale, height: 20 * scale)
-                .background(tint.opacity(0.18), in: Circle())
-            (Text(verbatim: notice.source.name)
-                .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
-                .foregroundStyle(tint)
-            + Text(verbatim: " " + language.text("等待批准"))
-                .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white))
-                .layoutPriority(2)
-            if let project = notice.project {
-                Text(verbatim: project)
-                    .font(.system(size: 11 * scale, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .truncationMode(.middle)
-                    .help(project)
-            }
-            Spacer(minLength: 4 * scale)
-            if pending.handsOver {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let seconds = max(0, Int(pending.deadline.timeIntervalSince(context.date).rounded(.up)))
-                    let sentence = language.format("%@ 秒後交回終端機", "\(seconds)")
-                    Text(verbatim: spellsOutCountdown ? sentence : language.format("%@ 秒", "\(seconds)"))
-                        .font(.system(size: 10 * scale, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.5))
-                        .help(sentence)
-                        .accessibilityLabel(Text(verbatim: sentence))
-                }
-                .layoutPriority(1)
-            }
-        }
-    }
-
-    /// A request the notch can answer: who asks, what the call will do, and Allow or Deny. The
-    /// agent's app, or a plain button without one, hands the request back to the agent's window.
-    private func approvalCard(_ notice: NotchNotice, _ pending: PendingApproval) -> some View {
-        let tint = sourceTint(notice.source)
-        let scale = controller.approvalCardScale
-        let app = AgentApp.running(notice.appID)
-        let request = pending.request
-        // Allow stays off until the end of the request has been on screen.
-        let hasSeenAll = seenApproval == pending.connection
-        return VStack(alignment: .leading, spacing: 6 * scale) {
-            // Which project asks matters more than the countdown's wording, so that gives way first.
-            ViewThatFits(in: .horizontal) {
-                approvalHeader(notice, pending, spellsOutCountdown: true)
-                approvalHeader(notice, pending, spellsOutCountdown: false)
-            }
-            .lineLimit(1)
-            ApprovalRequestText(request: request, tint: tint, scale: scale) { seenApproval = pending.connection }
-                .id(pending.connection)
-                .frame(maxHeight: .infinity, alignment: .top)
-            HStack(spacing: 6 * scale) {
-                if let app {
-                    agentAppButton(app, size: 20 * scale) { controller.answerApprovalInAgent(notice) }
-                } else {
-                    approvalButton("交回終端機", symbol: "terminal", filled: false, scale: scale) {
-                        controller.answerApprovalInAgent(notice)
-                    }
-                }
-                Spacer(minLength: 4 * scale)
-                if !hasSeenAll {
-                    Label(language.text("往下捲看完整內容"), systemImage: "arrow.down")
-                        .font(.system(size: 10 * scale, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
-                }
-                approvalButton("拒絕", symbol: "xmark", filled: false, scale: scale) {
-                    controller.answerApprovalFromCard(notice, allow: false)
-                }
-                approvalButton("允許", symbol: "checkmark", filled: true, scale: scale) {
-                    controller.answerApprovalFromCard(notice, allow: true)
-                }
-                .disabled(!hasSeenAll)
-                .opacity(hasSeenAll ? 1 : 0.4)
-            }
-        }
-        .padding(.horizontal, 10 * scale)
-        .padding(.vertical, 8 * scale)
-        .frame(width: min(controller.approvalCardWidth,
-                          max(0, controller.shapeSize.width - controller.compactDiscSpace)),
-               height: controller.approvalCardHeight)
-        .background(.black, in: RoundedRectangle(cornerRadius: 16 * scale, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16 * scale, style: .continuous).strokeBorder(
-                LinearGradient(colors: [tint.opacity(0.9), noticeTint(.approval).opacity(0.7)],
-                               startPoint: .leading, endPoint: .trailing),
-                lineWidth: 1.2 * max(1, scale))
-            .allowsHitTesting(false)
-        }
-        .shadow(color: tint.opacity(0.35), radius: 6 * scale, y: 1)
-        .environment(\.locale, language.locale)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(noticeTitle(notice))
-    }
-
-    /// A word on a capsule, or only its symbol when the card is narrow.
-    private func approvalButton(_ title: String, symbol: String, filled: Bool, scale: CGFloat,
-                                action: @escaping () -> Void) -> some View {
-        let allow = Color(red: 0.54, green: 0.92, blue: 0.72)
-        return Button(action: action) {
-            ViewThatFits(in: .horizontal) {
-                Label(language.text(title), systemImage: symbol)
-                Image(systemName: symbol)
-            }
-            .font(.system(size: 11 * scale, weight: .bold, design: .rounded))
-            .foregroundStyle(filled ? AnyShapeStyle(.black) : AnyShapeStyle(.white))
-            .lineLimit(1)
-            .padding(.horizontal, 10 * scale)
-            .frame(height: 22 * scale)
-            .background(filled ? AnyShapeStyle(allow.gradient) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .hoverHighlight(Capsule())
-        .help(language.text(title))
-        .accessibilityLabel(language.text(title))
-    }
-
-    /// The app the agent runs in, by its own icon, so one click goes back to answer it.
-    private func agentAppButton(_ app: NSRunningApplication, size: CGFloat, action: @escaping () -> Void) -> some View {
-        let name = app.localizedName ?? app.bundleIdentifier ?? ""
-        return Button(action: action) {
-            Group {
-                if let icon = app.icon {
-                    Image(nsImage: icon).resizable().interpolation(.high)
-                } else {
-                    Image(systemName: "macwindow").resizable().scaledToFit().padding(size * 0.2)
-                }
-            }
-            .frame(width: size, height: size)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(language.format("切換到 %@", name))
-        .accessibilityLabel(language.format("切換到 %@", name))
     }
 
     /// A meeting about to start, drawn like an agent's notice: its calendar's colour, the title,

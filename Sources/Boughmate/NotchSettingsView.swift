@@ -309,7 +309,7 @@ struct NotchSettingsView: View {
             Toggle(isOn: $controller.approvesInNotch) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("在瀏海批准或拒絕"))
-                    Text(tr("等待批准時，瀏海下方列出要執行的內容和「允許」「拒絕」按鈕。Claude Code 同時也會在終端機詢問；Codex 會先等 60 秒，沒人回答才交回終端機。會議中一律交回終端機。"))
+                    Text(tr("等待批准時，瀏海下方列出要執行的內容和「允許」「拒絕」按鈕。Claude Code 的提問和計畫也能在這裡回答。Claude Code 同時也會在終端機詢問；Codex 會先等 60 秒，沒人回答才交回終端機。會議中一律交回終端機。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

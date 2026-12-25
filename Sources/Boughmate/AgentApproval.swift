@@ -8,17 +8,39 @@ import Foundation
 /// running app over a socket only this user can reach, waits for Allow or Deny, and prints the
 /// agent's answer. Whenever there is no answer (the app is closed, the person is in a meeting,
 /// time ran out) it prints `{}`, so the agent asks in its own window as it always did. Nothing is
-/// ever allowed without a click.
+/// ever allowed without a click. Claude Code's questions and plans go the same way; `ApprovalForm`
+/// says what they hold and what goes back.
 ///
 /// Claude Code asks in its terminal while the hook waits and does not stop the hook when someone
 /// answers there, so the hook follows the session's transcript and leaves once the call has a
 /// result. Codex shows its own prompt only after the hook returns, so the hook hands over after a
 /// minute.
 enum AgentApproval {
-    enum Decision: String {
+    enum Decision: Equatable {
         case allow, deny
+        /// The options chosen for each question, by position.
+        case answer([[Int]])
         /// No answer from the notch: the agent asks in its own window.
         case pass
+
+        /// The line sent to the hook.
+        var message: [String: Any] {
+            switch self {
+            case .allow: ["decision": "allow"]
+            case .deny: ["decision": "deny"]
+            case .answer(let choices): ["decision": "answer", "choices": choices]
+            case .pass: ["decision": "pass"]
+            }
+        }
+
+        init(message: [String: Any]?) {
+            switch message?["decision"] as? String {
+            case "allow": self = .allow
+            case "deny": self = .deny
+            case "answer": self = (message?["choices"] as? [[Int]]).map(Decision.answer) ?? .pass
+            default: self = .pass
+            }
+        }
     }
 
     /// What the notch shows of a request.
@@ -31,6 +53,8 @@ enum AgentApproval {
         var detail: String?
         /// What would change in the files, as `RequestDiff` writes it.
         var diff: String?
+        /// Questions or a plan, which take more than Allow or Deny.
+        var form: ApprovalForm?
     }
 
     /// The hook's limit in the agent's settings, a little past the wait so the hook always answers.
@@ -39,22 +63,38 @@ enum AgentApproval {
     /// How long the notch keeps the buttons.
     static func waitLimit(for source: NotchNotice.Source) -> TimeInterval { source == .codex ? 60 : 590 }
 
-    /// These need more than yes or no, an answer to a question or a plan to accept, so they stay in the agent.
-    static let toolsAnsweredInAgent: Set<String> = ["AskUserQuestion", "ExitPlanMode"]
+    /// These need more than yes or no. One the notch cannot show as a form stays in the agent.
+    static let toolsWithForm: Set<String> = [ApprovalForm.questionTool, ApprovalForm.planTool]
 
     static let denialMessage = "The user denied this request from Boughmate."
+    /// The notch has no place to type, so Claude asks what is wrong with the plan.
+    static let planReturnMessage = "The user sent this plan back from Boughmate without saying why. Stay in plan mode, ask what they want to change, then revise the plan."
     /// A longer request goes back to the agent's window, so nobody allows one that was cut short.
     static let summaryLimit = 12_000
     static let detailLimit = 300
 
     /// The answer printed for the agent. Both agents read the same shape; Codex fails closed on
-    /// any field it does not know, so nothing else is added.
-    static func output(_ decision: Decision) -> Data {
-        var verdict: [String: Any] = [:]
-        switch decision {
-        case .pass: return Data("{}".utf8)
-        case .allow: verdict = ["behavior": "allow"]
-        case .deny: verdict = ["behavior": "deny", "message": denialMessage]
+    /// any field it does not know, so only Claude Code's questions and plans carry more.
+    /// `input` is the tool's own input, which Claude Code wants back with the answer.
+    static func output(_ decision: Decision, to form: ApprovalForm? = nil, input: [String: Any] = [:]) -> Data {
+        var verdict: [String: Any]
+        switch (form, decision) {
+        case (nil, .allow):
+            verdict = ["behavior": "allow"]
+        case (nil, .deny):
+            verdict = ["behavior": "deny", "message": denialMessage]
+        case (.questions(let questions), .answer(let choices)):
+            guard let answers = ApprovalForm.answers(choices, to: questions) else { return Data("{}".utf8) }
+            verdict = ["behavior": "allow", "updatedInput": input.merging(["answers": answers]) { $1 }]
+        case (.plan, .allow):
+            // Left alone, Claude Code returns to the mode it planned from, which can be one that edits
+            // files or runs anything without asking. This is its own "Yes, manually approve edits".
+            verdict = ["behavior": "allow", "updatedInput": input,
+                       "updatedPermissions": [["type": "setMode", "mode": "default", "destination": "session"]]]
+        case (.plan, .deny):
+            verdict = ["behavior": "deny", "message": planReturnMessage]
+        default:
+            return Data("{}".utf8)
         }
         let object: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": verdict]]
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -66,22 +106,29 @@ enum AgentApproval {
     }
 
     /// The request the notch can answer, or nil when it must stay in the agent.
-    static func request(from input: Data) -> Request? {
+    static func request(from input: Data, source: NotchNotice.Source = .claude) -> Request? {
         guard let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any],
-              let tool = object["tool_name"] as? String, !tool.isEmpty, tool.utf8.count <= 256,
-              !toolsAnsweredInAgent.contains(tool) else { return nil }
+              let tool = object["tool_name"] as? String, !tool.isEmpty, tool.utf8.count <= 256 else { return nil }
         let toolInput = object["tool_input"] as? [String: Any] ?? [:]
+        if toolsWithForm.contains(tool) {
+            guard source == .claude, let form = ApprovalForm(tool: tool, input: toolInput) else { return nil }
+            let request = Request(tool: tool, summary: form.summary, form: form)
+            return fits(request) ? request : nil
+        }
         let summary = summary(tool: tool, input: toolInput, cwd: object["cwd"] as? String)
         let diff = RequestDiff.text(tool: tool, input: toolInput) { shortPath($0, cwd: object["cwd"] as? String) }
-        guard fits(summary: summary, diff: diff) else { return nil }
+        guard fits(Request(tool: tool, summary: summary, diff: diff)) else { return nil }
         var detail = (toolInput["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         if detail?.isEmpty == true || detail == summary { detail = nil }
         return Request(tool: displayName(tool), summary: summary, detail: detail.map { clipped($0, to: detailLimit) }, diff: diff)
     }
 
-    static func fits(summary: String, diff: String?) -> Bool {
-        summary.utf8.count + (diff?.utf8.count ?? 0) <= summaryLimit
-            && (diff.map { RequestDiff.split($0).count } ?? 0) <= RequestDiff.lineLimit
+    static func fits(_ request: Request) -> Bool {
+        var size = request.summary.utf8.count + (request.diff?.utf8.count ?? 0)
+        if case .questions(let questions) = request.form {
+            size += questions.flatMap(\.options).map { $0.label.utf8.count + $0.detail.utf8.count }.reduce(0, +)
+        }
+        return size <= summaryLimit && (request.diff.map { RequestDiff.split($0).count } ?? 0) <= RequestDiff.lineLimit
     }
 
     /// A path inside the project, relative to it.
@@ -187,9 +234,10 @@ enum AgentApproval {
         }
         let limit = wait ?? waitLimit(for: source)
         let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any]
+        let toolInput = object?["tool_input"] as? [String: Any] ?? [:]
         var event = info
-        event["call"] = callID(tool: object?["tool_name"] as? String ?? "", input: object?["tool_input"] as? [String: Any] ?? [:])
-        guard let request = request(from: input) else {
+        event["call"] = callID(tool: object?["tool_name"] as? String ?? "", input: toolInput)
+        guard let request = request(from: input, source: source) else {
             post(event)
             return output(.pass)
         }
@@ -206,6 +254,7 @@ enum AgentApproval {
         var message: [String: Any] = ["event": event, "tool": request.tool, "summary": request.summary, "wait": limit]
         if let detail = request.detail { message["detail"] = detail }
         if let diff = request.diff { message["diff"] = diff }
+        if let form = request.form { message["form"] = form.message }
         guard socket.send(message) else {
             post(info)
             return output(.pass)
@@ -213,11 +262,13 @@ enum AgentApproval {
         let deadline = Date().addingTimeInterval(limit)
         // Short steps, so the hook notices the agent going away or the call being answered elsewhere.
         while Date() < deadline, getppid() == parent {
-            switch socket.readLine(timeout: 0.5) {
+            let read = socket.readLine(timeout: 0.5)
+            // The card no longer shows what an accept would accept, so it leaves and the terminal asks.
+            if case .plan = request.form, !ApprovalForm.isPlanUnchanged(toolInput) { return output(.pass) }
+            switch read {
             case .line(let data):
                 let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                let decision = (reply?["decision"] as? String).flatMap(Decision.init(rawValue:)) ?? .pass
-                return output(decision)
+                return output(Decision(message: reply), to: request.form, input: toolInput)
             case .closed:
                 return output(.pass)
             case .waiting:
@@ -244,6 +295,29 @@ struct PendingApproval: Equatable {
     let deadline: Date
     /// The agent asks in its own window only after the hook returns (Codex), so the card says when.
     let handsOver: Bool
+    /// What is chosen so far, when it asks questions.
+    var draft: QuestionDraft?
+
+    var questions: [ApprovalForm.Question]? {
+        if case .questions(let questions) = request.form { return questions }
+        return nil
+    }
+
+    /// The question on the card.
+    var question: ApprovalForm.Question? {
+        guard let questions, let step = draft?.step, questions.indices.contains(step) else { return nil }
+        return questions[step]
+    }
+
+    /// One question that takes one answer goes out with the click that chooses it.
+    var answersAtOnce: Bool { questions?.count == 1 && question?.allowsMany == false }
+
+    /// What the card shows, so a click can be told from one meant for what was there before.
+    struct Face: Hashable {
+        let connection: Int
+        let step: Int
+    }
+    var face: Face { Face(connection: connection, step: draft?.step ?? 0) }
 }
 
 /// The hook's end of the socket: blocking, one JSON object per line.
@@ -451,7 +525,7 @@ final class ApprovalServer {
     /// Sends the answer and lets the hook go.
     func reply(_ connection: Int, _ decision: AgentApproval.Decision) {
         guard let open = connections[connection] else { return }
-        if let line = AgentApproval.encodeLine(["decision": decision.rawValue]) {
+        if let line = AgentApproval.encodeLine(decision.message) {
             line.withUnsafeBytes { _ = write(open.fd, $0.baseAddress, $0.count) }
         }
         drop(connection)
@@ -510,12 +584,15 @@ final class ApprovalServer {
         guard let object, let info = object["event"] as? [String: String],
               let tool = object["tool"] as? String, !tool.isEmpty,
               let summary = object["summary"] as? String,
-              AgentApproval.fits(summary: summary, diff: object["diff"] as? String),
               let wait = object["wait"] as? Double, wait > 0 else { return nil }
+        let form = (object["form"] as? [String: Any]).flatMap(ApprovalForm.init(message:))
+        // One of these without its form would get Allow and Deny, which are no answer to it.
+        guard form != nil || object["form"] == nil && !AgentApproval.toolsWithForm.contains(tool) else { return nil }
         let request = AgentApproval.Request(tool: String(tool.prefix(256)),
                                             summary: summary,
                                             detail: (object["detail"] as? String).map { String($0.prefix(AgentApproval.detailLimit)) },
-                                            diff: object["diff"] as? String)
+                                            diff: object["diff"] as? String, form: form)
+        guard AgentApproval.fits(request) else { return nil }
         return Incoming(connection: connection, info: info, request: request, wait: min(wait, 3600))
     }
 

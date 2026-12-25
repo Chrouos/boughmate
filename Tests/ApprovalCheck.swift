@@ -8,9 +8,12 @@ enum ApprovalCheck {
     static func main() throws {
         checkOutput()
         checkRequests()
+        checkForms()
+        checkPlanText()
         try checkTranscript()
         try checkSocket()
         checkSessions()
+        checkCard()
         print("Approval checks passed")
     }
 
@@ -182,7 +185,7 @@ enum ApprovalCheck {
         precondition(AgentApproval.isApprovalRequest(input("Bash", [:])))
         precondition(!AgentApproval.isApprovalRequest(Data(#"{"hook_event_name":"Stop","session_id":"s"}"#.utf8)))
         for tool in ["AskUserQuestion", "ExitPlanMode"] {
-            precondition(AgentApproval.request(from: input(tool, [:])) == nil, "\(tool) needs more than yes or no")
+            precondition(AgentApproval.request(from: input(tool, [:])) == nil, "\(tool) with nothing to show stays in the agent")
         }
         let bash = AgentApproval.request(from: input("Bash", ["command": "rm -rf build", "description": "Remove the build"]))
         precondition(bash == AgentApproval.Request(tool: "Bash", summary: "rm -rf build", detail: "Remove the build"))
@@ -216,6 +219,197 @@ enum ApprovalCheck {
         precondition(long?.summary.count == 5000, "a long command is never cut")
         precondition(AgentApproval.request(from: input("Bash", ["command": String(repeating: "a", count: 20_000)])) == nil,
                      "one too long to show stays in the agent")
+    }
+
+    // MARK: Questions and plans
+
+    private static func option(_ label: String, _ detail: String = "why") -> [String: Any] { ["label": label, "description": detail] }
+
+    private static func question(_ text: String, _ labels: [String], many: Bool = false) -> [String: Any] {
+        ["question": text, "header": "Topic", "multiSelect": many, "options": labels.map { option($0) }]
+    }
+
+    private static let database = question("Which database?", ["Postgres", "SQLite"])
+    private static let checks = question("Which checks?", ["Lint", "Unit", "E2E"], many: true)
+
+    private static func checkForms() {
+        func form(_ tool: String, _ toolInput: [String: Any]) -> ApprovalForm? {
+            AgentApproval.request(from: input(tool, toolInput))?.form
+        }
+        func asks(_ questions: [[String: Any]]) -> ApprovalForm? { form("AskUserQuestion", ["questions": questions]) }
+
+        let both = asks([database, checks])
+        guard case .questions(let questions) = both else { preconditionFailure("two questions are read") }
+        precondition(questions.map(\.text) == ["Which database?", "Which checks?"] && questions.map(\.allowsMany) == [false, true] &&
+                     questions[1].options.map(\.label) == ["Lint", "Unit", "E2E"] && questions[0].options[0].detail == "why")
+        precondition(ApprovalForm(message: both!.message) == both, "the app reads what the hook read")
+        precondition(form("AskUserQuestion", ["questions": [database], "metadata": ["source": "remember"]]) != nil)
+
+        // Anything the card would not show stays in the terminal.
+        var preview = database, extra = database, text = database, flag = database
+        preview["options"] = [["label": "A", "description": "", "preview": "+---+"], option("B")]
+        extra["required"] = false
+        text["question"] = " \n"
+        flag["multiSelect"] = "yes"
+        for (why, odd) in [("a preview", [preview]), ("an unknown field", [extra]), ("no question", [text]), ("a malformed field", [flag]),
+                           ("no questions", []), ("too many", (0...4).map { question("Q\($0)", ["A"]) }),
+                           ("the same question twice", [database, database]), ("two options alike", [question("Q", ["A", "A"])]),
+                           ("no options", [question("Q", [])]), ("too many options", [question("Q", ["A", "B", "C", "D", "E"])]),
+                           ("too long", [question("Q", [String(repeating: "a", count: 13_000)])])] {
+            precondition(asks(odd) == nil, "\(why) stays in the terminal")
+        }
+        precondition(form("AskUserQuestion", ["questions": [database], "answers": ["Which database?": "SQLite"]]) == nil)
+        precondition(form("AskUserQuestion", ["questions": "x"]) == nil && form("AskUserQuestion", ["questions": [database, "x"]]) == nil)
+
+        precondition(form("ExitPlanMode", ["plan": "# P", "planFilePath": "/p.md"]) == .plan("# P"))
+        precondition(form("ExitPlanMode", ["plan": "# P", "allowedPrompts": [["tool": "Bash", "prompt": "run tests"]]]) == nil,
+                     "a plan that would grant permissions stays in the terminal")
+        precondition(form("ExitPlanMode", ["plan": "  "]) == nil && form("ExitPlanMode", ["planFilePath": "/p.md"]) == nil)
+        precondition(form("ExitPlanMode", ["plan": String(repeating: "a", count: 13_000)]) == nil)
+        precondition(AgentApproval.request(from: input("ExitPlanMode", ["plan": "# P"]), source: .codex) == nil,
+                     "only Claude Code has these tools")
+
+        // What goes back.
+        let asked: [String: Any] = ["questions": [database, checks], "metadata": ["source": "x"]]
+        let answer = decision(AgentApproval.output(.answer([[1], [2, 0]]), to: both, input: asked))
+        precondition(answer as NSDictionary? == ["behavior": "allow", "updatedInput": asked.merging([
+            "answers": ["Which database?": "SQLite", "Which checks?": "Lint, E2E"]]) { $1 }],
+                     "the original questions go back with a label for each, several in the order shown")
+        for wrong in [[[1]], [[1], []], [[0, 1], [0]], [[2], [0]], [[-1], [0]], [[1], [0], [0]]] {
+            precondition(AgentApproval.output(.answer(wrong), to: both, input: asked) == Data("{}".utf8), "\(wrong) answers nothing")
+        }
+        precondition([.allow, .deny].allSatisfy { AgentApproval.output($0, to: both, input: asked) == Data("{}".utf8) },
+                     "a question has no yes or no")
+        precondition(AgentApproval.output(.answer([[0]])) == Data("{}".utf8), "nor has a command an option")
+        let plan: [String: Any] = ["plan": "# P", "planFilePath": "/p.md"]
+        precondition(decision(AgentApproval.output(.allow, to: .plan("# P"), input: plan)) as NSDictionary? ==
+                     ["behavior": "allow", "updatedInput": plan,
+                      "updatedPermissions": [["type": "setMode", "mode": "default", "destination": "session"]]],
+                     "accepting a plan never returns to a mode that stops asking")
+        precondition(decision(AgentApproval.output(.deny, to: .plan("# P"), input: plan)) as NSDictionary? ==
+                     ["behavior": "deny", "message": AgentApproval.planReturnMessage])
+        for sent in [AgentApproval.Decision.allow, .deny, .pass, .answer([[1], [0, 2]])] {
+            let line = AgentApproval.encodeLine(sent.message)!
+            precondition(AgentApproval.Decision(message: object(line)) == sent, "the hook reads what the app sent")
+        }
+        precondition(AgentApproval.Decision(message: ["decision": "answer", "choices": "x"]) == .pass &&
+                     AgentApproval.Decision(message: ["decision": "later"]) == .pass && AgentApproval.Decision(message: nil) == .pass)
+
+        // Choosing on the card.
+        var draft = QuestionDraft(questions)
+        draft.move(by: 1)
+        precondition(draft.step == 0, "a question without an answer is not passed over")
+        draft.choose(1, of: questions[0])
+        precondition(draft.step == 1 && draft.choices == [[1], []] && draft.isLast && !draft.isComplete)
+        draft.choose(2, of: questions[1])
+        draft.choose(0, of: questions[1])
+        draft.choose(2, of: questions[1])
+        precondition(draft.choices == [[1], [0]] && draft.isComplete, "a second click takes an option back")
+        draft.move(by: -1)
+        draft.choose(0, of: questions[0])
+        precondition(draft.choices == [[0], [0]] && draft.step == 1, "going back changes one answer and keeps the other")
+        draft.choose(9, of: questions[1])
+        draft.move(by: 1)
+        precondition(draft.choices == [[0], [0]] && draft.step == 1)
+    }
+
+    private static func checkPlanText() {
+        typealias Run = PlanText.Block.Run
+        let blocks = PlanText.blocks("""
+        # Add a **cache**
+
+        1. Read `config.json`
+        2. Write **cache.swift**
+        ```swift
+        let a = "**b**"
+        ```
+        | a | b |
+        See [docs](https://example.com) and **/*.swift, **/*.md <!-- hidden -->
+        """)
+        precondition(blocks == [
+            .init(kind: .heading, runs: [Run(text: "Add a **cache**", isBold: true)]),
+            .init(kind: .body, runs: [Run(text: "1. Read "), Run(text: "config.json", isCode: true), Run(text: "\n"),
+                                      Run(text: "2. Write "), Run(text: "cache.swift", isBold: true)]),
+            .init(kind: .code, runs: [Run(text: "let a = \"**b**\"", isCode: true)]),
+            .init(kind: .code, runs: [Run(text: "| a | b |", isCode: true)]),
+            .init(kind: .body, runs: [Run(text: "See [docs](https://example.com) and **/*.swift, **/*.md <!-- hidden -->")])
+        ], "links, globs and comments stay as written: \(blocks)")
+        precondition(PlanText.blocks("```\na\n\nb").first?.runs.map(\.text).joined() == "a\n\nb", "an unclosed block is still shown")
+        precondition(PlanText.height("a\nb", width: 440) > PlanText.height("a", width: 440))
+    }
+
+    /// The card's clicks, on a controller that never opens its panel. The card is put on show by hand.
+    @MainActor
+    private static func checkCard() {
+        let suite = "Boughmate.check." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = NotchController(defaults: defaults)
+        controller.sounds.isEnabled = false
+        controller.claudeNoticesEnabled = true
+        controller.approvalHookWaits = { _ in true }
+        let key = "claude:q"
+        var connection = 0
+        func ask(_ questions: [[String: Any]]) {
+            connection += 1
+            controller.receiveApproval(ApprovalServer.Incoming(
+                connection: connection, info: ["kind": "PermissionRequest", "source": "claude", "session": "q", "id": "q:\(connection)", "call": "c"],
+                request: AgentApproval.request(from: input("AskUserQuestion", ["questions": questions]))!, wait: 60))
+        }
+        func show(for seconds: TimeInterval) {
+            controller.approvalCardShown = (controller.pendingApprovals[key]!.face, .now.addingTimeInterval(-seconds))
+        }
+
+        ask([database, checks])
+        let notice = controller.notices.current!
+        let first = controller.pendingApprovals[key]!
+        precondition(first.question?.text == "Which database?" && !first.answersAtOnce && controller.agentSessions[key]?.state == .askedForApproval)
+        controller.chooseFromCard(notice, first, option: 0)
+        show(for: 0.1)
+        controller.chooseFromCard(notice, first, option: 0)
+        precondition(controller.pendingApprovals[key]?.draft?.choices == [[], []], "a click before the card settled chooses nothing")
+        show(for: 1)
+        controller.chooseFromCard(notice, first, option: 1)
+        let second = controller.pendingApprovals[key]!
+        precondition(second.question?.text == "Which checks?" && second.draft?.choices == [[1], []])
+        controller.chooseFromCard(notice, second, option: 0)
+        precondition(controller.pendingApprovals[key] == second, "a double click does not answer the next question")
+        show(for: 1)
+        controller.chooseFromCard(notice, first, option: 0)
+        precondition(controller.pendingApprovals[key] == second, "nor does a click drawn for the one before")
+        controller.sendAnswersFromCard(notice, second)
+        precondition(controller.pendingApprovals[key] != nil, "nothing is sent while a question has no answer")
+        controller.chooseFromCard(notice, second, option: 2)
+        controller.chooseFromCard(notice, second, option: 0)
+        controller.turnQuestion(notice, second, by: -1)
+        precondition(controller.pendingApprovals[key]?.question?.text == "Which database?")
+        show(for: 1)
+        controller.turnQuestion(notice, controller.pendingApprovals[key]!, by: 1)
+        show(for: 1)
+        precondition(controller.pendingApprovals[key]?.draft?.choices == [[1], [2, 0]])
+        controller.sendAnswersFromCard(notice, controller.pendingApprovals[key]!)
+        precondition(controller.pendingApprovals.isEmpty && controller.agentSessions[key]?.state == .working && controller.notices.current == nil,
+                     "sending lowers the hand and puts the card away")
+
+        // A new request took the card: a click meant for the old one does nothing to it.
+        ask([database])
+        let old = controller.pendingApprovals[key]!
+        ask([question("Delete the data?", ["Yes", "No"])])
+        show(for: 1)
+        controller.chooseFromCard(controller.notices.current!, old, option: 0)
+        precondition(controller.pendingApprovals[key]?.question?.text == "Delete the data?")
+        let latest = controller.pendingApprovals[key]!
+        precondition(latest.answersAtOnce)
+        controller.chooseFromCard(controller.notices.current!, latest, option: 1)
+        precondition(controller.pendingApprovals.isEmpty, "one click answers a single question")
+        precondition(controller.agentSessions[key]?.state == .askedForApproval, "the one it replaced still waits in the terminal")
+
+        // Turning the feature off hands a question back like any request.
+        ask([database])
+        controller.approvesInNotch = false
+        precondition(controller.pendingApprovals.isEmpty && controller.agentSessions[key]?.state == .askedForApproval)
+        ask([database])
+        precondition(controller.pendingApprovals.isEmpty)
     }
 
     private static func line(_ object: [String: Any]) -> Data {
@@ -364,9 +558,34 @@ enum ApprovalCheck {
         newerCopy.stop()
         precondition(!FileManager.default.fileExists(atPath: sharedPath), "the last copy cleans up its socket")
 
-        // Questions and plans never wait; they arrive as news.
+        // A question or a plan the card cannot show does not wait; it arrives as news.
         run = roundTrip(.claude, input: input("AskUserQuestion", [:]), server: server, path: path) { _ in }
         precondition(run.output == AgentApproval.output(.pass) && run.requests.isEmpty && run.posted == 1)
+
+        // A question goes to the app whole and comes back answered.
+        let asked: [String: Any] = ["questions": [database, checks]]
+        run = roundTrip(.claude, input: input("AskUserQuestion", asked), server: server, path: path) {
+            server.reply($0.connection, .answer([[1], [0, 1]]))
+        }
+        precondition(run.requests.first?.request == AgentApproval.request(from: input("AskUserQuestion", asked)))
+        precondition((decision(run.output)?["updatedInput"] as? [String: Any])?["answers"] as? [String: String] ==
+                     ["Which database?": "SQLite", "Which checks?": "Lint, Unit"])
+        try line(["type": "assistant", "message": ["content": [["type": "tool_use", "id": "ask", "name": "AskUserQuestion",
+                                                                "input": asked]]]]).write(to: transcript)
+        run = roundTrip(.claude, input: input("AskUserQuestion", asked, extra: ["transcript_path": transcript.path]),
+                        server: server, path: path) { _ in try? append(result("ask"), to: transcript) }
+        precondition(run.output == AgentApproval.output(.pass) && run.closes == [true], "answered in the terminal first")
+
+        // A plan is accepted as shown, and handed back once its file says something else.
+        let planFile = folder.appendingPathComponent("plan.md")
+        try Data("# Plan\n".utf8).write(to: planFile)
+        let plan = input("ExitPlanMode", ["plan": "# Plan\n", "planFilePath": planFile.path])
+        run = roundTrip(.claude, input: plan, server: server, path: path) { server.reply($0.connection, .allow) }
+        precondition(decision(run.output)?["updatedPermissions"] != nil && run.requests.first?.request.form == .plan("# Plan\n"))
+        run = roundTrip(.claude, input: plan, server: server, path: path) { _ in try? Data("# Other".utf8).write(to: planFile) }
+        precondition(run.output == AgentApproval.output(.pass) && run.closes == [false], "an edited plan goes back to the terminal")
+        run = roundTrip(.claude, input: plan, server: server, path: path) { server.reply($0.connection, .allow) }
+        precondition(run.output == AgentApproval.output(.pass), "and is never accepted from the card")
 
         // No app listening: the hook answers at once and the event still goes out as news.
         let started = Date()

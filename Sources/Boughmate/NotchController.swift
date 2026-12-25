@@ -384,14 +384,27 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var noticeBannerInset: CGFloat = 0
     /// The approval card: the request's details and its buttons, a few lines tall.
     var approvalCardScale: CGFloat { min(noticeBannerScale, 1.4) }
-    /// The card grows with the request up to a dozen lines; past that the request scrolls.
+    /// The card grows with the request up to a dozen lines; past that the request scrolls. A question
+    /// gets the room to show all its options at once, and a plan more lines to read.
     var approvalCardHeight: CGFloat {
-        let request = visiblePendingApproval?.request
-        let text = request.map { ApprovalRequestText.height($0, width: approvalCardBaseWidth - 20) } ?? 0
-        return (72 + text.clamped(to: 28...(request?.diff == nil ? 170 : 230))) * approvalCardScale
+        let width = approvalCardBaseWidth - 20
+        let content: CGFloat = if let pending = visiblePendingApproval, let question = pending.question {
+            QuestionForm.height(question, width: width).clamped(to: 28...320)
+        } else if case .plan(let plan) = visiblePendingApproval?.request.form {
+            PlanText.height(plan, width: width).clamped(to: 28...300) + PlanText.noteHeight
+        } else if let request = visiblePendingApproval?.request {
+            ApprovalRequestText.height(request, width: width).clamped(to: 28...(request.diff == nil ? 170 : 230))
+        } else {
+            28
+        }
+        return (72 + content) * approvalCardScale
     }
-    /// Changed lines get more width, so code wraps less.
-    private var approvalCardBaseWidth: CGFloat { visiblePendingApproval?.request.diff == nil ? 340 : 460 }
+    /// Changed lines and plans get more width, so they wrap less.
+    private var approvalCardBaseWidth: CGFloat {
+        guard let request = visiblePendingApproval?.request else { return 340 }
+        if case .plan = request.form { return 460 }
+        return request.diff == nil ? 340 : 460
+    }
     var approvalCardWidth: CGFloat { approvalCardBaseWidth * approvalCardScale }
     @Published var codexNoticesEnabled: Bool {
         didSet { defaults.set(codexNoticesEnabled, forKey: "notifications.codex") }
@@ -500,8 +513,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         return pendingApprovals[notice.sessionID]
     }
 
-    private func startApprovalServer() {
-        approvalServer = ApprovalServer()
+    func startApprovalServer(_ server: ApprovalServer?) {
+        approvalServer = server
         approvalServer?.onRequest = { [weak self] in self?.receiveApproval($0) }
         approvalServer?.onReport = { [weak self] in self?.receiveReport($0) }
         approvalServer?.onClose = { [weak self] in self?.approvalHookLeft(connection: $0, answered: $1) }
@@ -528,6 +541,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                                 asker: incoming.info["agent"] ?? "", call: incoming.info["call"] ?? "",
                                                 deadline: .now.addingTimeInterval(incoming.wait),
                                                 handsOver: source == .codex)
+        pendingApprovals[key]?.draft = pendingApprovals[key]?.questions.map(QuestionDraft.init)
         refreshNotice()
     }
 
@@ -537,9 +551,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func answerApproval(session key: String, allow: Bool) {
+        answerApproval(session: key, allow ? .allow : .deny)
+    }
+
+    private func answerApproval(session key: String, _ decision: AgentApproval.Decision) {
         guard let pending = pendingApprovals.removeValue(forKey: key) else { return }
         agentSessions[key]?.meter.waited(pending.asker, pending.call, until: turnClock())
-        approvalServer?.reply(pending.connection, allow ? .allow : .deny)
+        approvalServer?.reply(pending.connection, decision)
         settleAnsweredApproval(session: key, answering: pending)
     }
 
@@ -551,19 +569,59 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNotice()
     }
 
-    /// The card's buttons. A click aimed at what was under the pointer before the card dropped in
-    /// must not answer it, so clicks in its first moments are ignored.
+    /// The card's buttons. A click aimed at what was under the pointer before the card dropped in,
+    /// or before the next question took its place, must not answer it, so clicks in its first
+    /// moments are ignored.
     func answerApprovalFromCard(_ notice: NotchNotice, allow: Bool) {
-        guard let pending = pendingApprovals[notice.sessionID], let shown = approvalCardShown,
-              shown.connection == pending.connection,
-              Date.now.timeIntervalSince(shown.date) >= Self.approvalClickDelay else { return }
+        guard let pending = pendingApprovals[notice.sessionID],
+              takesClick(on: pending, session: notice.sessionID) else { return }
         answerApproval(notice, allow: allow)
+    }
+
+    /// `drawn` is the request the clicked button was drawn for, with the question it showed.
+    private func takesClick(on drawn: PendingApproval, session key: String) -> Bool {
+        guard let shown = approvalCardShown, pendingApprovals[key]?.face == shown.face, drawn.face == shown.face
+        else { return false }
+        return Date.now.timeIntervalSince(shown.date) >= Self.approvalClickDelay
+    }
+
+    /// Chooses an option of the question on the card. A single question with a single answer goes out at once.
+    func chooseFromCard(_ notice: NotchNotice, _ drawn: PendingApproval, option: Int) {
+        let key = notice.sessionID
+        guard takesClick(on: drawn, session: key), let question = drawn.question else { return }
+        if drawn.answersAtOnce {
+            answerApproval(session: key, .answer([[option]]))
+        } else {
+            changeDraft(session: key) { $0.choose(option, of: question) }
+        }
+    }
+
+    /// Goes to the question before or after the one on the card.
+    func turnQuestion(_ notice: NotchNotice, _ drawn: PendingApproval, by steps: Int) {
+        guard takesClick(on: drawn, session: notice.sessionID) else { return }
+        changeDraft(session: notice.sessionID) { $0.move(by: steps) }
+    }
+
+    private func changeDraft(session key: String, _ change: (inout QuestionDraft) -> Void) {
+        guard var pending = pendingApprovals[key], var draft = pending.draft else { return }
+        change(&draft)
+        pending.draft = draft
+        pendingApprovals[key] = pending
+        if approvalCardShown?.face != pending.face { approvalCardShown = (pending.face, .now) }
+        positionPanel()
+    }
+
+    /// Sends the answers once every question has one.
+    func sendAnswersFromCard(_ notice: NotchNotice, _ drawn: PendingApproval) {
+        guard takesClick(on: drawn, session: notice.sessionID),
+              let draft = pendingApprovals[notice.sessionID]?.draft, draft.isComplete else { return }
+        answerApproval(session: notice.sessionID, .answer(draft.choices))
     }
 
     /// Long enough for the card to finish dropping in, short enough not to be noticed.
     static let approvalClickDelay: TimeInterval = 0.6
-    /// The request on the card and when it came on screen.
-    private var approvalCardShown: (connection: Int, date: Date)?
+    /// What the card shows and since when.
+    var approvalCardShown: (face: PendingApproval.Face, date: Date)?
 
     /// Leaves the request to the agent's own window and goes there.
     func answerApprovalInAgent(_ notice: NotchNotice) {
@@ -2091,7 +2149,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(receiveCodexEvent(_:)), name: NotchNotice.agentEvent, object: nil
         )
-        startApprovalServer()
+        startApprovalServer(ApprovalServer())
         // The collapsed fight tells thinking from working only when it knows the hooks report steps.
         refreshHookStates()
         DistributedNotificationCenter.default().addObserver(
@@ -2642,8 +2700,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let showsApprovalCard = visiblePendingApproval != nil && (isExpanded ? notices.isReviewing : meetingBanner == nil)
         if !showsApprovalCard {
             approvalCardShown = nil
-        } else if let pending = visiblePendingApproval, approvalCardShown?.connection != pending.connection {
-            approvalCardShown = (pending.connection, .now)
+        } else if let pending = visiblePendingApproval, approvalCardShown?.face != pending.face {
+            approvalCardShown = (pending.face, .now)
         }
         let showsBanner = notices.isReviewing || closingNotice != nil ||
             (!isExpanded && (meetingBanner != nil || showsTimerBanner || showsApprovalCard ||

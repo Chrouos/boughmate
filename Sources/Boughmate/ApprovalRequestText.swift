@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Everything a request says, for the approval card: the tool, the agent's reason, the whole
-/// command and every line a file change would touch. It scrolls when it is longer than the card, and reports once its end has been on screen.
+/// command and every line a file change would touch.
 struct ApprovalRequestText: View {
     let request: AgentApproval.Request
     let tint: Color
@@ -11,38 +11,24 @@ struct ApprovalRequestText: View {
     private static let spacing: CGFloat = 3
 
     var body: some View {
-        GeometryReader { viewport in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Self.spacing * scale) {
-                    HStack(spacing: 6 * scale) {
-                        Text(verbatim: request.tool).foregroundStyle(tint)
-                        if let diff = request.diff { DiffCounts(diff: diff) }
-                    }
-                    .font(.system(size: 11 * scale, weight: .bold))
-                    if let detail = request.detail {
-                        Text(verbatim: detail)
-                            .font(.system(size: 11 * scale))
-                            .foregroundStyle(.white.opacity(0.7))
-                    }
-                    if !request.summary.isEmpty {
-                        Text(verbatim: request.summary)
-                            .font(.system(size: 11 * scale, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.9))
-                    }
-                    if let diff = request.diff { changes(diff) }
+        ReadThrough(onSeenAll: onSeenAll) {
+            VStack(alignment: .leading, spacing: Self.spacing * scale) {
+                HStack(spacing: 6 * scale) {
+                    Text(verbatim: request.tool).foregroundStyle(tint)
+                    if let diff = request.diff { DiffCounts(diff: diff) }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    GeometryReader { content in
-                        Color.clear.preference(key: ContentEnd.self, value: content.frame(in: .named(Self.space)).maxY)
-                    }
+                .font(.system(size: 11 * scale, weight: .bold))
+                if let detail = request.detail {
+                    Text(verbatim: detail)
+                        .font(.system(size: 11 * scale))
+                        .foregroundStyle(.white.opacity(0.7))
                 }
-            }
-            .coordinateSpace(name: Self.space)
-            .onPreferenceChange(ContentEnd.self) { end in
-                // Nothing is laid out yet at zero, which must not count as seen.
-                if end > 0, viewport.size.height > 0, end <= viewport.size.height + 3 { onSeenAll() }
+                if !request.summary.isEmpty {
+                    Text(verbatim: request.summary)
+                        .font(.system(size: 11 * scale, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+                if let diff = request.diff { changes(diff) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -75,13 +61,6 @@ struct ApprovalRequestText: View {
         return blocks
     }
 
-    private static let space = "approval request"
-
-    private struct ContentEnd: PreferenceKey {
-        static let defaultValue: CGFloat = 0
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-    }
-
     /// The height the text takes at this width and normal size, so the card can make room first.
     static func height(_ request: AgentApproval.Request, width: CGFloat) -> CGFloat {
         let code = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -90,9 +69,7 @@ struct ApprovalRequestText: View {
             (request.summary, code, width)
         ].filter { !$0.0.isEmpty }
         func measure(_ text: String, _ font: NSFont, _ width: CGFloat) -> CGFloat {
-            (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                            options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                            attributes: [.font: font]).height.rounded(.up) + 1
+            CardText.height(NSAttributedString(string: text, attributes: [.font: font]), width: width)
         }
         var height = parts.map(measure).reduce(0, +) + spacing * CGFloat(max(0, parts.count - 1))
         if let diff = request.diff {
@@ -118,4 +95,50 @@ struct DiffCounts: View {
         }
         .monospacedDigit()
     }
+}
+
+enum CardText {
+    /// The height a card's text takes at this width, so the card can make room before it is drawn.
+    static func height(_ text: NSAttributedString, width: CGFloat) -> CGFloat {
+        text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                          options: [.usesLineFragmentOrigin, .usesFontLeading]).height.rounded(.up) + 1
+    }
+}
+
+/// Text that scrolls when it is longer than the card, and reports once its end has been on screen.
+struct ReadThrough<Content: View>: View {
+    let onSeenAll: () -> Void
+    let content: Content
+
+    init(onSeenAll: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.onSeenAll = onSeenAll
+        self.content = content()
+    }
+
+    var body: some View {
+        GeometryReader { viewport in
+            ScrollView {
+                content
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background {
+                        GeometryReader { content in
+                            Color.clear.preference(key: ContentEnd.self, value: content.frame(in: .named(space)).maxY)
+                        }
+                    }
+            }
+            .coordinateSpace(name: space)
+            .onPreferenceChange(ContentEnd.self) { end in
+                // Nothing is laid out yet at zero, which must not count as seen.
+                if end > 0, viewport.size.height > 0, end <= viewport.size.height + 3 { onSeenAll() }
+            }
+        }
+    }
+
+    private var space: String { "card text" }
+}
+
+private struct ContentEnd: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

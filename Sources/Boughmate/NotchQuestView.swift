@@ -849,8 +849,9 @@ private struct AgentRequest: View {
 
     var body: some View {
         Group {
-            // The strip only counts changed lines, so they are always read on the card.
-            if request.diff != nil {
+            // The strip only counts changed lines, so they are always read on the card. Questions and
+            // plans are answered there too.
+            if request.diff != nil || request.form != nil {
                 shortened
             } else {
                 ViewThatFits(in: .vertical) {
@@ -878,7 +879,7 @@ private struct AgentRequest: View {
     private var text: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
-                (Text(verbatim: project).fontWeight(.bold) + Text(verbatim: " · " + request.tool).fontWeight(.semibold))
+                (Text(verbatim: project).fontWeight(.bold) + Text(verbatim: " · " + (request.form.map { language.text($0.title) } ?? request.tool)).fontWeight(.semibold))
                     .foregroundStyle(StatusTone.warning.tint)
                 if let diff = request.diff { DiffCounts(diff: diff).fontWeight(.semibold) }
             }
