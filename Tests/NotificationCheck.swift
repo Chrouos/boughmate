@@ -123,6 +123,81 @@ enum NotificationCheck {
         precondition(covered.visible == reply && covered.waiting == [question])
         covered.showAnswerable(["claude:q"])
         precondition(covered.visible == question && covered.waiting == [reply])
+        // A quiet notice leaves the banner of another session open. Once it is to be heard, it comes forward.
+        var quiet = NotchNotices()
+        let loud = NotchNotice(id: "l:1", source: .codex, date: .now)
+        var hushed = NotchNotice(id: "h:1", source: .claude, date: .now)
+        hushed.isQuiet = true
+        quiet.receive(loud)
+        precondition(quiet.receive(hushed) && quiet.visible == loud && quiet.waiting == [hushed])
+        precondition(quiet.announce(hushed) && quiet.visible?.id == "h:1" && quiet.visible?.isQuiet == false && quiet.waiting == [loud])
+        precondition(!quiet.announce(hushed), "it is heard once")
+        hushed = NotchNotice(id: "k:1", source: .claude, date: .now, isQuiet: true)
+        quiet.open()
+        precondition(quiet.receive(hushed) && quiet.isReviewing && quiet.visible?.id == "h:1", "nor does it close one the person opened")
+        // Whoever has a banner to show goes first once there is room.
+        var queued = NotchNotices()
+        queued.receive(command)
+        queued.receive(loud)
+        queued.receive(hushed)
+        queued.dismiss()
+        precondition(queued.visible == loud && queued.waiting == [hushed])
+        queued.dismiss()
+        precondition(queued.visible == hushed)
+        var overlap = NotchNotices()
+        overlap.receive(command)
+        overlap.receive(question)
+        overlap.receive(NotchNotice(id: "o:1", source: .claude, date: .now.addingTimeInterval(1), kind: .approval, isQuiet: true))
+        overlap.dismiss()
+        precondition(overlap.visible == command, "an approval with a banner goes before a quiet one")
+        // It only waits for a banner that is open: after that the approval is on show, as an agent is blocked.
+        let silent = NotchNotice(id: "s:1", source: .claude, date: .now, kind: .approval, isQuiet: true)
+        var closed = NotchNotices()
+        closed.receive(loud)
+        closed.expire()
+        precondition(closed.receive(silent) && closed.current == silent && closed.waiting == [loud])
+        var finishing = NotchNotices()
+        finishing.receive(loud)
+        precondition(finishing.receive(silent) && finishing.visible == loud)
+        finishing.expire()
+        precondition(finishing.visible == silent && finishing.waiting == [loud])
+        precondition(finishing.announce(silent) && finishing.visible?.isQuiet == false, "heard later, it can still open its banner")
+        var bannerless = NotchNotices()
+        bannerless.opensBanners = false
+        bannerless.receive(loud)
+        precondition(bannerless.receive(silent) && bannerless.visible == silent && bannerless.waiting == [loud])
+        var interrupted = NotchNotices()
+        interrupted.receive(loud)
+        interrupted.receive(silent)
+        interrupted.opensBanners = false
+        precondition(interrupted.visible == silent && interrupted.waiting == [loud], "the panel opened over the banner")
+        // A card opens whatever the banner setting says, so a quiet request leaves it be.
+        var card = NotchNotices()
+        card.opensBanners = false
+        card.receive(question)
+        precondition(card.receive(silent, answerable: ["claude:q"]) && card.visible == question && card.waiting == [silent])
+        // A reply that lined up behind an approval opens its banner once the approval is settled.
+        var lined = NotchNotices()
+        let bannered = NotchNotice(id: "l:1", source: .codex, date: Date(timeIntervalSince1970: 1))
+        let linedUp = NotchNotice(id: "n:1", source: .codex, date: Date(timeIntervalSince1970: 2))
+        lined.receive(bannered)
+        lined.receive(silent)
+        lined.receive(linedUp)
+        precondition(lined.visible == bannered && lined.waiting == [silent, linedUp])
+        precondition(lined.settleApproval(session: silent.sessionID) && lined.visible == bannered)
+        lined.expire()
+        precondition(lined.visible == linedUp && lined.waiting == [bannered])
+        lined.expire()
+        precondition(lined.visible == nil && lined.unread == linedUp, "one that had its banner does not open it again")
+        checkQueueRules()
+        // An approval still goes first, and a question under way keeps its place.
+        var asked = NotchNotices()
+        asked.receive(question)
+        asked.receive(hushed)
+        precondition(asked.announce(hushed) && asked.visible == question && asked.waiting.first?.isQuiet == false)
+        let later = NotchNotice(id: "m:1", source: .codex, date: .now, kind: .approval, isQuiet: true)
+        asked.receive(later)
+        precondition(asked.announce(later, answerable: ["claude:q"], begun: ["claude:q"]) && asked.visible == question)
         // One that opened by itself makes way for the next request, unless its answer has begun.
         var begun = NotchNotices()
         begun.receive(question)
@@ -371,5 +446,69 @@ enum NotificationCheck {
         precondition(HookSetup.hookState(for: .codex, file: fresh, executable: moved) == .installed,
                      "a missing file and folder are created")
         print("Notification checks passed")
+    }
+
+    /// News of every kind in any order, against the rules the queue promises.
+    private static func checkQueueRules() {
+        var seed: UInt64 = 7
+        func roll(_ sides: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(sides))
+        }
+        for _ in 0..<400 {
+            var notices = NotchNotices()
+            var answerable: Set<String> = []
+            for step in 0..<60 {
+                let before = notices
+                let shown = ([before.current] + before.waiting).compactMap { $0?.sessionID }
+                let holdsQuiet = before.isReviewing || before.hasOwnBanner ||
+                    before.visible.map { answerable.contains($0.sessionID) } == true
+                var mayLose: Set<String> = before.isReviewing ? Set([before.current?.sessionID].compactMap { $0 }) : []
+                switch roll(9) {
+                case 0...3:
+                    // One on show and eight waiting: with nine sessions there is room for all.
+                    let notice = NotchNotice(id: "\(roll(9)):\(step)", source: .claude, date: Date(timeIntervalSince1970: Double(step)),
+                                             kind: roll(2) == 0 ? .approval : .reply, isQuiet: roll(2) == 0)
+                    answerable.remove(notice.sessionID)
+                    notices.receive(notice, answerable: answerable)
+                    if notice.isQuiet, holdsQuiet, before.current?.sessionID != notice.sessionID {
+                        precondition(notices.visible == before.visible && notices.isReviewing == before.isReviewing,
+                                     "a quiet notice closes nothing")
+                    }
+                    if notice.kind != .approval, !before.isReviewing, before.waiting.first(where: { $0.sessionID != notice.sessionID })?.kind == .approval,
+                       before.current?.sessionID != notice.sessionID {
+                        precondition(notices.current == before.current, "no other reply goes ahead of a waiting approval")
+                    }
+                    if notice.kind == .approval, roll(2) == 0 { answerable.insert(notice.sessionID) }
+                case 4:
+                    notices.expire()
+                    if !before.isReviewing, let unread = notices.unread, unread.kind != .approval {
+                        precondition(!notices.waiting.contains { !$0.isQuiet && $0.date > unread.date },
+                                     "a newer reply that was heard opens its banner")
+                    }
+                case 5: notices.open()
+                case 6: notices.opensBanners.toggle()
+                case 7:
+                    guard let settled = ([before.current] + before.waiting).compactMap({ $0 }).first(where: { $0.kind == .approval })?.sessionID
+                    else { continue }
+                    mayLose.insert(settled)
+                    answerable.remove(settled)
+                    notices.settleApproval(session: settled)
+                default:
+                    if let quiet = ([before.current] + before.waiting).compactMap({ $0 }).first(where: \.isQuiet) {
+                        precondition(notices.announce(quiet, answerable: answerable))
+                    } else {
+                        mayLose.formUnion([before.current?.sessionID].compactMap { $0 })
+                        notices.dismiss()
+                    }
+                }
+                let left = Set(([notices.current] + notices.waiting).compactMap { $0?.sessionID })
+                precondition(Set(shown).subtracting(mayLose).isSubset(of: left), "no notice is lost while there is room")
+                precondition(notices.current != nil || notices.waiting.isEmpty, "someone is on show while others wait")
+                if !notices.isReviewing, !notices.hasOwnBanner, notices.current?.kind != .approval {
+                    precondition(!notices.waiting.contains { $0.kind == .approval }, "an approval waits only for a banner")
+                }
+            }
+        }
     }
 }

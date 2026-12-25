@@ -42,12 +42,34 @@ enum AgentApp {
         isValid(identifier) && !identifier.hasPrefix("io.github.chrouos.boughmate")
     }
 
+    /// Run inside the hook: the terminal the agent works in, such as "/dev/ttys002". The hook itself may have
+    /// none, so this is the first one among its parents.
+    static func tty(parent: (pid_t) -> pid_t? = parentProcess, device: (pid_t) -> String? = terminalDevice) -> String? {
+        var pid: pid_t? = getpid()
+        for _ in 0..<32 {
+            guard let current = pid else { return nil }
+            if let found = device(current) { return TerminalTab.isValid(found) ? found : nil }
+            pid = parent(current)
+        }
+        return nil
+    }
+
     private static func parentProcess(of pid: pid_t) -> pid_t? {
+        guard let parent = process(pid)?.kp_eproc.e_ppid else { return nil }
+        return parent > 1 ? parent : nil
+    }
+
+    private static func terminalDevice(of pid: pid_t) -> String? {
+        // -1 stands for no terminal.
+        guard let device = process(pid)?.kp_eproc.e_tdev, device != -1, let name = devname(device, S_IFCHR) else { return nil }
+        return "/dev/" + String(cString: name)
+    }
+
+    private static func process(_ pid: pid_t) -> kinfo_proc? {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var request = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         guard sysctl(&request, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
-        let parent = info.kp_eproc.e_ppid
-        return parent > 1 ? parent : nil
+        return info
     }
 }

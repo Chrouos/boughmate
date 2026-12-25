@@ -115,9 +115,76 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             calendarModel.agenda.timed.contains { $0.meeting != nil && $0.isInProgress(at: now) }
     }
 
+    // MARK: Terminal tabs
+
+    /// Tells the tabs of a terminal apart, which macOS allows only after asking. While it is off no
+    /// terminal is asked anything.
+    @Published private(set) var knowsTerminalTabs: Bool
+    /// What macOS allows, for the supported terminals that are open. Read while Settings shows it.
+    @Published private(set) var terminalPermissions: [TerminalTab.App: TerminalTab.Permission] = [:]
+
+    var frontAppID: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+    /// Seconds since the keyboard, mouse or trackpad was last used.
+    var idleTime: () -> TimeInterval = {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+    /// An agent often works in the tab left in front, so after this long nobody is taken to be looking.
+    static let awayTime: TimeInterval = 120
+    var isTabInFront: @Sendable (TerminalTab) async -> Bool = { await $0.isInFront() }
+    var showTab: @Sendable (TerminalTab) async -> Bool = { await $0.show() }
+    var readTerminalPermissions: @Sendable (_ prompting: Bool) async -> [TerminalTab.App: TerminalTab.Permission] = {
+        await TerminalTab.permissions(prompting: $0)
+    }
+    /// Brings an app forward, or nil when it is not open.
+    var activation: (_ appID: String?) -> (() -> Bool)? = { appID in
+        AgentApp.running(appID).map { app in { app.activate() } }
+    }
+    lazy var playAlert: (AlertEvent) -> Void = { [sounds] in sounds.play($0) }
+
+    func setKnowsTerminalTabs(_ enabled: Bool) {
+        guard knowsTerminalTabs != enabled else { return }
+        knowsTerminalTabs = enabled
+        defaults.set(enabled, forKey: "notifications.terminalTabs")
+        terminalPermissions = [:]
+        if enabled { Task { await refreshTerminalPermissions(prompting: true) } }
+    }
+
+    /// `prompting` lets macOS ask, so only a click in Settings may set it.
+    func refreshTerminalPermissions(prompting: Bool = false) async {
+        guard knowsTerminalTabs else { return }
+        let permissions = await readTerminalPermissions(prompting)
+        if knowsTerminalTabs, terminalPermissions != permissions { terminalPermissions = permissions }
+    }
+
+    /// The notice is in already, but quiet. It is heard once the terminal says that another tab is in
+    /// front, or does not answer in time.
+    private func announce(_ notice: NotchNotice, unlessLookingAt tab: TerminalTab) {
+        let limit = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(TerminalTab.timeLimit)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.announce(notice)
+        }
+        Task { [weak self, isTabInFront] in
+            let isInFront = await isTabInFront(tab)
+            limit.cancel()
+            guard let self, !(isInFront && self.frontAppID() == tab.app.rawValue) else { return }
+            self.announce(notice)
+        }
+    }
+
+    private func announce(_ notice: NotchNotice) {
+        var updated = notices
+        guard updated.announce(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
+        playAlert(notice.kind == .approval ? .approval : .reply)
+        let changedVisibleNotice = notices.visible != updated.visible
+        notices = updated
+        if changedVisibleNotice { refreshNotice() }
+    }
+
     @Published var automaticNoticeBanner: Bool {
         didSet {
             defaults.set(automaticNoticeBanner, forKey: "notifications.automaticBanner")
+            updateOpensBanners()
             refreshNotice()
         }
     }
@@ -343,7 +410,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if agentSessions[report.session] == nil, case .using(_, nil) = report.step, let turn = report.turn,
            let earlier = endedTurns[report.session], let ended = earlier.turn, ended != turn {
             keepingStep {
-                begin(earlier.id, source: earlier.source, project: earlier.project, appID: earlier.appID, turn: turn, now: turnClock())
+                begin(earlier.id, source: earlier.source, project: earlier.project, appID: earlier.appID, tty: earlier.tty, turn: turn, now: turnClock())
             }
         }
         guard var session = agentSessions[report.session] else { return }
@@ -557,6 +624,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNotice()
     }
 
+    /// The sessions whose question already has a choice.
+    private var begunSessions: Set<String> { Set(pendingApprovals.filter { $0.value.draft?.isBegun == true }.keys) }
+
     /// Whether the person is busy with a request of this session and another of its agents asks. The new
     /// request then waits in the agent's own window, since a session has one card at a time.
     private func keepsCard(session key: String, from agent: String?) -> Bool {
@@ -647,7 +717,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// Leaves the request to the agent's own window and goes there.
     func answerApprovalInAgent(_ notice: NotchNotice) {
         passPendingApproval(session: notice.sessionID)
-        if !switchToAgent(appID: notice.appID, dismissing: notice) { dismissNotice() }
+        if !switchToAgent(appID: notice.appID, tty: notice.tty, dismissing: notice) { dismissNotice() }
     }
 
     /// `pending` is the request just answered, unless the session's own step already settled it.
@@ -715,6 +785,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
     private var lastCodexUsageAttempt: ContinuousClock.Instant?
     private var noticeTimeout: Task<Void, Never>?
+    /// What the time limit runs for. Other news does not start it again.
+    private var timedNotice: (notice: NotchNotice, isOpened: Bool, hasBanner: Bool)?
     private var noticeLifetimeTask: Task<Void, Never>?
     private var noticeExitTask: Task<Void, Never>?
     @Published private(set) var closingNotice: NotchNotice?
@@ -729,15 +801,22 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         noticeExitDuration > 0 ? noticeExitDuration + 0.02 : 0
     }
 
-    func testNotice(kind: NotchNotice.Kind = .reply, source: NotchNotice.Source = .codex, project: String? = nil) {
-        receiveNotice(id: UUID().uuidString, kind: kind, source: source, project: project)
+    @discardableResult
+    func testNotice(kind: NotchNotice.Kind = .reply, source: NotchNotice.Source = .codex, project: String? = nil) -> String {
+        let id = UUID().uuidString
+        receiveNotice(id: id, kind: kind, source: source, project: project)
+        return source.rawValue + ":" + id
     }
 
-    /// Shows a sample notice as an open banner, so the chosen style plays even while the pet carries mail.
+    /// Shows a sample notice as an open banner, so the chosen style plays even while the pet carries mail,
+    /// or during a meeting, when it waits behind the sample still open.
     func previewNotice() {
-        testNotice(kind: Bool.random() ? .approval : .reply, source: NotchNotice.Source.allCases.randomElement() ?? .codex,
-                   project: "Boughmate")
-        if !notices.isReviewing { openNotice() }
+        // A card someone can answer keeps its place, and a sample behind it would open once it is answered.
+        guard visiblePendingApproval == nil else { return }
+        let sample = testNotice(kind: Bool.random() ? .approval : .reply, source: NotchNotice.Source.allCases.randomElement() ?? .codex,
+                                project: "Boughmate")
+        notices.review(session: sample)
+        refreshNotice()
     }
 
     /// Clicking the banner reads the notice and puts it away without leaving an unread badge.
@@ -747,14 +826,20 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNotice()
     }
 
-    /// Brings forward the app the agent runs in and puts the notice away, since what is left
-    /// to do happens there. Returns false when the app is no longer open.
+    /// Brings forward the app the agent runs in, with the agent's tab if it is known, and puts the
+    /// notice away, since what is left to do happens there. Returns false when the app is no longer open.
     @discardableResult
-    func switchToAgent(appID: String?, dismissing notice: NotchNotice? = nil) -> Bool {
-        guard let app = AgentApp.running(appID) else { return false }
+    func switchToAgent(appID: String?, tty: String? = nil, dismissing notice: NotchNotice? = nil) -> Bool {
+        guard let activate = activation(appID) else { return false }
         if let notice, notices.current?.badgeID == notice.badgeID { dismissNotice() }
         if isExpanded { toggle() }
-        return app.activate()
+        guard knowsTerminalTabs, let tab = TerminalTab(appID: appID, tty: tty) else { return activate() }
+        // The tab first, so the one that was selected before does not flash by.
+        Task { [showTab] in
+            _ = await showTab(tab)
+            _ = activate()
+        }
+        return true
     }
 
     func refreshCodexUsage() async {
@@ -809,18 +894,22 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source, project: String? = nil,
-                               appID: String? = nil) {
+                               appID: String? = nil, tty: String? = nil) {
         var updated = notices
-        let quiet = quietInMeetings && isInMeeting()
-        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID,
-                                 isQuiet: quiet)
-        let begun = pendingApprovals.filter { $0.value.draft?.isBegun == true }
-        guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: Set(begun.keys)) else { return }
-        if !quiet { sounds.play(kind == .approval ? .approval : .reply) }
-        let changedVisibleNotice = notices.visible != updated.visible
+        let staysQuiet = quietInMeetings && isInMeeting()
+        // The person may be looking at the agent's tab, which only the terminal can tell.
+        let tab = !staysQuiet && knowsTerminalTabs && frontAppID() == appID && idleTime() < Self.awayTime
+            ? TerminalTab(appID: appID, tty: tty) : nil
+        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID, tty: tty,
+                                 isQuiet: staysQuiet || tab != nil)
+        guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
+        if !notice.isQuiet { playAlert(kind == .approval ? .approval : .reply) }
+        // One on its way out leaves its room at once, too.
+        let changesBanner = notices.visible != updated.visible || closingNotice != nil
         cancelNoticeExit()
         notices = updated
-        if changedVisibleNotice { refreshNotice() } else { scheduleNoticeLifetime() }
+        if changesBanner { refreshNotice() } else { scheduleNoticeLifetime() }
+        if let tab { announce(notice, unlessLookingAt: tab) }
     }
 
     /// Drops sessions that outlived the timeout, then waits for the next one to expire.
@@ -940,9 +1029,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     /// A turn begins.
-    private func begin(_ key: String, source: NotchNotice.Source, project: String?, appID: String?, turn: String?, now: TurnMeter.Instant) {
+    private func begin(_ key: String, source: NotchNotice.Source, project: String?, appID: String?, tty: String?, turn: String?,
+                       now: TurnMeter.Instant) {
         var session = AgentSession(id: key, source: source, project: project, animal: animal(for: project ?? key), level: level(of: project),
-                                   appID: appID, state: .working, started: .now, lastEvent: .now, meter: TurnMeter(at: now))
+                                   appID: appID, tty: tty, state: .working, started: .now, lastEvent: .now, meter: TurnMeter(at: now))
         // A late step of the turn before does not give this one its name.
         if turn != nil { session.enter((agentSessions[key] ?? endedTurns[key])?.turn) }
         session.enter(turn)
@@ -965,7 +1055,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// The turn begins, asks, goes on or ends.
     private func takeTurnEvent(_ info: [String: String], kind: String, source: NotchNotice.Source, key: String,
-                               project: String?, appID: String?, now: TurnMeter.Instant) {
+                               project: String?, appID: String?, tty: String?, now: TurnMeter.Instant) {
         switch kind {
         case "UserPromptSubmit":
             let turn = info["turn"]
@@ -979,18 +1069,18 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 session.goOn(turn: turn, at: now)
                 session.lastEvent = .now
                 session.project = project ?? session.project
-                session.appID = appID ?? session.appID
+                session.move(to: appID, tty: tty)
                 session.animal = animal(for: session.project ?? key)
                 session.level = level(of: session.project)
                 agentSessions[key] = session
                 scheduleAgentSessionExpiry()
             } else {
-                begin(key, source: source, project: project, appID: appID, turn: turn, now: now)
+                begin(key, source: source, project: project, appID: appID, tty: tty, turn: turn, now: now)
             }
         case "PermissionRequest":
             // A turn that began before Boughmate opened is still under way.
             var asking = agentSessions[key] ?? AgentSession(id: key, source: source, project: project,
-                                                             animal: animal(for: project ?? key), appID: appID,
+                                                             animal: animal(for: project ?? key), appID: appID, tty: tty,
                                                              state: .working, started: .now, lastEvent: .now,
                                                              isOnlyHelpers: info["agent"] != nil, meter: TurnMeter(at: now))
             if agentSessions[key] == nil, let win = wins.first(where: { $0.id == key }) { asking.shortcuts = win.session.shortcuts }
@@ -1000,7 +1090,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                        besideOpen: pendingApprovals[key]?.asker == info["agent"] ?? "", at: now)
             asking.lastEvent = .now
             asking.project = project ?? asking.project
-            asking.appID = appID ?? asking.appID
+            asking.move(to: appID, tty: tty)
             asking.level = level(of: asking.project)
             agentSessions[key] = asking
             setOut(key)
@@ -1027,7 +1117,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                 // Codex does not say which subagents are still out, but one whose request the notch holds is.
                 if source == .codex, kind == "Stop", let ended, let pending = pendingApprovals[key], !pending.asker.isEmpty {
                     var left = AgentSession(id: key, source: source, project: ended.project, animal: ended.animal, level: level(of: ended.project),
-                                            appID: ended.appID, state: .working, started: ended.started, lastEvent: .now,
+                                            appID: ended.appID, tty: ended.tty, state: .working, started: ended.started, lastEvent: .now,
                                             isOnlyHelpers: true, meter: TurnMeter(at: now))
                     left.shortcuts = ended.shortcuts
                     left.inLineSince = ended.inLineSince
@@ -1051,10 +1141,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             name.isEmpty || name.count > NotchNotice.projectNameLimit ? nil : name
         }
         let appID = info["app"].flatMap { AgentApp.isValid($0) ? $0 : nil }
+        let tty = info["tty"].flatMap { TerminalTab.isValid($0) ? $0 : nil }
         var keepsApproval = false
         if let session = info["session"], !session.isEmpty, session.utf8.count <= 256 {
             let key = source.rawValue + ":" + session, now = turnClock()
-            keepingStep { takeTurnEvent(info, kind: rawKind, source: source, key: key, project: project, appID: appID, now: now) }
+            keepingStep { takeTurnEvent(info, kind: rawKind, source: source, key: key, project: project, appID: appID, tty: tty, now: now) }
             // Any later event from the session means the approval was answered or is no longer needed,
             // unless a subagent still at work asked, whether the notch or the agent's own window has the question.
             if rawKind == "PermissionRequest" {
@@ -1075,7 +1166,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
               let kind = NotchNotice.Kind(hookEvent: rawKind), noticesEnabled(for: source) else { return }
         // The reply, or another agent's request, would take the approval's place. The agent replies again once its subagents are back.
         guard !keepsApproval else { return }
-        receiveNotice(id: id, kind: kind, source: source, project: project, appID: appID)
+        receiveNotice(id: id, kind: kind, source: source, project: project, appID: appID, tty: tty)
     }
 
     private func refreshNotice() {
@@ -1089,6 +1180,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         revealAndPosition()
         scheduleNoticeTimeout()
         scheduleNoticeLifetime()
+    }
+
+    /// The expanded panel shows news beside it, without a banner.
+    private func updateOpensBanners() {
+        let opensBanners = automaticNoticeBanner && !isExpanded
+        if notices.opensBanners != opensBanners { notices.opensBanners = opensBanners }
     }
 
     /// Reveals a tucked bar that now has something to show. Tucking and revealing place the panel
@@ -1113,15 +1210,22 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func scheduleNoticeTimeout() {
-        noticeTimeout?.cancel()
-        noticeTimeout = nil
         // A request the notch can still answer stays until it is answered or handed back.
-        guard notices.visible != nil, visiblePendingApproval == nil,
-              petWidth > 0 || noticeWidth > 0 || noticeBannerSpace > 0, !isResizingForToggle else { return }
+        guard let notice = notices.visible, visiblePendingApproval == nil,
+              petWidth > 0 || noticeWidth > 0 || noticeBannerSpace > 0, !isResizingForToggle else {
+            noticeTimeout?.cancel()
+            noticeTimeout = nil
+            return
+        }
+        let timed = (notice: notice, isOpened: notices.isReviewing, hasBanner: noticeBannerSpace > 0)
+        if noticeTimeout != nil, let timedNotice, timedNotice == timed { return }
+        noticeTimeout?.cancel()
+        timedNotice = timed
         let duration = notices.isReviewing ? 2 - noticeExitRetention : Self.noticeDisplayDuration
         noticeTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
             guard !Task.isCancelled, let self else { return }
+            self.noticeTimeout = nil
             if self.notices.isReviewing {
                 self.closeNoticeSummary()
             } else {
@@ -2090,6 +2194,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")
         quietInMeetings = defaults.object(forKey: "notifications.quietInMeetings") as? Bool ?? true
+        knowsTerminalTabs = defaults.bool(forKey: "notifications.terminalTabs")
         showsAgentActivity = defaults.object(forKey: "notifications.agentActivity") as? Bool ?? true
         compactAgentsEnabled = defaults.object(forKey: "notifications.compactAgents") as? Bool ?? true
         let savedNoticeSize = defaults.object(forKey: "notifications.size") as? Double
@@ -2103,6 +2208,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hidesInFullScreen = defaults.object(forKey: Self.hidesInFullScreenKey) as? Bool ?? true
         panelShortcut = defaults.string(forKey: Self.panelShortcutKey).flatMap(PanelShortcut.init(rawValue:)) ?? .off
         super.init()
+        updateOpensBanners()
         // The panel follows the countdown only when it appears or leaves; the views showing the
         // time observe it directly.
         countdown.onActiveChange = { [weak self] in
@@ -2365,6 +2471,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             : motion.duration(expanding: expanded)
         isResizingForToggle = duration > 0
         isExpanded = expanded
+        updateOpensBanners()
         if !expanded { showsAllAgents = false }
         if expanded, selectedTab == .agents { refreshHookStates() }
         showsSupplementalStatus = false
@@ -2743,8 +2850,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             approvalCardTop = top
         }
         let showsBanner = notices.isReviewing || closingNotice != nil ||
-            (!isExpanded && (meetingBanner != nil || showsTimerBanner || showsApprovalCard ||
-                             (automaticNoticeBanner && notices.visible.map { !$0.isQuiet } == true)))
+            (!isExpanded && (meetingBanner != nil || showsTimerBanner || showsApprovalCard)) ||
+            notices.hasOwnBanner
         let baseWidth = mainWidth + compactDiscSpace
         let bannerSpace = showsBanner
             ? (showsApprovalCard ? approvalCardHeight : noticeBannerHeight) + Self.noticeBannerGap : 0

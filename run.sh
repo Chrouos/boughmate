@@ -35,6 +35,8 @@ cat > "$build_dir/Info.plist" <<EOF
     <string>Boughmate</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Boughmate shows your next event, the time left and its meeting link. Events are read on this Mac only.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Boughmate finds the terminal tab your agent runs in, to go there when you click and to stay silent while you look at it. It never types into a terminal or reads what is in it.</string>
     <key>NSCameraUsageDescription</key>
     <string>Boughmate shows your camera in the notch as a mirror. Video stays on this Mac and is never recorded.</string>
 </dict>

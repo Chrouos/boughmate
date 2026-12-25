@@ -93,6 +93,7 @@ Everything stays on your Mac, with these exceptions and permissions:
 - Codex limits are read through the Codex CLI on your Mac, which contacts OpenAI.
 - Calendar and Mirror ask for Calendar and Camera access when you first use them. Events are never uploaded, and video is never recorded.
 - Setting the fan speed asks for an administrator password.
+- Recognize Terminal Tabs (off by default) needs Automation permission for your terminal. It only asks which tab is in front and switches to an agent's tab.
 - Esc from another app needs Accessibility permission, unless you opened the panel with the keyboard shortcut.
 - Music info comes from the private MediaRemote interface, which can change with macOS updates.
 

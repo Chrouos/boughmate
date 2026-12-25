@@ -41,6 +41,7 @@
 | 助理 | `ApprovalRequestText.swift`、`RequestDiff.swift` | 批准卡片裡可捲動的完整請求、檔案修改的逐行差異 |
 | 助理 | `AgentActivity.swift`、`AgentSession.swift`、`TurnMeter.swift` | 動作與子代理事件、工作階段狀態、每一輪的工作與等待時間 |
 | 通知 | `NotchNotice.swift` | 解讀 hook 事件、`NotchNotices` 排隊 |
+| 通知 | `TerminalTab.swift` | 問終端機哪個分頁在前面、切到助理的分頁、自動化權限 |
 | 通知 | `HookSetup.swift` | 把 hook 和狀態列合併寫進助理的設定檔 |
 | 計時器 | `TimerModel.swift` | `CountdownTimer`、`TimerModel` |
 | 計時器 | `NotchTimer.swift` | 計時器頁、收合的圓餅 |
@@ -129,6 +130,7 @@ Codex 事件沒有 `turn_id` 會被丟掉，但命令照樣印出 `{}`。
 | `codex.usage.refreshMinutes` | Codex 額度更新間隔 |
 | `notifications.codex`、`notifications.claude` | 通知來源開關 |
 | `notifications.agentActivity` | 冒險頁顯示工作內容，預設開 |
+| `notifications.terminalTabs` | 認得終端機分頁，預設關 |
 | `quest.wins` | 每個專案做完的輪數，鍵是專案名稱的雜湊值 |
 | `quest.log` | 最近一週的冒險日誌，含專案名稱，以及每個專案和每一天的工作與等待時間 |
 | `quest.bestiary` | 每種怪物打敗的次數，鍵是怪物的代號 |

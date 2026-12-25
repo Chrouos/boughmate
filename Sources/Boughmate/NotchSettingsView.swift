@@ -211,6 +211,7 @@ struct NotchSettingsView: View {
                     .labelsHidden()
                     .fixedSize()
                     Button(tr("測試通知")) { controller.previewNotice() }
+                        .disabled(controller.visiblePendingApproval != nil)
                         .help(tr("隨機預覽批准或完成通知"))
                 }
             }
@@ -315,6 +316,7 @@ struct NotchSettingsView: View {
                 }
             }
             .accessibilityLabel(tr("在瀏海批准或拒絕"))
+            TerminalTabsRow(controller: controller)
             captionedToggle(tr("顯示助理的工作內容"),
                             tr("在「冒險」列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。"),
                             isOn: $controller.showsAgentActivity)
@@ -1049,6 +1051,66 @@ private struct AgentSourceRow: View {
         if let failure { return language.text(failure.message) }
         return controller.hookCaption(for: source, state: state, now: now)
     }
+}
+
+/// Telling a terminal's tabs apart, and what macOS says about it for the terminals that are open.
+private struct TerminalTabsRow: View {
+    @ObservedObject var controller: NotchController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(get: { controller.knowsTerminalTabs }, set: controller.setKnowsTerminalTabs)) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(language.text("認得終端機分頁"))
+                    Text(language.text("點通知上的 App 圖示或冒險裡的動物，會直接跳到助理所在的分頁；你正在看那個分頁時，不發提示音，也不展開橫幅。支援 Ghostty、終端機和 iTerm2。第一次開啟時，macOS 會詢問是否允許 Boughmate 控制這些 App。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityLabel(language.text("認得終端機分頁"))
+            if controller.knowsTerminalTabs { permission }
+        }
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+    }
+
+    private var language: SettingsLanguage { controller.settingsLanguage }
+
+    @ViewBuilder
+    private var permission: some View {
+        let refused = names(.refused), notAsked = names(.notAsked)
+        if !refused.isEmpty {
+            row(language.format("macOS 不允許 Boughmate 控制 %@。請在系統設定的「隱私權與安全性 → 自動化」允許。", refused), "打開系統設定") {
+                guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") else { return }
+                NSWorkspace.shared.open(url)
+            }
+        }
+        if !notAsked.isEmpty {
+            row(language.format("還沒允許 Boughmate 控制 %@。", notAsked), "詢問權限") {
+                Task { await controller.refreshTerminalPermissions(prompting: true) }
+            }
+        }
+    }
+
+    private func row(_ text: String, _ title: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(language.text(title), action: action)
+        }
+    }
+
+    private func names(_ permission: TerminalTab.Permission) -> String {
+        // One that has quit since has no name to show, and nothing to allow.
+        TerminalTab.App.allCases.filter { controller.terminalPermissions[$0] == permission }
+            .compactMap { AgentApp.running($0.rawValue)?.localizedName }
+            .formatted(.list(type: .and).locale(language.locale))
+    }
+
+    private func refresh() { Task { await controller.refreshTerminalPermissions() } }
 }
 
 /// Claude Code's status line, which reports its usage limits to AI Usage.

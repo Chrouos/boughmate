@@ -49,7 +49,10 @@ struct NotchNotice: Equatable {
     var project: String?
     /// The bundle identifier of the app the agent runs in, when the hook found one.
     var appID: String?
-    /// Arrived during a meeting: no sound and no banner of its own, only the badge.
+    /// The terminal it runs in there, such as "/dev/ttys002", which tells the app's tabs apart.
+    var tty: String?
+    /// No sound and no banner of its own, only the badge: it arrived during a meeting, or the person may be
+    /// looking at the agent's tab.
     var isQuiet = false
 
     /// `form` is what the request behind it asks for, when that is more than a yes or no.
@@ -85,7 +88,7 @@ struct NotchNotice: Equatable {
     }
 
     static func postEvent(from source: Source, input: Data) {
-        guard let info = eventInfo(from: source, input: input, app: AgentApp.launching()) else { return }
+        guard let info = eventInfo(from: source, input: input, app: AgentApp.launching(), tty: AgentApp.tty()) else { return }
         post(info)
     }
 
@@ -115,7 +118,7 @@ struct NotchNotice: Equatable {
 
     /// What the app needs from a hook event, or nil for an event it does not read. Codex
     /// identifies each turn; Claude Code only identifies the session, so each of its events is unique.
-    static func eventInfo(from source: Source, input: Data, app: String?) -> [String: String]? {
+    static func eventInfo(from source: Source, input: Data, app: String?, tty: String? = nil) -> [String: String]? {
         struct HookEvent: Decodable {
             let hook_event_name: String
             let session_id: String
@@ -135,6 +138,7 @@ struct NotchNotice: Equatable {
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
         if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
         if let app { info["app"] = app }
+        if let tty, TerminalTab.isValid(tty) { info["tty"] = tty }
         if kind == .approval, let agent = event.agent_id, agent.utf8.count <= 256 { info["agent"] = agent }
         if event.agent_id == nil, let turn = event.turn_id ?? event.prompt_id, !turn.isEmpty, turn.utf8.count <= 256 { info["turn"] = turn }
         if event.hook_event_name == "UserPromptSubmit" {
@@ -165,6 +169,8 @@ struct NotchNotice: Equatable {
 /// answers; a reply from another session waits instead of covering an approval that has not been
 /// seen. A newer event from the same session replaces the older one, since only the session's
 /// latest state still matters. Closing or reading the notice on show brings up the next one.
+/// A quiet notice closes no banner, card or opened notice: it waits until that is gone, and an
+/// approval no longer than that. Only a request the notch can answer opens its card over a banner.
 struct NotchNotices {
     private(set) var visible: NotchNotice?
     private(set) var unread: NotchNotice?
@@ -173,6 +179,10 @@ struct NotchNotices {
     private(set) var waiting: [NotchNotice] = []
     private var completedIDs: [String] = []
     static let waitingLimit = 8
+    /// Whether news opens a banner by itself, unless it is quiet.
+    var opensBanners = true {
+        didSet { showApprovalFirst() }
+    }
 
     /// The notice on show, read or not.
     var current: NotchNotice? { visible ?? unread }
@@ -192,19 +202,56 @@ struct NotchNotices {
             if completedIDs.count > 256 { completedIDs.removeFirst() }
         }
         waiting.removeAll { $0.sessionID == notice.sessionID }
-        // A notice the person has opened is read, so a new one may take its place. Not so a request
-        // they opened to answer: what they chose so far would be lost.
-        if let current, current.sessionID != notice.sessionID, current.kind == .approval,
-           begun.contains(current.sessionID) || (isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval) {
-            enqueue(notice)
-            return true
-        }
-        if let current, !isReviewing, current.sessionID != notice.sessionID {
-            enqueue(current)
+        place(notice, answerable: answerable, begun: begun)
+        return true
+    }
+
+    /// Puts a new notice on show, or behind the one there.
+    private mutating func place(_ notice: NotchNotice, answerable: Set<String>, begun: Set<String>) {
+        if let current, current.sessionID != notice.sessionID {
+            // A notice the person has opened is read, so a new one may take its place. Not so a request
+            // they opened to answer: what they chose so far would be lost.
+            let holdsRequest = current.kind == .approval &&
+                (begun.contains(current.sessionID) || (isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval))
+            let holdsQuiet = notice.isQuiet &&
+                (isReviewing || hasOwnBanner || visible.map { answerable.contains($0.sessionID) } == true)
+            // An approval behind this banner is next, so other replies line up after it.
+            let holdsTurn = !isReviewing && notice.kind != .approval && waiting.first?.kind == .approval
+            guard !holdsRequest, !holdsQuiet, !holdsTurn else { return enqueue(notice) }
+            if !isReviewing { enqueue(current) }
         }
         visible = notice
         unread = nil
         isReviewing = false
+        showApprovalFirst()
+    }
+
+    /// Whether the notice on show opened a banner by itself.
+    var hasOwnBanner: Bool { opensBanners && visible.map { !$0.isQuiet } == true }
+
+    /// An approval lets the banner or the opened notice of a reply finish, and nothing else.
+    private mutating func showApprovalFirst() {
+        guard let current, current.kind != .approval, !isReviewing, !hasOwnBanner, waiting.first?.kind == .approval else { return }
+        visible = nil
+        unread = nil
+        showNext()
+        enqueue(current)
+    }
+
+    /// Lets a notice that came in quietly be heard after all. False when it has gone, or was heard already.
+    mutating func announce(_ notice: NotchNotice, answerable: Set<String> = [], begun: Set<String> = []) -> Bool {
+        guard notice.isQuiet else { return false }
+        if visible == notice {
+            visible?.isQuiet = false
+        } else if unread == notice {
+            unread?.isQuiet = false
+        } else if let index = waiting.firstIndex(of: notice) {
+            var heard = waiting.remove(at: index)
+            heard.isQuiet = false
+            place(heard, answerable: answerable, begun: begun)
+        } else {
+            return false
+        }
         return true
     }
 
@@ -212,6 +259,8 @@ struct NotchNotices {
         if let visible, !isReviewing {
             unread = visible
             self.visible = nil
+            showApprovalFirst()
+            showHeldReply()
         } else {
             visible = nil
             isReviewing = false
@@ -310,9 +359,21 @@ struct NotchNotices {
         isReviewing = true
     }
 
+    /// A reply that lined up behind an approval has yet to open its banner once the approval is settled.
+    private mutating func showHeldReply() {
+        guard visible == nil, let unread, unread.kind != .approval,
+              let index = waiting.firstIndex(where: { !$0.isQuiet && $0.kind != .approval && $0.date > unread.date }) else { return }
+        visible = waiting.remove(at: index)
+        self.unread = nil
+        enqueue(unread)
+    }
+
     private mutating func showNext() {
         guard visible == nil, unread == nil, !waiting.isEmpty else { return }
-        visible = waiting.removeFirst()
+        // A quiet one has no banner to show, so it lets those of its kind that have one go first.
+        let kind = waiting[0].kind
+        let next = waiting.firstIndex { !$0.isQuiet && ($0.kind == .approval) == (kind == .approval) } ?? 0
+        visible = waiting.remove(at: next)
     }
 
     /// Approvals first, then newest first; past the limit the oldest replies go first.

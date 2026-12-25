@@ -234,7 +234,7 @@ enum AgentApproval {
     static func runHook(source: NotchNotice.Source, input: Data, socketPath: String = socketPath,
                         parent: pid_t = getppid(), wait: TimeInterval? = nil,
                         post: ([String: String]) -> Void = NotchNotice.post) -> Data {
-        guard let info = NotchNotice.eventInfo(from: source, input: input, app: AgentApp.launching()) else {
+        guard let info = NotchNotice.eventInfo(from: source, input: input, app: AgentApp.launching(), tty: AgentApp.tty()) else {
             return output(.pass)
         }
         let limit = wait ?? waitLimit(for: source)
