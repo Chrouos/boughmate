@@ -208,7 +208,7 @@ struct NotchNotices {
             let holdsRequest = current.kind == .approval &&
                 (begun.contains(current.sessionID) || (isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval))
             // A quiet one has no banner, so it would only close the banner that is open.
-            let holdsBanner = notice.isQuiet && (isReviewing || !current.isQuiet)
+            let holdsBanner = notice.isQuiet && (isReviewing ? notice.kind != .approval : !current.isQuiet)
             guard !holdsRequest, !holdsBanner else { return enqueue(notice) }
             if !isReviewing { enqueue(current) }
         }
@@ -338,7 +338,9 @@ struct NotchNotices {
 
     private mutating func showNext() {
         guard visible == nil, unread == nil, !waiting.isEmpty else { return }
-        visible = waiting.removeFirst()
+        // A quiet one has no banner to show, so it lets those that have go first.
+        let next = waiting[0].kind == .approval ? 0 : waiting.firstIndex { !$0.isQuiet } ?? 0
+        visible = waiting.remove(at: next)
     }
 
     /// Approvals first, then newest first; past the limit the oldest replies go first.

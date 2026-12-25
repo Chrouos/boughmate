@@ -784,6 +784,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
     private var lastCodexUsageAttempt: ContinuousClock.Instant?
     private var noticeTimeout: Task<Void, Never>?
+    /// What the time limit runs for. Other news does not start it again.
+    private var timedNotice: (notice: NotchNotice, isOpened: Bool)?
     private var noticeLifetimeTask: Task<Void, Never>?
     private var noticeExitTask: Task<Void, Never>?
     @Published private(set) var closingNotice: NotchNotice?
@@ -894,10 +896,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                  isQuiet: staysQuiet || tab != nil)
         guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
         if !notice.isQuiet { playAlert(kind == .approval ? .approval : .reply) }
-        let changedVisibleNotice = notices.visible != updated.visible
+        // One on its way out leaves its room at once, too.
+        let changesBanner = notices.visible != updated.visible || closingNotice != nil
         cancelNoticeExit()
         notices = updated
-        if changedVisibleNotice { refreshNotice() } else { scheduleNoticeLifetime() }
+        if changesBanner { refreshNotice() } else { scheduleNoticeLifetime() }
         if let tab { announce(notice, unlessLookingAt: tab) }
     }
 
@@ -1193,15 +1196,21 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func scheduleNoticeTimeout() {
-        noticeTimeout?.cancel()
-        noticeTimeout = nil
         // A request the notch can still answer stays until it is answered or handed back.
-        guard notices.visible != nil, visiblePendingApproval == nil,
-              petWidth > 0 || noticeWidth > 0 || noticeBannerSpace > 0, !isResizingForToggle else { return }
+        guard let notice = notices.visible, visiblePendingApproval == nil,
+              petWidth > 0 || noticeWidth > 0 || noticeBannerSpace > 0, !isResizingForToggle else {
+            noticeTimeout?.cancel()
+            noticeTimeout = nil
+            return
+        }
+        if noticeTimeout != nil, let timedNotice, timedNotice == (notice, notices.isReviewing) { return }
+        noticeTimeout?.cancel()
+        timedNotice = (notice, notices.isReviewing)
         let duration = notices.isReviewing ? 2 - noticeExitRetention : Self.noticeDisplayDuration
         noticeTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
             guard !Task.isCancelled, let self else { return }
+            self.noticeTimeout = nil
             if self.notices.isReviewing {
                 self.closeNoticeSummary()
             } else {

@@ -135,6 +135,15 @@ enum NotificationCheck {
         hushed = NotchNotice(id: "k:1", source: .claude, date: .now, isQuiet: true)
         quiet.open()
         precondition(quiet.receive(hushed) && quiet.isReviewing && quiet.visible?.id == "h:1", "nor does it close one the person opened")
+        // Whoever has a banner to show goes first once there is room.
+        var queued = NotchNotices()
+        queued.receive(command)
+        queued.receive(loud)
+        queued.receive(hushed)
+        queued.dismiss()
+        precondition(queued.visible == loud && queued.waiting == [hushed])
+        queued.dismiss()
+        precondition(queued.visible == hushed)
         // An approval still goes first, and a question under way keeps its place.
         var asked = NotchNotices()
         asked.receive(question)
