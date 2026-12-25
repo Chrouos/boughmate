@@ -476,6 +476,11 @@
 "hook 需要更新" = "The hooks need updating";
 "在瀏海批准或拒絕" = "Approve or Deny from the Notch";
 "等待批准時，瀏海下方列出要執行的內容和「允許」「拒絕」按鈕。Claude Code 的提問和計畫也能在這裡回答。Claude Code 同時也會在終端機詢問；Codex 會先等 60 秒，沒人回答才交回終端機。會議中一律交回終端機。" = "When an agent needs approval, what it wants to run appears below the notch with Allow and Deny. You can answer Claude Code's questions and plans there too. Claude Code asks in its terminal at the same time; Codex waits 60 seconds for an answer before asking in its terminal. During meetings the terminal always asks.";
+"認得終端機分頁" = "Recognize Terminal Tabs";
+"點通知上的 App 圖示或冒險裡的動物，會直接跳到助理所在的分頁；你正在看那個分頁時，不發提示音，也不展開橫幅。支援 Ghostty、終端機和 iTerm2。第一次開啟時，macOS 會詢問是否允許 Boughmate 控制這些 App。" = "Clicking the app icon on a notification, or an animal in Quest, goes straight to the agent's tab. While you are looking at that tab, there is no sound and no banner. Works with Ghostty, Terminal and iTerm2. The first time you turn this on, macOS asks whether Boughmate may control these apps.";
+"macOS 不允許 Boughmate 控制 %@。請在系統設定的「隱私權與安全性 → 自動化」允許。" = "macOS does not let Boughmate control %@. Allow it in System Settings under Privacy & Security → Automation.";
+"還沒允許 Boughmate 控制 %@。" = "Boughmate is not allowed to control %@ yet.";
+"詢問權限" = "Ask for Permission";
 "%@ 秒後交回終端機" = "Terminal asks in %@ s";
 "交回終端機" = "Answer in Terminal";
 "拒絕" = "Deny";

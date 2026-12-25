@@ -545,7 +545,7 @@ struct NotchView: View {
             .accessibilityHint(language.text("收回通知"))
             if let app {
                 AgentAppButton(app: app, size: 22 * scale, language: language) {
-                    controller.switchToAgent(appID: notice.appID, dismissing: notice)
+                    controller.switchToAgent(appID: notice.appID, tty: notice.tty, dismissing: notice)
                 }
             }
         }

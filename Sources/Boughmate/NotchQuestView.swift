@@ -260,7 +260,7 @@ struct NotchQuestView: View {
                         .position(x: spot.x, y: spot.y - QuestLayout.helperSize / 2)
                 }
             }
-            Button { controller.switchToAgent(appID: session.appID) } label: {
+            Button { controller.switchToAgent(appID: session.appID, tty: session.tty) } label: {
                 Group {
                     if let win {
                         standing(session.animal, pose: .celebrating, size: place.size,
@@ -298,7 +298,7 @@ struct NotchQuestView: View {
                 // Setting out, it is gone at once: its new place is somewhere else.
                 .animation(moves && (isHere || win != nil) ? .easeInOut(duration: 0.2) : nil, value: isHere)
                 .position(x: place.middle, y: place.y + (place.role == .party ? 17 : 12))
-                .onTapGesture { controller.switchToAgent(appID: session.appID) }
+                .onTapGesture { controller.switchToAgent(appID: session.appID, tty: session.tty) }
                 .allowsHitTesting(isHere)
                 .accessibilityHidden(true)
         }
@@ -422,7 +422,7 @@ struct NotchQuestView: View {
                 [rested.title, language.text("做完了，在休息"), rested.levelText(in: language), controller.levelProgress(of: rested.project)]
                     .compactMap { $0 }.joined(separator: " · ")
             } ?? ""
-            Button { controller.switchToAgent(appID: last?.appID) } label: {
+            Button { controller.switchToAgent(appID: last?.appID, tty: last?.tty) } label: {
                 QuestSprite(controller: controller, animal: animal, pose: .sleep, size: QuestLayout.bedSize).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -515,7 +515,7 @@ struct NotchQuestView: View {
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 0) {
                     ForEach(QuestLayout.ordered(controller.agentSessions.values)) { session in
-                        Button { controller.switchToAgent(appID: session.appID) } label: {
+                        Button { controller.switchToAgent(appID: session.appID, tty: session.tty) } label: {
                             HStack(spacing: 8) {
                                 animal(session, size: 38)
                                 VStack(alignment: .leading, spacing: 1) {
