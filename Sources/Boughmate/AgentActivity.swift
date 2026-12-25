@@ -88,17 +88,19 @@ struct AgentActivity: Equatable {
     /// word, its subcommand. Arguments and variables stay out, since they can hold secrets.
     static func programName(_ command: String) -> String {
         // A line that only changes folder, sets a variable or remarks on the next one says nothing yet.
-        let steps = command.replacingOccurrences(of: "\\\n", with: "").split(whereSeparator: \.isNewline).flatMap { line in
+        let steps = command.replacingOccurrences(of: "\\\n", with: "").replacingOccurrences(of: "\t", with: " ").split(whereSeparator: \.isNewline).flatMap { line in
             (" " + line).components(separatedBy: " #")[0].replacingOccurrences(of: "&&", with: ";").split(separator: ";")
         }
         var changesFolder = false
         for step in steps {
             let parts = step.split(separator: " ")
             let words = parts.drop { $0.contains("=") }
-            // A quoted or computed value may go on past its first space, and its next word is not a program.
-            guard !parts.prefix(parts.count - words.count).contains(where: { $0.contains { "\"'`$\\".contains($0) } })
+            // A quoted or computed value, or a list, may go on past its first space, and its next word is not a program.
+            guard !parts.prefix(parts.count - words.count).contains(where: { $0.contains { "\"'`$\\(".contains($0) } })
             else { return "" }
             guard let program = words.first else { continue }
+            // Its path may go on past a space, and then this is only a piece of a folder's name.
+            guard !program.contains("\""), !program.contains("'") else { return "" }
             if program == "cd" {
                 // The rest of a quoted folder is not a program either.
                 guard ["\"", "'"].allSatisfy({ step.components(separatedBy: $0).count % 2 == 1 }) else { return "" }
