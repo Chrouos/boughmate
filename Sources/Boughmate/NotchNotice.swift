@@ -260,6 +260,7 @@ struct NotchNotices {
             unread = visible
             self.visible = nil
             showApprovalFirst()
+            showHeldReply()
         } else {
             visible = nil
             isReviewing = false
@@ -356,6 +357,15 @@ struct NotchNotices {
         self.unread = nil
         visible = unread
         isReviewing = true
+    }
+
+    /// A reply that lined up behind an approval has yet to open its banner once the approval is settled.
+    private mutating func showHeldReply() {
+        guard visible == nil, let unread, unread.kind != .approval,
+              let index = waiting.firstIndex(where: { !$0.isQuiet && $0.kind != .approval && $0.date > unread.date }) else { return }
+        visible = waiting.remove(at: index)
+        self.unread = nil
+        enqueue(unread)
     }
 
     private mutating func showNext() {

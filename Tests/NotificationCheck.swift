@@ -176,6 +176,19 @@ enum NotificationCheck {
         card.opensBanners = false
         card.receive(question)
         precondition(card.receive(silent, answerable: ["claude:q"]) && card.visible == question && card.waiting == [silent])
+        // A reply that lined up behind an approval opens its banner once the approval is settled.
+        var lined = NotchNotices()
+        let bannered = NotchNotice(id: "l:1", source: .codex, date: Date(timeIntervalSince1970: 1))
+        let linedUp = NotchNotice(id: "n:1", source: .codex, date: Date(timeIntervalSince1970: 2))
+        lined.receive(bannered)
+        lined.receive(silent)
+        lined.receive(linedUp)
+        precondition(lined.visible == bannered && lined.waiting == [silent, linedUp])
+        precondition(lined.settleApproval(session: silent.sessionID) && lined.visible == bannered)
+        lined.expire()
+        precondition(lined.visible == linedUp && lined.waiting == [bannered])
+        lined.expire()
+        precondition(lined.visible == nil && lined.unread == linedUp, "one that had its banner does not open it again")
         checkQueueRules()
         // An approval still goes first, and a question under way keeps its place.
         var asked = NotchNotices()
@@ -451,7 +464,7 @@ enum NotificationCheck {
                 let holdsQuiet = before.isReviewing || before.hasOwnBanner ||
                     before.visible.map { answerable.contains($0.sessionID) } == true
                 var mayLose: Set<String> = before.isReviewing ? Set([before.current?.sessionID].compactMap { $0 }) : []
-                switch roll(8) {
+                switch roll(9) {
                 case 0...3:
                     // One on show and eight waiting: with nine sessions there is room for all.
                     let notice = NotchNotice(id: "\(roll(9)):\(step)", source: .claude, date: Date(timeIntervalSince1970: Double(step)),
@@ -467,9 +480,20 @@ enum NotificationCheck {
                         precondition(notices.current == before.current, "no other reply goes ahead of a waiting approval")
                     }
                     if notice.kind == .approval, roll(2) == 0 { answerable.insert(notice.sessionID) }
-                case 4: notices.expire()
+                case 4:
+                    notices.expire()
+                    if !before.isReviewing, let unread = notices.unread, unread.kind != .approval {
+                        precondition(!notices.waiting.contains { !$0.isQuiet && $0.date > unread.date },
+                                     "a newer reply that was heard opens its banner")
+                    }
                 case 5: notices.open()
                 case 6: notices.opensBanners.toggle()
+                case 7:
+                    guard let settled = ([before.current] + before.waiting).compactMap({ $0 }).first(where: { $0.kind == .approval })?.sessionID
+                    else { continue }
+                    mayLose.insert(settled)
+                    answerable.remove(settled)
+                    notices.settleApproval(session: settled)
                 default:
                     if let quiet = ([before.current] + before.waiting).compactMap({ $0 }).first(where: \.isQuiet) {
                         precondition(notices.announce(quiet, answerable: answerable))
