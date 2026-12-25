@@ -52,8 +52,10 @@ struct NotchNotice: Equatable {
     /// Arrived during a meeting: no sound and no banner of its own, only the badge.
     var isQuiet = false
 
-    func title(in language: SettingsLanguage) -> String {
-        switch kind {
+    /// `form` is what the request behind it asks for, when that is more than a yes or no.
+    func title(in language: SettingsLanguage, form: ApprovalForm? = nil) -> String {
+        if kind == .approval, let form { return source.name + " " + language.text(form.title) }
+        return switch kind {
         case .reply: language.format("%@ 已回覆", source.name)
         case .approval: language.format("%@ 等待批准", source.name)
         case .quotaReset: language.format("%@ 額度已重設", source.name)
@@ -177,9 +179,10 @@ struct NotchNotices {
     /// The notice the pet carries: the one on show, until the person opens it.
     var mail: NotchNotice? { isReviewing ? nil : current }
 
-    /// `answerable` names the sessions whose request the notch can still answer.
+    /// `answerable` names the sessions whose request the notch can still answer, `begun` those whose
+    /// question already has a choice.
     @discardableResult
-    mutating func receive(_ notice: NotchNotice, answerable: Set<String> = []) -> Bool {
+    mutating func receive(_ notice: NotchNotice, answerable: Set<String> = [], begun: Set<String> = []) -> Bool {
         // Codex names approvals by turn, so one that matches an unread approval is a later request.
         guard !completedIDs.contains(notice.turnID), visible?.badgeID != notice.badgeID,
               notice.kind == .approval || unread?.badgeID != notice.badgeID, !waiting.contains(where: { $0.badgeID == notice.badgeID })
@@ -192,7 +195,7 @@ struct NotchNotices {
         // A notice the person has opened is read, so a new one may take its place. Not so a request
         // they opened to answer: what they chose so far would be lost.
         if let current, current.sessionID != notice.sessionID, current.kind == .approval,
-           isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval {
+           begun.contains(current.sessionID) || (isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval) {
             enqueue(notice)
             return true
         }
@@ -287,14 +290,12 @@ struct NotchNotices {
     }
 
     /// Lets a waiting request the notch can answer go before one it can only announce.
-    /// Returns whether anything changed.
-    mutating func showAnswerable(_ answerable: Set<String>) -> Bool {
+    mutating func showAnswerable(_ answerable: Set<String>) {
         guard let current, !isReviewing, current.kind == .approval, !answerable.contains(current.sessionID),
-              let index = waiting.firstIndex(where: { $0.kind == .approval && answerable.contains($0.sessionID) }) else { return false }
+              let index = waiting.firstIndex(where: { $0.kind == .approval && answerable.contains($0.sessionID) }) else { return }
         visible = waiting.remove(at: index)
         unread = nil
         enqueue(current)
-        return true
     }
 
     mutating func reopen() {

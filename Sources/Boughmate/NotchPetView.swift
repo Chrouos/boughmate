@@ -290,7 +290,7 @@ struct NotchPetBadge: View {
                 .buttonStyle(.plain)
                 .onHover { hovering.wrappedValue = $0 }
                 .accessibilityLabel(language.text(pet.name))
-                .accessibilityValue(notice?.title(in: language) ?? language.text(pet.label(for: selectedPose)))
+                .accessibilityValue(notice.map { $0.title(in: language, form: controller.pendingApprovals[$0.sessionID]?.request.form) } ?? language.text(pet.label(for: selectedPose)))
                 .help(language.text(notice == nil ? "戳一下" : "查看通知"))
             } else {
                 sprite

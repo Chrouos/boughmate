@@ -112,7 +112,14 @@ enum NotificationCheck {
         precondition(opened.visible == question)
         // One the notch can only announce does not cover it either.
         precondition(opened.receive(NotchNotice(id: "t:1", source: .claude, date: .now, kind: .approval), answerable: ["claude:q"]))
-        precondition(opened.showAnswerable(["claude:q"]) && opened.visible == question && !opened.showAnswerable(["claude:q"]))
+        opened.showAnswerable(["claude:q"])
+        precondition(opened.visible == question && opened.waiting.first?.id == "t:1")
+        // One that opened by itself makes way for the next request, unless its answer has begun.
+        var begun = NotchNotices()
+        begun.receive(question)
+        precondition(begun.receive(command, answerable: ["claude:q"], begun: ["claude:q"]) && begun.visible == question)
+        precondition(begun.receive(NotchNotice(id: "u:1", source: .claude, date: .now, kind: .approval), answerable: ["claude:q"]) &&
+                     begun.visible?.id == "u:1")
 
         // The hook names the app the agent runs in; only a well-formed identifier is kept.
         precondition(AgentApp.isValid("com.mitchellh.ghostty") && AgentApp.isValid("com.todesktop.230313mzl4w4u92"))

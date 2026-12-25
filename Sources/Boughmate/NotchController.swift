@@ -526,7 +526,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// the feature is on, the source's notices are on, no meeting is under way, and the agent's
     /// settings make it wait for the answer.
     func receiveApproval(_ incoming: ApprovalServer.Incoming) {
+        // Until it is registered below, nobody could tell that the notch can answer the new request.
+        isTakingApproval = true
         handleAgentEvent(incoming.info)
+        isTakingApproval = false
         guard let source = incoming.info["source"].flatMap(NotchNotice.Source.init(rawValue:)),
               let session = incoming.info["session"] else {
             approvalServer?.reply(incoming.connection, .pass)
@@ -536,7 +539,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let shown = notices.current?.sessionID == key || notices.waiting.contains { $0.sessionID == key }
         guard approvesInNotch, noticesEnabled(for: source), shown, !(quietInMeetings && isInMeeting()), approvalHookWaits(source) else {
             approvalServer?.reply(incoming.connection, .pass)
-            showAnswerableRequest()
+            refreshNotice()
             return
         }
         passPendingApproval(session: key)
@@ -625,6 +628,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let approvalClickDelay: TimeInterval = 0.6
     /// What the card shows and since when.
     var approvalCardShown: (face: PendingApproval.Face, date: Date)?
+    private var approvalCardTop: CGFloat = 0
+    private var isTakingApproval = false
 
     /// Leaves the request to the agent's own window and goes there.
     func answerApprovalInAgent(_ notice: NotchNotice) {
@@ -654,14 +659,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             settleAnsweredApproval(session: key, answering: pending)
         } else {
             timeHandedOver(pending, session: key)
-            showAnswerableRequest()
             refreshNotice()
         }
-    }
-
-    /// A request that only the agent's own window can answer does not cover one the notch can.
-    private func showAnswerableRequest() {
-        if notices.showAnswerable(Set(pendingApprovals.keys)) { refreshNotice() }
     }
 
     /// Codex asks in its own window only once the notch lets go, so nobody can have answered before.
@@ -802,7 +801,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let quiet = quietInMeetings && isInMeeting()
         let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID,
                                  isQuiet: quiet)
-        guard updated.receive(notice, answerable: Set(pendingApprovals.keys)) else { return }
+        let begun = pendingApprovals.filter { $0.value.draft?.isBegun == true }
+        guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: Set(begun.keys)) else { return }
         if !quiet { sounds.play(kind == .approval ? .approval : .reply) }
         let changedVisibleNotice = notices.visible != updated.visible
         cancelNoticeExit()
@@ -924,7 +924,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         var info: [String: String] = [:]
         for case let (key as String, value as String) in event.userInfo ?? [:] { info[key] = value }
         handleAgentEvent(info)
-        showAnswerableRequest()
     }
 
     /// A turn begins.
@@ -1062,6 +1061,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func refreshNotice() {
+        // A request that only the agent's own window can answer does not cover one the notch can.
+        if !isTakingApproval {
+            var updated = notices
+            updated.showAnswerable(Set(pendingApprovals.keys))
+            if updated.visible != notices.visible { notices = updated }
+        }
         passUnshownApprovals()
         revealAndPosition()
         scheduleNoticeTimeout()
@@ -2710,8 +2715,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let showsApprovalCard = visiblePendingApproval != nil && (isExpanded ? notices.isReviewing : meetingBanner == nil)
         if !showsApprovalCard {
             approvalCardShown = nil
-        } else if let pending = visiblePendingApproval, approvalCardShown?.face != pending.face {
-            approvalCardShown = (pending.face, .now)
+        } else if let pending = visiblePendingApproval {
+            // A row that comes or goes above the card moves it under a pointer that stays.
+            let top = isExpanded ? expandedHeight : compactHeight
+            if approvalCardShown?.face != pending.face || approvalCardTop != top { approvalCardShown = (pending.face, .now) }
+            approvalCardTop = top
         }
         let showsBanner = notices.isReviewing || closingNotice != nil ||
             (!isExpanded && (meetingBanner != nil || showsTimerBanner || showsApprovalCard ||

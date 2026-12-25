@@ -64,6 +64,18 @@ enum ApprovalCheck {
         precondition(controller.notices.current?.kind == .reply, "the agent's last reply is announced")
         controller.dismissNotice()
 
+        // One session's request the terminal still has does not cover another's, once the one in front is answered.
+        ask("quiz")
+        ask("shop", agent: "h1", call: "1")
+        ask("shop", agent: "h2", call: "2")
+        precondition(isAsking("claude:shop") && controller.pendingApprovals["claude:quiz"] != nil)
+        controller.answerApproval(session: "claude:shop", allow: true)
+        precondition(controller.agentSessions["claude:shop"]?.state == .askedForApproval && isAsking("claude:quiz"))
+        event("Interrupt", "shop")
+        controller.answerApproval(session: "claude:quiz", allow: true)
+        event("Interrupt", "quiz")
+        precondition(controller.notices.current == nil && controller.pendingApprovals.isEmpty)
+
         // Its subagent is back, or the agent itself asked: the end of the turn settles it.
         for asker in ["h1", nil] {
             event("UserPromptSubmit", "b")

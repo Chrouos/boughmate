@@ -260,8 +260,8 @@ struct AgentAppButton: View {
 
 extension NotchNotice {
     /// Its title and the project, where there is room for both.
-    func fullTitle(in language: SettingsLanguage) -> String {
-        [title(in: language), project].compactMap { $0 }.joined(separator: " · ")
+    func fullTitle(in language: SettingsLanguage, form: ApprovalForm? = nil) -> String {
+        [title(in: language, form: form), project].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

@@ -138,6 +138,7 @@ struct QuestionDraft: Equatable {
 
     var isComplete: Bool { choices.allSatisfy { !$0.isEmpty } }
     var isLast: Bool { step == choices.count - 1 }
+    var isBegun: Bool { choices.contains { !$0.isEmpty } }
 
     /// Chooses one, or adds and removes one where several can go together. Choosing the only
     /// answer a question takes moves on to the next question.

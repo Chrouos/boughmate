@@ -425,7 +425,7 @@ struct NotchView: View {
     }
 
     private func noticeBadge(_ notice: NotchNotice, size: CGSize, rowHeight: CGFloat) -> some View {
-        let title = notice.fullTitle(in: language)
+        let title = notice.fullTitle(in: language, form: controller.pendingApprovals[notice.sessionID]?.request.form)
         return Button(action: controller.openNotice) {
             noticeEnvelope(height: size.height)
                 .frame(width: size.width, height: size.height)
@@ -490,8 +490,8 @@ struct NotchView: View {
             (Text(verbatim: notice.source.name)
                 .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
                 .foregroundStyle(tint)
-            + Text(verbatim: " " + language.text(controller.pendingApprovals[notice.sessionID]?.request.form.flatMap { notice.kind == .approval ? $0.title : nil }
-                                                       ?? Self.noticeStatus(notice.kind)))
+            + Text(verbatim: " " + language.text((notice.kind == .approval ? controller.pendingApprovals[notice.sessionID]?.request.form?.title : nil)
+                                                 ?? Self.noticeStatus(notice.kind)))
                 .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white))
                 .layoutPriority(2)
@@ -548,7 +548,7 @@ struct NotchView: View {
             }
             .buttonStyle(.plain)
             .help(language.text("收回通知"))
-            .accessibilityLabel(notice.fullTitle(in: language))
+            .accessibilityLabel(notice.fullTitle(in: language, form: controller.pendingApprovals[notice.sessionID]?.request.form))
             .accessibilityValue(waitingDescription ?? "")
             .accessibilityHint(language.text("收回通知"))
             if let app {
