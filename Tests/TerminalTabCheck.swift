@@ -272,6 +272,15 @@ enum TerminalTabCheck {
         notch.reply("a")
         await pause(0.7)
         precondition(controller.notices.visible?.isQuiet == true && notch.heard.isEmpty && notch.asked.count == asked)
+        controller.dismissNotice()
+
+        // Without banners, an approval does not wait for a reply from just before the meeting.
+        controller.quietInMeetings = false
+        controller.automaticNoticeBanner = false
+        notch.reply("a")
+        controller.quietInMeetings = true
+        controller.handleAgentEvent(notch.event("PermissionRequest", "b"))
+        precondition(controller.notices.visible?.sessionID == "claude:b" && controller.notices.visible?.isQuiet == true)
     }
 
     @MainActor

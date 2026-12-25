@@ -160,7 +160,11 @@ enum NotificationCheck {
         finishing.receive(loud)
         precondition(finishing.receive(silent) && finishing.visible == loud)
         finishing.expire()
-        precondition(finishing.visible == nil && finishing.current == silent && finishing.waiting == [loud])
+        precondition(finishing.visible == silent && finishing.waiting == [loud])
+        precondition(finishing.announce(silent) && finishing.visible?.isQuiet == false, "heard later, it can still open its banner")
+        var bannerless = NotchNotices()
+        bannerless.receive(loud, opensBanners: false)
+        precondition(bannerless.receive(silent, opensBanners: false) && bannerless.visible == silent && bannerless.waiting == [loud])
         // An approval still goes first, and a question under way keeps its place.
         var asked = NotchNotices()
         asked.receive(question)

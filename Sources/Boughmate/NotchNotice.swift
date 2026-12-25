@@ -184,9 +184,10 @@ struct NotchNotices {
     var mail: NotchNotice? { isReviewing ? nil : current }
 
     /// `answerable` names the sessions whose request the notch can still answer, `begun` those whose
-    /// question already has a choice.
+    /// question already has a choice. `opensBanners` is false while news opens no banner by itself.
     @discardableResult
-    mutating func receive(_ notice: NotchNotice, answerable: Set<String> = [], begun: Set<String> = []) -> Bool {
+    mutating func receive(_ notice: NotchNotice, answerable: Set<String> = [], begun: Set<String> = [],
+                          opensBanners: Bool = true) -> Bool {
         // Codex names approvals by turn, so one that matches an unread approval is a later request.
         guard !completedIDs.contains(notice.turnID), visible?.badgeID != notice.badgeID,
               notice.kind == .approval || unread?.badgeID != notice.badgeID, !waiting.contains(where: { $0.badgeID == notice.badgeID })
@@ -196,19 +197,19 @@ struct NotchNotices {
             if completedIDs.count > 256 { completedIDs.removeFirst() }
         }
         waiting.removeAll { $0.sessionID == notice.sessionID }
-        place(notice, answerable: answerable, begun: begun)
+        place(notice, answerable: answerable, begun: begun, opensBanners: opensBanners)
         return true
     }
 
     /// Puts a new notice on show, or behind the one there.
-    private mutating func place(_ notice: NotchNotice, answerable: Set<String>, begun: Set<String>) {
+    private mutating func place(_ notice: NotchNotice, answerable: Set<String>, begun: Set<String>, opensBanners: Bool = true) {
         if let current, current.sessionID != notice.sessionID {
             // A notice the person has opened is read, so a new one may take its place. Not so a request
             // they opened to answer: what they chose so far would be lost.
             let holdsRequest = current.kind == .approval &&
                 (begun.contains(current.sessionID) || (isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval))
             // A quiet one has no banner, so it would only close the banner that is open.
-            let holdsBanner = notice.isQuiet && (isReviewing ? notice.kind != .approval : visible != nil && !current.isQuiet)
+            let holdsBanner = notice.isQuiet && (isReviewing ? notice.kind != .approval : opensBanners && visible != nil && !current.isQuiet)
             guard !holdsRequest, !holdsBanner else { return enqueue(notice) }
             if !isReviewing { enqueue(current) }
         }
@@ -236,12 +237,13 @@ struct NotchNotices {
 
     mutating func expire() {
         if let visible, !isReviewing {
-            unread = visible
             self.visible = nil
-            // Its banner has closed, so a quiet approval that let it finish comes first again.
+            // Its banner has closed, so an approval that let it finish comes first again.
             if visible.kind != .approval, waiting.first?.kind == .approval {
-                unread = waiting.removeFirst()
                 enqueue(visible)
+                showNext()
+            } else {
+                unread = visible
             }
         } else {
             visible = nil

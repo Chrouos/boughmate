@@ -892,6 +892,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNotice()
     }
 
+    /// Whether news opens a banner by itself, unless it is quiet.
+    private var noticesOpenBanners: Bool { automaticNoticeBanner && !isExpanded }
+
     private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source, project: String? = nil,
                                appID: String? = nil, tty: String? = nil) {
         var updated = notices
@@ -901,7 +904,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             ? TerminalTab(appID: appID, tty: tty) : nil
         let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID, tty: tty,
                                  isQuiet: staysQuiet || tab != nil)
-        guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
+        guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions,
+                              opensBanners: noticesOpenBanners) else { return }
         if !notice.isQuiet { playAlert(kind == .approval ? .approval : .reply) }
         // One on its way out leaves its room at once, too.
         let changesBanner = notices.visible != updated.visible || closingNotice != nil
@@ -2841,8 +2845,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             approvalCardTop = top
         }
         let showsBanner = notices.isReviewing || closingNotice != nil ||
-            (!isExpanded && (meetingBanner != nil || showsTimerBanner || showsApprovalCard ||
-                             (automaticNoticeBanner && notices.visible.map { !$0.isQuiet } == true)))
+            (!isExpanded && (meetingBanner != nil || showsTimerBanner || showsApprovalCard)) ||
+            (noticesOpenBanners && notices.visible.map { !$0.isQuiet } == true)
         let baseWidth = mainWidth + compactDiscSpace
         let bannerSpace = showsBanner
             ? (showsApprovalCard ? approvalCardHeight : noticeBannerHeight) + Self.noticeBannerGap : 0
