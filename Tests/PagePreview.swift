@@ -336,6 +336,7 @@ enum PagePreview {
         let (controller, cleanUp) = makeController()
         defer { cleanUp() }
         controller.claudeNoticesEnabled = true
+        controller.codexNoticesEnabled = true
         controller.approvalHookWaits = { _ in true }
         var connection = 500
         func ask(_ tool: String, _ input: [String: Any]) {
@@ -404,7 +405,12 @@ enum PagePreview {
                 "question": String(repeating: "A long question that explains itself first. ", count: 5), "header": "Long",
                 "multiSelect": false, "options": (1...4).map { ["label": "Option \($0)", "description": long] }], CardSample(language).multiple]])
             choose(0)
+            // Codex asks behind the question under way.
+            controller.receiveApproval(ApprovalServer.Incoming(
+                connection: 900, info: ["kind": "PermissionRequest", "source": "codex", "session": "behind", "id": "behind:1"],
+                request: AgentApproval.Request(tool: "Bash", summary: "ls"), wait: 60))
             try await shoot("card-question-long-\(language.rawValue)")
+            controller.handleAgentEvent(["kind": "Interrupt", "source": "codex", "session": "behind"])
         }
     }
 

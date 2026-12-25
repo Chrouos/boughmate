@@ -135,6 +135,11 @@ struct ApprovalCard: View {
                     .help(project)
             }
             Spacer(minLength: 4 * scale)
+            let waiting = controller.notices.waiting.count
+            WaitingNotices(count: waiting, scale: scale)
+                .help(WaitingNotices.description(waiting, in: language) ?? "")
+                .accessibilityLabel(WaitingNotices.description(waiting, in: language) ?? "")
+                .layoutPriority(1)
             if pending.handsOver {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let seconds = max(0, Int(pending.deadline.timeIntervalSince(context.date).rounded(.up)))
@@ -255,6 +260,27 @@ struct AgentAppButton: View {
         .buttonStyle(.plain)
         .help(language.format("切換到 %@", name))
         .accessibilityLabel(language.format("切換到 %@", name))
+    }
+}
+
+/// How many notices wait behind the one on show.
+struct WaitingNotices: View {
+    let count: Int
+    let scale: CGFloat
+
+    static func description(_ count: Int, in language: SettingsLanguage) -> String? {
+        count > 0 ? language.format("還有 %@ 則通知", "\(count)") : nil
+    }
+
+    var body: some View {
+        if count > 0 {
+            Text(verbatim: "+\(count)")
+                .font(.system(size: 9 * scale, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 5 * scale)
+                .frame(height: 15 * scale)
+                .background(.white.opacity(0.14), in: Capsule())
+        }
     }
 }
 

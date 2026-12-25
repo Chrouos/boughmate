@@ -289,9 +289,14 @@ struct NotchNotices {
         isReviewing = true
     }
 
-    /// Lets a waiting request the notch can answer go before one it can only announce.
+    /// The request the person opened is out of the notch's hands. What is left of its notice is news again.
+    mutating func unopen(session: String) {
+        if visible?.sessionID == session { isReviewing = false }
+    }
+
+    /// Lets a waiting request the notch can answer go before a notice it can only show.
     mutating func showAnswerable(_ answerable: Set<String>) {
-        guard let current, !isReviewing, current.kind == .approval, !answerable.contains(current.sessionID),
+        guard let current, !isReviewing, !answerable.contains(current.sessionID),
               let index = waiting.firstIndex(where: { $0.kind == .approval && answerable.contains($0.sessionID) }) else { return }
         visible = waiting.remove(at: index)
         unread = nil

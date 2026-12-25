@@ -459,8 +459,7 @@ struct NotchView: View {
 
     /// The notice's title with its project, as read aloud and in the summary.
     private var waitingDescription: String? {
-        let count = controller.notices.waiting.count
-        return count > 0 ? language.format("還有 %@ 則通知", "\(count)") : nil
+        WaitingNotices.description(controller.notices.waiting.count, in: language)
     }
 
     private static func noticeStatus(_ kind: NotchNotice.Kind) -> String {
@@ -504,15 +503,8 @@ struct NotchView: View {
                     .help(project)
             }
             Spacer(minLength: 6 * scale)
-            if controller.notices.waiting.count > 0 {
-                Text(verbatim: "+\(controller.notices.waiting.count)")
-                    .font(.system(size: 9 * scale, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(.horizontal, 5 * scale)
-                    .frame(height: 15 * scale)
-                    .background(.white.opacity(0.14), in: Capsule())
-                    .layoutPriority(1)
-            }
+            WaitingNotices(count: controller.notices.waiting.count, scale: scale)
+                .layoutPriority(1)
             if showsTime {
                 TimelineView(.periodic(from: notice.date, by: 15)) { context in
                     Text(verbatim: relativeTime(notice.date, now: context.date))

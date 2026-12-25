@@ -415,7 +415,18 @@ enum ApprovalCheck {
             controller.handleAgentEvent(["kind": kind, "source": "claude", "session": "other", "id": "other:" + kind])
         }
         precondition(controller.pendingApprovals[key]?.draft?.choices == [[1], []] && controller.notices.visible?.sessionID == key)
+        // Nor does a subagent of its own session take its place. That request waits in the terminal.
+        controller.receiveApproval(ApprovalServer.Incoming(
+            connection: 900, info: ["kind": "PermissionRequest", "source": "claude", "session": "q", "id": "q:900", "call": "s", "agent": "h1"],
+            request: AgentApproval.Request(tool: "Bash", summary: "ls"), wait: 60))
+        precondition(controller.pendingApprovals[key]?.draft?.choices == [[1], []] && controller.notices.isReviewing)
+        // What the terminal still has stays as a notice nobody has opened.
+        controller.answerApproval(session: key, allow: false)
+        precondition(controller.agentSessions[key]?.state == .askedForApproval && controller.notices.current?.sessionID == key &&
+                     !controller.notices.isReviewing)
+        controller.handleAgentEvent(["kind": "Interrupt", "source": "claude", "session": "q"])
         // Turned off, it goes back to the terminal.
+        ask([database, checks])
         controller.approvesInNotch = false
         precondition(controller.pendingApprovals.isEmpty)
         controller.approvesInNotch = true

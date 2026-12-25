@@ -114,6 +114,15 @@ enum NotificationCheck {
         precondition(opened.receive(NotchNotice(id: "t:1", source: .claude, date: .now, kind: .approval), answerable: ["claude:q"]))
         opened.showAnswerable(["claude:q"])
         precondition(opened.visible == question && opened.waiting.first?.id == "t:1")
+        var covered = NotchNotices()
+        covered.receive(question); covered.receive(command); covered.open()
+        covered.unopen(session: "codex:c")
+        precondition(!covered.isReviewing && covered.settleApproval(session: "codex:c") && covered.visible == question)
+        // A reply that took the place of an opened notice does not hide a request the notch can answer.
+        covered.receive(NotchNotice(id: "c:2", source: .codex, date: .now, kind: .approval)); covered.open(); covered.receive(reply)
+        precondition(covered.visible == reply && covered.waiting == [question])
+        covered.showAnswerable(["claude:q"])
+        precondition(covered.visible == question && covered.waiting == [reply])
         // One that opened by itself makes way for the next request, unless its answer has begun.
         var begun = NotchNotices()
         begun.receive(question)

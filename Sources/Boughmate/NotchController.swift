@@ -501,7 +501,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
     /// Requests waiting for Allow or Deny, by "source:session".
     @Published private(set) var pendingApprovals: [String: PendingApproval] = [:] {
-        didSet { if oldValue != pendingApprovals { fitAgentsPage() } }
+        didSet {
+            guard oldValue != pendingApprovals else { return }
+            if let opened = notices.visible?.sessionID, notices.isReviewing, oldValue[opened] != nil, pendingApprovals[opened] == nil {
+                notices.unopen(session: opened)
+            }
+            fitAgentsPage()
+        }
     }
     private var approvalServer: ApprovalServer?
     /// Read from the agent's settings on each request, which is rare enough to cost nothing.
@@ -537,7 +543,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         let key = source.rawValue + ":" + session
         let shown = notices.current?.sessionID == key || notices.waiting.contains { $0.sessionID == key }
-        guard approvesInNotch, noticesEnabled(for: source), shown, !(quietInMeetings && isInMeeting()), approvalHookWaits(source) else {
+        guard approvesInNotch, noticesEnabled(for: source), shown, !keepsCard(session: key, from: incoming.info["agent"]), !(quietInMeetings && isInMeeting()), approvalHookWaits(source) else {
             approvalServer?.reply(incoming.connection, .pass)
             refreshNotice()
             return
@@ -549,6 +555,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                                 handsOver: source == .codex)
         pendingApprovals[key]?.draft = pendingApprovals[key]?.questions.map(QuestionDraft.init)
         refreshNotice()
+    }
+
+    /// Whether the person is busy with a request of this session and another of its agents asks. The new
+    /// request then waits in the agent's own window, since a session has one card at a time.
+    private func keepsCard(session key: String, from agent: String?) -> Bool {
+        guard let held = pendingApprovals[key], held.asker != agent ?? "" else { return false }
+        return held.draft?.isBegun == true || (notices.isReviewing && notices.visible?.sessionID == key)
     }
 
     /// Allow or Deny from the card. The agent goes on, so the notice goes.
@@ -1044,18 +1057,23 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             keepingStep { takeTurnEvent(info, kind: rawKind, source: source, key: key, project: project, appID: appID, now: now) }
             // Any later event from the session means the approval was answered or is no longer needed,
             // unless a subagent still at work asked, whether the notch or the agent's own window has the question.
-            if rawKind != "PermissionRequest" {
+            if rawKind == "PermissionRequest" {
+                keepsApproval = keepsCard(session: key, from: info["agent"])
+            } else {
+                var changed = false
                 if let pending = pendingApprovals[key],
                    agentSessions[key]?.isWaiting(asker: pending.asker, call: pending.call) != true {
                     passPendingApproval(session: key)
+                    changed = true
                 }
                 keepsApproval = agentSessions[key]?.state == .askedForApproval
-                if !keepsApproval, notices.settleApproval(session: key) { refreshNotice() }
+                if !keepsApproval, notices.settleApproval(session: key) { changed = true }
+                if changed { refreshNotice() }
             }
         }
         guard let id = info["id"], !id.isEmpty, id.utf8.count <= 256,
               let kind = NotchNotice.Kind(hookEvent: rawKind), noticesEnabled(for: source) else { return }
-        // The reply would take the approval's place. The agent replies again once its subagents are back.
+        // The reply, or another agent's request, would take the approval's place. The agent replies again once its subagents are back.
         guard !keepsApproval else { return }
         receiveNotice(id: id, kind: kind, source: source, project: project, appID: appID)
     }
