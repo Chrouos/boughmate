@@ -163,8 +163,20 @@ enum NotificationCheck {
         precondition(finishing.visible == silent && finishing.waiting == [loud])
         precondition(finishing.announce(silent) && finishing.visible?.isQuiet == false, "heard later, it can still open its banner")
         var bannerless = NotchNotices()
-        bannerless.receive(loud, opensBanners: false)
-        precondition(bannerless.receive(silent, opensBanners: false) && bannerless.visible == silent && bannerless.waiting == [loud])
+        bannerless.opensBanners = false
+        bannerless.receive(loud)
+        precondition(bannerless.receive(silent) && bannerless.visible == silent && bannerless.waiting == [loud])
+        var interrupted = NotchNotices()
+        interrupted.receive(loud)
+        interrupted.receive(silent)
+        interrupted.opensBanners = false
+        precondition(interrupted.visible == silent && interrupted.waiting == [loud], "the panel opened over the banner")
+        // A card opens whatever the banner setting says, so a quiet request leaves it be.
+        var card = NotchNotices()
+        card.opensBanners = false
+        card.receive(question)
+        precondition(card.receive(silent, answerable: ["claude:q"]) && card.visible == question && card.waiting == [silent])
+        checkQueueRules()
         // An approval still goes first, and a question under way keeps its place.
         var asked = NotchNotices()
         asked.receive(question)
@@ -421,5 +433,54 @@ enum NotificationCheck {
         precondition(HookSetup.hookState(for: .codex, file: fresh, executable: moved) == .installed,
                      "a missing file and folder are created")
         print("Notification checks passed")
+    }
+
+    /// News of every kind in any order, against the rules the queue promises.
+    private static func checkQueueRules() {
+        var seed: UInt64 = 7
+        func roll(_ sides: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(sides))
+        }
+        for _ in 0..<400 {
+            var notices = NotchNotices()
+            var answerable: Set<String> = []
+            for step in 0..<60 {
+                let before = notices
+                let shown = ([before.current] + before.waiting).compactMap { $0?.sessionID }
+                let holdsQuiet = before.isReviewing || before.hasOwnBanner ||
+                    before.visible.map { answerable.contains($0.sessionID) } == true
+                var mayLose: Set<String> = before.isReviewing ? Set([before.current?.sessionID].compactMap { $0 }) : []
+                switch roll(8) {
+                case 0...3:
+                    // One on show and eight waiting: with nine sessions there is room for all.
+                    let notice = NotchNotice(id: "\(roll(9)):\(step)", source: .claude, date: Date(timeIntervalSince1970: Double(step)),
+                                             kind: roll(2) == 0 ? .approval : .reply, isQuiet: roll(2) == 0)
+                    answerable.remove(notice.sessionID)
+                    notices.receive(notice, answerable: answerable)
+                    if notice.isQuiet, holdsQuiet, before.current?.sessionID != notice.sessionID {
+                        precondition(notices.visible == before.visible && notices.isReviewing == before.isReviewing,
+                                     "a quiet notice closes nothing")
+                    }
+                    if notice.kind == .approval, roll(2) == 0 { answerable.insert(notice.sessionID) }
+                case 4: notices.expire()
+                case 5: notices.open()
+                case 6: notices.opensBanners.toggle()
+                default:
+                    if let quiet = ([before.current] + before.waiting).compactMap({ $0 }).first(where: \.isQuiet) {
+                        precondition(notices.announce(quiet, answerable: answerable))
+                    } else {
+                        mayLose.formUnion([before.current?.sessionID].compactMap { $0 })
+                        notices.dismiss()
+                    }
+                }
+                let left = Set(([notices.current] + notices.waiting).compactMap { $0?.sessionID })
+                precondition(Set(shown).subtracting(mayLose).isSubset(of: left), "no notice is lost while there is room")
+                precondition(notices.current != nil || notices.waiting.isEmpty, "someone is on show while others wait")
+                if !notices.isReviewing, !notices.hasOwnBanner, notices.current?.kind != .approval {
+                    precondition(!notices.waiting.contains { $0.kind == .approval }, "an approval waits only for a banner")
+                }
+            }
+        }
     }
 }

@@ -184,6 +184,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var automaticNoticeBanner: Bool {
         didSet {
             defaults.set(automaticNoticeBanner, forKey: "notifications.automaticBanner")
+            updateOpensBanners()
             refreshNotice()
         }
     }
@@ -892,9 +893,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNotice()
     }
 
-    /// Whether news opens a banner by itself, unless it is quiet.
-    private var noticesOpenBanners: Bool { automaticNoticeBanner && !isExpanded }
-
     private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source, project: String? = nil,
                                appID: String? = nil, tty: String? = nil) {
         var updated = notices
@@ -904,8 +902,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             ? TerminalTab(appID: appID, tty: tty) : nil
         let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID, tty: tty,
                                  isQuiet: staysQuiet || tab != nil)
-        guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions,
-                              opensBanners: noticesOpenBanners) else { return }
+        guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
         if !notice.isQuiet { playAlert(kind == .approval ? .approval : .reply) }
         // One on its way out leaves its room at once, too.
         let changesBanner = notices.visible != updated.visible || closingNotice != nil
@@ -1183,6 +1180,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         revealAndPosition()
         scheduleNoticeTimeout()
         scheduleNoticeLifetime()
+    }
+
+    /// The expanded panel shows news beside it, without a banner.
+    private func updateOpensBanners() {
+        let opensBanners = automaticNoticeBanner && !isExpanded
+        if notices.opensBanners != opensBanners { notices.opensBanners = opensBanners }
     }
 
     /// Reveals a tucked bar that now has something to show. Tucking and revealing place the panel
@@ -2205,6 +2208,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hidesInFullScreen = defaults.object(forKey: Self.hidesInFullScreenKey) as? Bool ?? true
         panelShortcut = defaults.string(forKey: Self.panelShortcutKey).flatMap(PanelShortcut.init(rawValue:)) ?? .off
         super.init()
+        updateOpensBanners()
         // The panel follows the countdown only when it appears or leaves; the views showing the
         // time observe it directly.
         countdown.onActiveChange = { [weak self] in
@@ -2467,6 +2471,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             : motion.duration(expanding: expanded)
         isResizingForToggle = duration > 0
         isExpanded = expanded
+        updateOpensBanners()
         if !expanded { showsAllAgents = false }
         if expanded, selectedTab == .agents { refreshHookStates() }
         showsSupplementalStatus = false
@@ -2846,7 +2851,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         let showsBanner = notices.isReviewing || closingNotice != nil ||
             (!isExpanded && (meetingBanner != nil || showsTimerBanner || showsApprovalCard)) ||
-            (noticesOpenBanners && notices.visible.map { !$0.isQuiet } == true)
+            notices.hasOwnBanner
         let baseWidth = mainWidth + compactDiscSpace
         let bannerSpace = showsBanner
             ? (showsApprovalCard ? approvalCardHeight : noticeBannerHeight) + Self.noticeBannerGap : 0
