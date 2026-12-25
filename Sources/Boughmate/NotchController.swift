@@ -124,6 +124,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var terminalPermissions: [TerminalTab.App: TerminalTab.Permission] = [:]
 
     var frontAppID: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+    /// Seconds since the keyboard, mouse or trackpad was last used.
+    var idleTime: () -> TimeInterval = {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+    /// An agent often works in the tab left in front, so after this long nobody is taken to be looking.
+    static let awayTime: TimeInterval = 120
     var isTabInFront: @Sendable (TerminalTab) async -> Bool = { await $0.isInFront() }
     var showTab: @Sendable (TerminalTab) async -> Bool = { await $0.show() }
     var readTerminalPermissions: @Sendable (_ prompting: Bool) async -> [TerminalTab.App: TerminalTab.Permission] = {
@@ -879,7 +885,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         var updated = notices
         let staysQuiet = quietInMeetings && isInMeeting()
         // The person may be looking at the agent's tab, which only the terminal can tell.
-        let tab = !staysQuiet && knowsTerminalTabs && frontAppID() == appID ? TerminalTab(appID: appID, tty: tty) : nil
+        let tab = !staysQuiet && knowsTerminalTabs && frontAppID() == appID && idleTime() < Self.awayTime
+            ? TerminalTab(appID: appID, tty: tty) : nil
         let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID, tty: tty,
                                  isQuiet: staysQuiet || tab != nil)
         let begun = pendingApprovals.filter { $0.value.draft?.isBegun == true }

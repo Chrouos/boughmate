@@ -116,6 +116,7 @@ enum TerminalTabCheck {
             controller.claudeNoticesEnabled = true
             controller.automaticNoticeBanner = true
             controller.approvalHookWaits = { _ in true }
+            controller.idleTime = { 0 }
             controller.frontAppID = { TerminalTabCheck.ghostty }
             controller.playAlert = { [unowned self] in heard.append($0) }
             controller.activation = { [unowned self] appID in
@@ -216,7 +217,12 @@ enum TerminalTabCheck {
         notch.reply("c", tty: "/dev/ttys002; ls")
         controller.frontAppID = { "com.microsoft.VSCode" }
         notch.reply("d", app: "com.microsoft.VSCode")
-        precondition(notch.heard.count == 4 && notch.asked.count == before)
+        // The tab may be in front, but nobody has touched the Mac for a while.
+        controller.frontAppID = { TerminalTabCheck.ghostty }
+        controller.idleTime = { NotchController.awayTime }
+        notch.reply("e")
+        controller.idleTime = { 0 }
+        precondition(notch.heard.count == 5 && notch.asked.count == before)
         precondition((controller.notices.waiting + [controller.notices.visible!]).allSatisfy { !$0.isQuiet })
         precondition(controller.notices.waiting.first { $0.sessionID == "claude:c" }?.tty == nil)
         while controller.notices.current != nil { controller.dismissNotice() }
