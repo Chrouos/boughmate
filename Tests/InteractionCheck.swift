@@ -411,6 +411,9 @@ enum InteractionCheck {
                 controller.compactDiscEnabled = false
                 check(controller.showsCompactMusicBesideCamera && !controller.showsCompactDisc,
                       "music text stays beside the camera when the disc is hidden")
+                controller.lyrics.consume(Data(#"{"type":"connection","state":"helperUnavailable"}"#.utf8))
+                check(!controller.showsCompactMusicText && panel.frame.height == controller.cameraInset,
+                      "with nothing to play the music bar is no taller than the built-in notch")
                 controller.compactContent = .none
                 controller.widthAdjustment = previousWidth
             }
