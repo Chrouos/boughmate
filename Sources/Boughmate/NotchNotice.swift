@@ -49,7 +49,10 @@ struct NotchNotice: Equatable {
     var project: String?
     /// The bundle identifier of the app the agent runs in, when the hook found one.
     var appID: String?
-    /// Arrived during a meeting: no sound and no banner of its own, only the badge.
+    /// The terminal it runs in there, such as "/dev/ttys002", which tells the app's tabs apart.
+    var tty: String?
+    /// No sound and no banner of its own, only the badge: it arrived during a meeting, or the person may be
+    /// looking at the agent's tab.
     var isQuiet = false
 
     /// `form` is what the request behind it asks for, when that is more than a yes or no.
@@ -85,7 +88,7 @@ struct NotchNotice: Equatable {
     }
 
     static func postEvent(from source: Source, input: Data) {
-        guard let info = eventInfo(from: source, input: input, app: AgentApp.launching()) else { return }
+        guard let info = eventInfo(from: source, input: input, app: AgentApp.launching(), tty: AgentApp.tty()) else { return }
         post(info)
     }
 
@@ -115,7 +118,7 @@ struct NotchNotice: Equatable {
 
     /// What the app needs from a hook event, or nil for an event it does not read. Codex
     /// identifies each turn; Claude Code only identifies the session, so each of its events is unique.
-    static func eventInfo(from source: Source, input: Data, app: String?) -> [String: String]? {
+    static func eventInfo(from source: Source, input: Data, app: String?, tty: String? = nil) -> [String: String]? {
         struct HookEvent: Decodable {
             let hook_event_name: String
             let session_id: String
@@ -135,6 +138,7 @@ struct NotchNotice: Equatable {
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
         if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
         if let app { info["app"] = app }
+        if let tty, TerminalTab.isValid(tty) { info["tty"] = tty }
         if kind == .approval, let agent = event.agent_id, agent.utf8.count <= 256 { info["agent"] = agent }
         if event.agent_id == nil, let turn = event.turn_id ?? event.prompt_id, !turn.isEmpty, turn.utf8.count <= 256 { info["turn"] = turn }
         if event.hook_event_name == "UserPromptSubmit" {
@@ -205,6 +209,21 @@ struct NotchNotices {
         visible = notice
         unread = nil
         isReviewing = false
+        return true
+    }
+
+    /// Lets a notice that came in quietly be heard after all. False when it has gone, or was heard already.
+    mutating func announce(_ notice: NotchNotice) -> Bool {
+        guard notice.isQuiet else { return false }
+        if visible == notice {
+            visible?.isQuiet = false
+        } else if unread == notice {
+            unread?.isQuiet = false
+        } else if let index = waiting.firstIndex(of: notice) {
+            waiting[index].isQuiet = false
+        } else {
+            return false
+        }
         return true
     }
 

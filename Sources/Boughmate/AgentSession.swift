@@ -33,6 +33,8 @@ struct AgentSession: Equatable, Identifiable {
     private(set) var lastMover: String?
     /// The app the agent runs in, so a click can bring it forward.
     var appID: String?
+    /// The terminal it runs in there, so the click goes to its tab.
+    var tty: String?
     var state: State
     /// When the turn started; a session without an end event is dropped a while after this.
     let started: Date
@@ -170,6 +172,13 @@ struct AgentSession: Equatable, Identifiable {
         guard let turn, turn != self.turn, turn != formerTurn else { return }
         formerTurn = self.turn
         self.turn = turn
+    }
+
+    /// An event says where the agent runs, which changes when someone resumes the session elsewhere.
+    mutating func move(to appID: String?, tty: String?) {
+        guard let appID else { return }
+        self.appID = appID
+        self.tty = tty
     }
 
     /// Whether a prompt is part of this turn. One with another name means that the turn stopped without a word,
