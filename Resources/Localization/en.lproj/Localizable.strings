@@ -532,7 +532,7 @@
 "接受計畫" = "Accept Plan";
 "退回後，Claude 會問你要改什麼" = "Claude will ask what you want to change";
 "接受後，Claude 修改檔案前仍會問你" = "After you accept, Claude still asks before it edits files";
-"自行輸入" = "Type an Answer";
+"到終端機輸入" = "Type in Terminal";
 "到終端機輸入自己的答案" = "Type your own answer in the terminal";
 "上一題" = "Back";
 "下一題" = "Next";

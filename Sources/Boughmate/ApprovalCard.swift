@@ -172,7 +172,7 @@ struct ApprovalCard: View {
     @ViewBuilder
     private var handBackButton: some View {
         if pending.questions != nil {
-            button("自行輸入", symbol: "keyboard", filled: false, help: "到終端機輸入自己的答案") {
+            button("到終端機輸入", symbol: "keyboard", filled: false, help: "到終端機輸入自己的答案") {
                 controller.answerApprovalInAgent(notice)
             }
         } else if let app = AgentApp.running(notice.appID) {

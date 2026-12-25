@@ -266,6 +266,9 @@ enum ApprovalCheck {
                      "a plan that would grant permissions stays in the terminal")
         precondition(form("ExitPlanMode", ["plan": "  "]) == nil && form("ExitPlanMode", ["planFilePath": "/p.md"]) == nil)
         precondition(form("ExitPlanMode", ["plan": String(repeating: "a", count: 13_000)]) == nil)
+        precondition(AgentApproval.request(from: input("ExitPlanMode", ["plan": "# P"]), app: AgentApproval.claudeAppID) == nil &&
+                     AgentApproval.request(from: input("ExitPlanMode", ["plan": "# P"]), app: "com.apple.Terminal")?.form == .plan("# P"),
+                     "the Claude app would not keep to asking before edits")
         precondition(AgentApproval.request(from: input("ExitPlanMode", ["plan": "# P"]), source: .codex) == nil,
                      "only Claude Code has these tools")
 

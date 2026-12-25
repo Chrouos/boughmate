@@ -66,6 +66,8 @@ enum AgentApproval {
     /// These need more than yes or no. One the notch cannot show as a form stays in the agent.
     static let toolsWithForm: Set<String> = [ApprovalForm.questionTool, ApprovalForm.planTool]
 
+    static let claudeAppID = "com.anthropic.claudefordesktop"
+
     static let denialMessage = "The user denied this request from Boughmate."
     /// The notch has no place to type, so Claude asks what is wrong with the plan.
     static let planReturnMessage = "The user sent this plan back from Boughmate without saying why. Stay in plan mode, ask what they want to change, then revise the plan."
@@ -106,12 +108,15 @@ enum AgentApproval {
     }
 
     /// The request the notch can answer, or nil when it must stay in the agent.
-    static func request(from input: Data, source: NotchNotice.Source = .claude) -> Request? {
+    static func request(from input: Data, source: NotchNotice.Source = .claude, app: String? = nil) -> Request? {
         guard let object = try? JSONSerialization.jsonObject(with: input) as? [String: Any],
               let tool = object["tool_name"] as? String, !tool.isEmpty, tool.utf8.count <= 256 else { return nil }
         let toolInput = object["tool_input"] as? [String: Any] ?? [:]
         if toolsWithForm.contains(tool) {
             guard source == .claude, let form = ApprovalForm(tool: tool, input: toolInput) else { return nil }
+            // Sessions of the Claude app ignore the mode sent with an accepted plan, so the card could not
+            // keep its word that Claude still asks before editing files.
+            if case .plan = form, app == claudeAppID { return nil }
             let request = Request(tool: tool, summary: form.summary, form: form)
             return fits(request) ? request : nil
         }
@@ -237,7 +242,7 @@ enum AgentApproval {
         let toolInput = object?["tool_input"] as? [String: Any] ?? [:]
         var event = info
         event["call"] = callID(tool: object?["tool_name"] as? String ?? "", input: toolInput)
-        guard let request = request(from: input, source: source) else {
+        guard let request = request(from: input, source: source, app: info["app"]) else {
             post(event)
             return output(.pass)
         }
