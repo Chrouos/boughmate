@@ -159,11 +159,11 @@ struct ApprovalCard: View {
                          onSeenAll: onSeenAll) { controller.chooseFromCard(notice, pending, option: $0) }
         } else if case .plan(let plan) = pending.request.form {
             VStack(alignment: .leading, spacing: 6 * scale) {
-                PlanText(plan: plan, scale: scale, onSeenAll: onSeenAll)
+                PlanText(plan: plan, scale: scale, onSeenAll: onSeenAll).equatable()
                 planNote
             }
         } else {
-            ApprovalRequestText(request: pending.request, tint: tint, scale: scale, onSeenAll: onSeenAll)
+            ApprovalRequestText(request: pending.request, tint: tint, scale: scale, onSeenAll: onSeenAll).equatable()
         }
     }
 

@@ -104,7 +104,7 @@ struct QuestionForm: View {
 
 /// Claude's plan on the approval card. Headings, code and bold are drawn as such; everything else,
 /// links and comments included, stays as written, so the card hides nothing that would be accepted.
-struct PlanText: View {
+struct PlanText: View, Equatable {
     let plan: String
     let scale: CGFloat
     let onSeenAll: () -> Void
@@ -113,6 +113,8 @@ struct PlanText: View {
     static let noteHeight: CGFloat = 20
     private static let spacing: CGFloat = 5
     private static let codeInset: CGFloat = 6
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.plan == b.plan && a.scale == b.scale }
 
     var body: some View {
         ReadThrough(onSeenAll: onSeenAll) {
@@ -213,6 +215,12 @@ struct PlanText: View {
 
     /// The height the plan takes at this width and normal size.
     static func height(_ plan: String, width: CGFloat) -> CGFloat {
+        lastHeight.value(for: Measured(content: plan, width: width)) { measuredHeight(plan, width: width) }
+    }
+
+    private static var lastHeight = LastResult<Measured<String>, CGFloat>()
+
+    private static func measuredHeight(_ plan: String, width: CGFloat) -> CGFloat {
         let blocks = blocks(plan)
         return blocks.map { block in
             let text = NSMutableAttributedString()

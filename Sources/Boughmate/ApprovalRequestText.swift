@@ -2,13 +2,15 @@ import SwiftUI
 
 /// Everything a request says, for the approval card: the tool, the agent's reason, the whole
 /// command and every line a file change would touch.
-struct ApprovalRequestText: View {
+struct ApprovalRequestText: View, Equatable {
     let request: AgentApproval.Request
     let tint: Color
     let scale: CGFloat
     let onSeenAll: () -> Void
 
     private static let spacing: CGFloat = 3
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.request == b.request && a.tint == b.tint && a.scale == b.scale }
 
     var body: some View {
         ReadThrough(onSeenAll: onSeenAll) {
@@ -63,6 +65,12 @@ struct ApprovalRequestText: View {
 
     /// The height the text takes at this width and normal size, so the card can make room first.
     static func height(_ request: AgentApproval.Request, width: CGFloat) -> CGFloat {
+        lastHeight.value(for: Measured(content: request, width: width)) { measuredHeight(request, width: width) }
+    }
+
+    private static var lastHeight = LastResult<Measured<AgentApproval.Request>, CGFloat>()
+
+    private static func measuredHeight(_ request: AgentApproval.Request, width: CGFloat) -> CGFloat {
         let code = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
         let parts: [(String, NSFont, CGFloat)] = [
             (request.tool, .systemFont(ofSize: 11, weight: .bold), width), (request.detail ?? "", .systemFont(ofSize: 11), width),
@@ -95,6 +103,24 @@ struct DiffCounts: View {
         }
         .monospacedDigit()
     }
+}
+
+/// The last result of slow work. The card is asked for its height with every change in the app, such
+/// as each step of any agent, while the text on it stays the same.
+struct LastResult<Key: Equatable, Value> {
+    private var last: (key: Key, value: Value)?
+
+    mutating func value(for key: Key, _ make: () -> Value) -> Value {
+        if let last, last.key == key { return last.value }
+        let value = make()
+        last = (key, value)
+        return value
+    }
+}
+
+struct Measured<Content: Equatable>: Equatable {
+    let content: Content
+    let width: CGFloat
 }
 
 enum CardText {
