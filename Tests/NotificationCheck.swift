@@ -144,6 +144,12 @@ enum NotificationCheck {
         precondition(queued.visible == loud && queued.waiting == [hushed])
         queued.dismiss()
         precondition(queued.visible == hushed)
+        var overlap = NotchNotices()
+        overlap.receive(command)
+        overlap.receive(question)
+        overlap.receive(NotchNotice(id: "o:1", source: .claude, date: .now.addingTimeInterval(1), kind: .approval, isQuiet: true))
+        overlap.dismiss()
+        precondition(overlap.visible == command, "an approval with a banner goes before a quiet one")
         // An approval still goes first, and a question under way keeps its place.
         var asked = NotchNotices()
         asked.receive(question)

@@ -785,7 +785,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var lastCodexUsageAttempt: ContinuousClock.Instant?
     private var noticeTimeout: Task<Void, Never>?
     /// What the time limit runs for. Other news does not start it again.
-    private var timedNotice: (notice: NotchNotice, isOpened: Bool)?
+    private var timedNotice: (notice: NotchNotice, isOpened: Bool, hasBanner: Bool)?
     private var noticeLifetimeTask: Task<Void, Never>?
     private var noticeExitTask: Task<Void, Never>?
     @Published private(set) var closingNotice: NotchNotice?
@@ -800,15 +800,22 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         noticeExitDuration > 0 ? noticeExitDuration + 0.02 : 0
     }
 
-    func testNotice(kind: NotchNotice.Kind = .reply, source: NotchNotice.Source = .codex, project: String? = nil) {
-        receiveNotice(id: UUID().uuidString, kind: kind, source: source, project: project)
+    @discardableResult
+    func testNotice(kind: NotchNotice.Kind = .reply, source: NotchNotice.Source = .codex, project: String? = nil) -> String {
+        let id = UUID().uuidString
+        receiveNotice(id: id, kind: kind, source: source, project: project)
+        return source.rawValue + ":" + id
     }
 
-    /// Shows a sample notice as an open banner, so the chosen style plays even while the pet carries mail.
+    /// Shows a sample notice as an open banner, so the chosen style plays even while the pet carries mail,
+    /// or during a meeting, when it waits behind the sample still open.
     func previewNotice() {
-        testNotice(kind: Bool.random() ? .approval : .reply, source: NotchNotice.Source.allCases.randomElement() ?? .codex,
-                   project: "Boughmate")
-        if !notices.isReviewing { openNotice() }
+        let sample = testNotice(kind: Bool.random() ? .approval : .reply, source: NotchNotice.Source.allCases.randomElement() ?? .codex,
+                                project: "Boughmate")
+        // A card someone can answer keeps its place.
+        guard visiblePendingApproval == nil else { return }
+        notices.review(session: sample)
+        refreshNotice()
     }
 
     /// Clicking the banner reads the notice and puts it away without leaving an unread badge.
@@ -1203,9 +1210,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             noticeTimeout = nil
             return
         }
-        if noticeTimeout != nil, let timedNotice, timedNotice == (notice, notices.isReviewing) { return }
+        let timed = (notice: notice, isOpened: notices.isReviewing, hasBanner: noticeBannerSpace > 0)
+        if noticeTimeout != nil, let timedNotice, timedNotice == timed { return }
         noticeTimeout?.cancel()
-        timedNotice = (notice, notices.isReviewing)
+        timedNotice = timed
         let duration = notices.isReviewing ? 2 - noticeExitRetention : Self.noticeDisplayDuration
         noticeTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }

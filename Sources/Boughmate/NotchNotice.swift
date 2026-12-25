@@ -338,8 +338,9 @@ struct NotchNotices {
 
     private mutating func showNext() {
         guard visible == nil, unread == nil, !waiting.isEmpty else { return }
-        // A quiet one has no banner to show, so it lets those that have go first.
-        let next = waiting[0].kind == .approval ? 0 : waiting.firstIndex { !$0.isQuiet } ?? 0
+        // A quiet one has no banner to show, so it lets those of its kind that have one go first.
+        let kind = waiting[0].kind
+        let next = waiting.firstIndex { !$0.isQuiet && ($0.kind == .approval) == (kind == .approval) } ?? 0
         visible = waiting.remove(at: next)
     }
 
