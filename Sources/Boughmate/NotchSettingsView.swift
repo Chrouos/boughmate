@@ -1103,8 +1103,9 @@ private struct TerminalTabsRow: View {
     }
 
     private func names(_ permission: TerminalTab.Permission) -> String {
+        // One that has quit since has no name to show, and nothing to allow.
         TerminalTab.App.allCases.filter { controller.terminalPermissions[$0] == permission }
-            .map { AgentApp.running($0.rawValue)?.localizedName ?? $0.rawValue }
+            .compactMap { AgentApp.running($0.rawValue)?.localizedName }
             .formatted(.list(type: .and).locale(language.locale))
     }
 

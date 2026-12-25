@@ -196,31 +196,38 @@ struct NotchNotices {
             if completedIDs.count > 256 { completedIDs.removeFirst() }
         }
         waiting.removeAll { $0.sessionID == notice.sessionID }
-        // A notice the person has opened is read, so a new one may take its place. Not so a request
-        // they opened to answer: what they chose so far would be lost.
-        if let current, current.sessionID != notice.sessionID, current.kind == .approval,
-           begun.contains(current.sessionID) || (isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval) {
-            enqueue(notice)
-            return true
-        }
-        if let current, !isReviewing, current.sessionID != notice.sessionID {
-            enqueue(current)
+        place(notice, answerable: answerable, begun: begun)
+        return true
+    }
+
+    /// Puts a new notice on show, or behind the one there.
+    private mutating func place(_ notice: NotchNotice, answerable: Set<String>, begun: Set<String>) {
+        if let current, current.sessionID != notice.sessionID {
+            // A notice the person has opened is read, so a new one may take its place. Not so a request
+            // they opened to answer: what they chose so far would be lost.
+            let holdsRequest = current.kind == .approval &&
+                (begun.contains(current.sessionID) || (isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval))
+            // A quiet one has no banner, so it would only close the banner that is open.
+            let holdsBanner = notice.isQuiet && (isReviewing || !current.isQuiet)
+            guard !holdsRequest, !holdsBanner else { return enqueue(notice) }
+            if !isReviewing { enqueue(current) }
         }
         visible = notice
         unread = nil
         isReviewing = false
-        return true
     }
 
     /// Lets a notice that came in quietly be heard after all. False when it has gone, or was heard already.
-    mutating func announce(_ notice: NotchNotice) -> Bool {
+    mutating func announce(_ notice: NotchNotice, answerable: Set<String> = [], begun: Set<String> = []) -> Bool {
         guard notice.isQuiet else { return false }
         if visible == notice {
             visible?.isQuiet = false
         } else if unread == notice {
             unread?.isQuiet = false
         } else if let index = waiting.firstIndex(of: notice) {
-            waiting[index].isQuiet = false
+            var heard = waiting.remove(at: index)
+            heard.isQuiet = false
+            place(heard, answerable: answerable, begun: begun)
         } else {
             return false
         }

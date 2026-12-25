@@ -123,6 +123,26 @@ enum NotificationCheck {
         precondition(covered.visible == reply && covered.waiting == [question])
         covered.showAnswerable(["claude:q"])
         precondition(covered.visible == question && covered.waiting == [reply])
+        // A quiet notice leaves the banner of another session open. Once it is to be heard, it comes forward.
+        var quiet = NotchNotices()
+        let loud = NotchNotice(id: "l:1", source: .codex, date: .now)
+        var hushed = NotchNotice(id: "h:1", source: .claude, date: .now)
+        hushed.isQuiet = true
+        quiet.receive(loud)
+        precondition(quiet.receive(hushed) && quiet.visible == loud && quiet.waiting == [hushed])
+        precondition(quiet.announce(hushed) && quiet.visible?.id == "h:1" && quiet.visible?.isQuiet == false && quiet.waiting == [loud])
+        precondition(!quiet.announce(hushed), "it is heard once")
+        hushed = NotchNotice(id: "k:1", source: .claude, date: .now, isQuiet: true)
+        quiet.open()
+        precondition(quiet.receive(hushed) && quiet.isReviewing && quiet.visible?.id == "h:1", "nor does it close one the person opened")
+        // An approval still goes first, and a question under way keeps its place.
+        var asked = NotchNotices()
+        asked.receive(question)
+        asked.receive(hushed)
+        precondition(asked.announce(hushed) && asked.visible == question && asked.waiting.first?.isQuiet == false)
+        let later = NotchNotice(id: "m:1", source: .codex, date: .now, kind: .approval, isQuiet: true)
+        asked.receive(later)
+        precondition(asked.announce(later, answerable: ["claude:q"], begun: ["claude:q"]) && asked.visible == question)
         // One that opened by itself makes way for the next request, unless its answer has begun.
         var begun = NotchNotices()
         begun.receive(question)

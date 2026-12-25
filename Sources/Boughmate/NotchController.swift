@@ -174,7 +174,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func announce(_ notice: NotchNotice) {
         var updated = notices
-        guard updated.announce(notice) else { return }
+        guard updated.announce(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
         playAlert(notice.kind == .approval ? .approval : .reply)
         let changedVisibleNotice = notices.visible != updated.visible
         notices = updated
@@ -623,6 +623,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshNotice()
     }
 
+    /// The sessions whose question already has a choice.
+    private var begunSessions: Set<String> { Set(pendingApprovals.filter { $0.value.draft?.isBegun == true }.keys) }
+
     /// Whether the person is busy with a request of this session and another of its agents asks. The new
     /// request then waits in the agent's own window, since a session has one card at a time.
     private func keepsCard(session key: String, from agent: String?) -> Bool {
@@ -889,8 +892,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             ? TerminalTab(appID: appID, tty: tty) : nil
         let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID, tty: tty,
                                  isQuiet: staysQuiet || tab != nil)
-        let begun = pendingApprovals.filter { $0.value.draft?.isBegun == true }
-        guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: Set(begun.keys)) else { return }
+        guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
         if !notice.isQuiet { playAlert(kind == .approval ? .approval : .reply) }
         let changedVisibleNotice = notices.visible != updated.visible
         cancelNoticeExit()
