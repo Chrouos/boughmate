@@ -2630,6 +2630,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         } else if showsCompactMusicText {
             compactHeight = CompactMusicLayout(cameraInset: topInset, besideCamera: showsCompactMusicBesideCamera)
                 .height(thickness)
+        } else if topInset > 0, resolvedCompactContent == .music {
+            // The thickness makes room for the title. With nothing to play the bar is only the notch.
+            compactHeight = topInset
         } else {
             compactHeight = topInset + max(thickness, contentHeight)
         }
