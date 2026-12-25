@@ -54,44 +54,57 @@ struct AgentActivity: Equatable {
         guard !tool.isEmpty, !Self.quietTools.contains(tool) else { return nil }
         func text(_ key: String) -> String { input[key] as? String ?? "" }
         func fileName(_ path: String) -> String { path.isEmpty ? "" : (path as NSString).lastPathComponent }
+        let kind: Kind, object: String
         switch tool {
         case "Read":
-            self.init(kind: .read, object: fileName(text("file_path")))
+            (kind, object) = (.read, fileName(text("file_path")))
         case "Edit", "MultiEdit", "Write", "NotebookEdit":
-            self.init(kind: .edit, object: fileName(text("file_path").isEmpty ? text("notebook_path") : text("file_path")))
+            (kind, object) = (.edit, fileName(text("file_path").isEmpty ? text("notebook_path") : text("file_path")))
         case "apply_patch":
             let files = AgentApproval.patchedFiles(text("command").isEmpty ? text("patch") : text("command"))
-            self.init(kind: .edit, object: fileName(files.first ?? ""))
+            (kind, object) = (.edit, fileName(files.first ?? ""))
         case "Grep", "Glob":
-            self.init(kind: .search, object: text("pattern"))
+            (kind, object) = (.search, text("pattern"))
         case "Bash":
-            self.init(kind: .run, object: Self.programName(text("command")))
+            (kind, object) = (.run, Self.programName(text("command")))
         case "WebFetch":
-            self.init(kind: .web, object: URL(string: text("url"))?.host() ?? "")
+            (kind, object) = (.web, URL(string: text("url"))?.host() ?? "")
         case "WebSearch":
-            self.init(kind: .web, object: text("query"))
+            (kind, object) = (.web, text("query"))
         case "Agent", "Task":
-            self.init(kind: .delegate, object: text("subagent_type").isEmpty ? text("description") : text("subagent_type"))
+            (kind, object) = (.delegate, text("subagent_type").isEmpty ? text("description") : text("subagent_type"))
         case "SendMessage":
             // Only who it goes to, never what it says.
-            self.init(kind: .message, object: text("to"))
+            (kind, object) = (.message, text("to"))
         default:
-            self.init(kind: .tool, object: AgentApproval.displayName(tool))
+            (kind, object) = (.tool, "")
         }
+        // Work is under way also when what it is about cannot be named, or is better left out.
+        let isNamed = !object.allSatisfy(\.isWhitespace)
+        self.init(kind: kind, object: isNamed ? object : AgentApproval.displayName(tool))
     }
 
     /// "npm test" from `cd web && CI=1 npm test --token …`: the program and, when it is a plain
     /// word, its subcommand. Arguments and variables stay out, since they can hold secrets.
     static func programName(_ command: String) -> String {
-        let steps = command.split(whereSeparator: \.isNewline).first?
-            .replacingOccurrences(of: "&&", with: ";").split(separator: ";") ?? []
+        // A line that only changes folder, sets a variable or remarks on the next one says nothing yet.
+        let steps = command.replacingOccurrences(of: "\\\n", with: "").split(whereSeparator: \.isNewline).flatMap { line in
+            (" " + line).components(separatedBy: " #")[0].replacingOccurrences(of: "&&", with: ";").split(separator: ";")
+        }
+        var changesFolder = false
         for step in steps {
             let parts = step.split(separator: " ")
             let words = parts.drop { $0.contains("=") }
             // A quoted or computed value may go on past its first space, and its next word is not a program.
             guard !parts.prefix(parts.count - words.count).contains(where: { $0.contains { "\"'`$\\".contains($0) } })
             else { return "" }
-            guard let program = words.first, program != "cd" else { continue }
+            guard let program = words.first else { continue }
+            if program == "cd" {
+                // The rest of a quoted folder is not a program either.
+                guard ["\"", "'"].allSatisfy({ step.components(separatedBy: $0).count % 2 == 1 }) else { return "" }
+                changesFolder = true
+                continue
+            }
             let name = (String(program) as NSString).lastPathComponent
             guard isPlainWord(name) else { return "" }
             let takesSubcommand: Set<String> = ["npm", "pnpm", "yarn", "bun", "git", "gh", "cargo", "go", "swift", "docker",
@@ -101,7 +114,7 @@ struct AgentActivity: Equatable {
             }
             return name
         }
-        return steps.isEmpty ? "" : "cd"
+        return changesFolder ? "cd" : ""
     }
 
     private static func isPlainWord(_ word: String) -> Bool {

@@ -55,16 +55,22 @@ enum QuestCheck {
         precondition(activity("mcp__github__create_issue", [:]) == "使用 github › create_issue")
         precondition(activity("SendMessage", ["to": "reviewer", "message": "private"]) == "傳訊息給 reviewer",
                      "a message names who it goes to, never what it says")
-        precondition(activity("TodoWrite", ["todos": []]) == nil && activity("Read", [:]) == nil)
+        precondition(activity("TodoWrite", ["todos": []]) == nil)
+        precondition(activity("Bash", ["command": "(cd web && npm test)"]) == "執行 Bash" && activity("Read", [:]) == "讀取 Read",
+                     "a step that cannot be named still shows that work is under way")
 
         // Arguments can hold secrets, so a command is only its program and a known subcommand.
         for (command, name) in ["npm test -- --token=abc": "npm test", "cd web && CI=1 npm run build": "npm run",
                                 "API_KEY=secret curl -H 'x: y' https://a.b": "curl", "/usr/bin/git status": "git status",
-                                "mysql -psecret": "mysql", "echo hunter2": "echo", "git -C /x log": "git", "cd /tmp": "cd"] {
+                                "mysql -psecret": "mysql", "echo hunter2": "echo", "git -C /x log": "git", "cd /tmp": "cd",
+                                "# Run the tests; all of them\nswift test": "swift test", "cd /tmp/x\nswift build": "swift build",
+                                "ROOT=/tmp/x\nswift build": "swift build", "cd \"my app\" && make": "make",
+                                "cd web # secret; words\nmake": "make"] {
             precondition(AgentActivity.programName(command) == name, "\(command) → \(AgentActivity.programName(command))")
         }
         for command in ["", "$(cat secret)", "\"my tool\" x", "API_KEY=\"my secret word\" curl x", "KEY='a b c' curl",
-                        "TOKEN=$(cat my file) curl", "KEY=a\\ b curl", "cd x && KEY=\"a b c\" npm test"] { precondition(AgentActivity.programName(command).isEmpty, command) }
+                        "TOKEN=$(cat my file) curl", "KEY=a\\ b curl", "cd x && KEY=\"a b c\" npm test",
+                        "cd \"a\nsecret word\" && make", "KEY=\"a\nsecret word\" make", "KEY=a", "# remark"] { precondition(AgentActivity.programName(command).isEmpty, command) }
 
         // What the hook sends is what the app reads.
         let events: [[String: Any]] = [
