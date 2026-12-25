@@ -37,6 +37,8 @@ enum PagePreview {
         NSApplication.shared.setActivationPolicy(.accessory)
         try await statistics(output)
         if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "stats" { return }
+        try await approvalCards(output)
+        if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "approval" { return }
         let (controller, cleanUp) = makeController()
         defer { cleanUp() }
         controller.claudeUsageFile = claudeFile
@@ -325,6 +327,117 @@ enum PagePreview {
         controller.thickness = 72
         try await shoot("collapsed-shelf-thick-\(display).png")
         print("collapsed bar rendered on the \(display) display only; no other screen is attached")
+    }
+
+    /// The approval card for a command, a question, several, and a plan, in every language; then the
+    /// smallest and largest notice size, and a card narrower than it wants to be.
+    @MainActor
+    private static func approvalCards(_ output: URL) async throws {
+        let (controller, cleanUp) = makeController()
+        defer { cleanUp() }
+        controller.claudeNoticesEnabled = true
+        controller.approvalHookWaits = { _ in true }
+        var connection = 500
+        func ask(_ tool: String, _ input: [String: Any]) {
+            connection += 1
+            let event: [String: Any] = ["hook_event_name": "PermissionRequest", "session_id": "ask", "tool_name": tool, "tool_input": input]
+            let request = AgentApproval.request(from: try! JSONSerialization.data(withJSONObject: event))!
+            controller.receiveApproval(ApprovalServer.Incoming(
+                connection: connection, info: ["kind": "PermissionRequest", "source": "claude", "session": "ask", "id": "ask:\(connection)",
+                                               "project": "boughmate"], request: request, wait: 60))
+        }
+        func shoot(_ name: String, maxWidth: CGFloat = 2000) async throws {
+            guard let notice = controller.notices.visible, let pending = controller.visiblePendingApproval else {
+                print("FAIL no card for \(name)"); exit(1)
+            }
+            let size = CGSize(width: min(controller.approvalCardWidth, maxWidth) + 24, height: controller.approvalCardHeight + 24)
+            try await write(ApprovalCard(controller: controller, notice: notice, pending: pending, maxWidth: maxWidth).padding(12)
+                .background(Color(white: 0.35)), size: size, to: output.appendingPathComponent(name + ".png"))
+            print("wrote \(name).png (\(Int(size.width))×\(Int(size.height)))")
+        }
+        func choose(_ option: Int) {
+            guard let notice = controller.notices.visible, let pending = controller.visiblePendingApproval else { return }
+            controller.approvalCardShown = (pending.face, .distantPast)
+            controller.chooseFromCard(notice, pending, option: option)
+        }
+        for language in SettingsLanguage.allCases {
+            controller.settingsLanguage = language
+            let text = CardSample(language), code = language.rawValue
+            ask("Bash", ["command": "swift build -c release", "description": text.reason])
+            try await shoot("card-command-\(code)")
+            ask("AskUserQuestion", ["questions": [text.single]])
+            try await shoot("card-single-\(code)")
+            ask("AskUserQuestion", ["questions": [text.multiple]])
+            choose(0)
+            choose(2)
+            try await shoot("card-multi-\(code)")
+            ask("AskUserQuestion", ["questions": [text.single, text.multiple]])
+            try await shoot("card-several-first-\(code)")
+            choose(1)
+            try await shoot("card-several-last-\(code)")
+            ask("ExitPlanMode", ["plan": text.plan])
+            try await shoot("card-plan-\(code)")
+            ask("ExitPlanMode", ["plan": Array(repeating: text.plan, count: 6).joined(separator: "\n")])
+            try await shoot("card-plan-long-\(code)")
+        }
+        controller.settingsLanguage = .english
+        let text = CardSample(.english)
+        for size in [NotchController.noticeSizeRange.lowerBound, NotchController.noticeSizeRange.upperBound] {
+            controller.noticeSize = size
+            ask("AskUserQuestion", ["questions": [text.single, text.multiple]])
+            choose(1)
+            try await shoot("card-several-size\(Int(size))")
+            ask("ExitPlanMode", ["plan": text.plan])
+            try await shoot("card-plan-size\(Int(size))")
+        }
+        controller.noticeSize = NotchController.defaultNoticeSize
+        ask("AskUserQuestion", ["questions": [text.single, text.multiple]])
+        choose(1)
+        try await shoot("card-several-narrow", maxWidth: 230)
+        ask("ExitPlanMode", ["plan": text.plan])
+        try await shoot("card-plan-narrow", maxWidth: 230)
+        let long = String(repeating: "This option goes on about what it would mean. ", count: 5)
+        ask("AskUserQuestion", ["questions": [["question": String(repeating: "A long question that explains itself first. ", count: 5), "header": "Long",
+                                               "multiSelect": false, "options": (1...4).map { ["label": "Option \($0)", "description": long] }]]])
+        try await shoot("card-question-long")
+    }
+
+    /// What Claude would ask, in the language it would ask it in.
+    private struct CardSample {
+        let reason: String, single: [String: Any], multiple: [String: Any], plan: String
+
+        init(_ language: SettingsLanguage) {
+            func question(_ text: String, _ topic: String, _ options: [(String, String)], many: Bool = false) -> [String: Any] {
+                ["question": text, "header": topic, "multiSelect": many, "options": options.map { ["label": $0.0, "description": $0.1] }]
+            }
+            switch language {
+            case .traditionalChinese:
+                reason = "建置正式版"
+                single = question("快取要存在哪裡？", "快取", [
+                    ("記憶體（建議）", "最快，App 關掉就清空"), ("磁碟", "重開後還在，要處理過期和清理"), ("不快取", "每次都重新讀取")])
+                multiple = question("這次要一起處理哪些項目？", "範圍", [
+                    ("測試", "補上快取命中與過期的測試"), ("文件", "更新模組說明"), ("設定頁", "加上清除快取的按鈕"), ("遷移", "搬走舊的暫存檔")], many: true)
+                plan = "# 加上讀值快取\n\n## 做法\n\n1. 新增 `ReadingCache`，以 **actor** 保護狀態\n2. `StatusModel` 先查快取，過期才重新讀取\n3. 設定頁加上「清除快取」\n\n```swift\nactor ReadingCache {\n    var entries: [String: Entry] = [:]\n}\n```\n\n## 驗證\n\n- 跑 `bash Tests/run.sh --headless`\n- 手動切換網路，確認不會顯示舊讀值"
+            case .english:
+                reason = "Build the release version"
+                single = question("Where should the cache live?", "Cache", [
+                    ("Memory (Recommended)", "Fastest, and gone when the app quits"), ("Disk", "Survives a restart, but needs expiry and cleanup"),
+                    ("No cache", "Read it again every time")])
+                multiple = question("Which of these should be part of this change?", "Scope", [
+                    ("Tests", "Cover cache hits and expiry"), ("Docs", "Update the module page"), ("Settings", "Add a button that clears the cache"),
+                    ("Migration", "Move the old temporary files")], many: true)
+                plan = "# Cache the readings\n\n## Approach\n\n1. Add `ReadingCache`, an **actor** that guards its state\n2. `StatusModel` asks the cache first and reads again only once an entry expires\n3. Add Clear Cache to the settings page\n\n```swift\nactor ReadingCache {\n    var entries: [String: Entry] = [:]\n}\n```\n\n## Verification\n\n- Run `bash Tests/run.sh --headless`\n- Switch networks by hand and check that no stale reading shows"
+            case .japanese:
+                reason = "リリース版をビルド"
+                single = question("キャッシュはどこに置きますか？", "キャッシュ", [
+                    ("メモリ（推奨）", "最速。アプリを終了すると消えます"), ("ディスク", "再起動後も残りますが、期限切れと掃除の処理が必要です"),
+                    ("キャッシュしない", "毎回読み直します")])
+                multiple = question("今回の変更に含めるものを選んでください。", "範囲", [
+                    ("テスト", "キャッシュの命中と期限切れを確認"), ("ドキュメント", "モジュールの説明を更新"), ("設定画面", "キャッシュを消すボタンを追加"),
+                    ("移行", "古い一時ファイルを移動")], many: true)
+                plan = "# 読み取り値をキャッシュする\n\n## 方針\n\n1. 状態を **actor** で守る `ReadingCache` を追加\n2. `StatusModel` はまずキャッシュを見て、期限切れのときだけ読み直す\n3. 設定画面に「キャッシュを消去」を追加\n\n```swift\nactor ReadingCache {\n    var entries: [String: Entry] = [:]\n}\n```\n\n## 確認\n\n- `bash Tests/run.sh --headless` を実行\n- ネットワークを切り替え、古い値が出ないことを確認"
+            }
+        }
     }
 
     /// The quest page while nobody works, at each width in all languages side by side: a usual week, one
