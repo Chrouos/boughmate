@@ -65,12 +65,13 @@ enum QuestCheck {
                                 "mysql -psecret": "mysql", "echo hunter2": "echo", "git -C /x log": "git", "cd /tmp": "cd",
                                 "# Run the tests; all of them\nswift test": "swift test", "cd /tmp/x\nswift build": "swift build",
                                 "ROOT=/tmp/x\nswift build": "swift build", "cd \"my app\" && make": "make",
-                                "cd web # secret; words\nmake": "make"] {
+                                "cd web # secret; words\nmake": "make", "cd web\t# secret; words\nmake": "make"] {
             precondition(AgentActivity.programName(command) == name, "\(command) → \(AgentActivity.programName(command))")
         }
         for command in ["", "$(cat secret)", "\"my tool\" x", "API_KEY=\"my secret word\" curl x", "KEY='a b c' curl",
                         "TOKEN=$(cat my file) curl", "KEY=a\\ b curl", "cd x && KEY=\"a b c\" npm test",
-                        "cd \"a\nsecret word\" && make", "KEY=\"a\nsecret word\" make", "KEY=a", "# remark"] { precondition(AgentActivity.programName(command).isEmpty, command) }
+                        "cd \"a\nsecret word\" && make", "KEY=\"a\nsecret word\" make", "KEY=a", "# remark",
+                        "FILES=(\n  secret\n)\nmake", "files=(a secret b)", "\"/Applications/My App/tool\" --x"] { precondition(AgentActivity.programName(command).isEmpty, command) }
 
         // What the hook sends is what the app reads.
         let events: [[String: Any]] = [
