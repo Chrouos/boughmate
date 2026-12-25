@@ -150,6 +150,17 @@ enum NotificationCheck {
         overlap.receive(NotchNotice(id: "o:1", source: .claude, date: .now.addingTimeInterval(1), kind: .approval, isQuiet: true))
         overlap.dismiss()
         precondition(overlap.visible == command, "an approval with a banner goes before a quiet one")
+        // It only waits for a banner that is open: after that the approval is on show, as an agent is blocked.
+        let silent = NotchNotice(id: "s:1", source: .claude, date: .now, kind: .approval, isQuiet: true)
+        var closed = NotchNotices()
+        closed.receive(loud)
+        closed.expire()
+        precondition(closed.receive(silent) && closed.current == silent && closed.waiting == [loud])
+        var finishing = NotchNotices()
+        finishing.receive(loud)
+        precondition(finishing.receive(silent) && finishing.visible == loud)
+        finishing.expire()
+        precondition(finishing.visible == nil && finishing.current == silent && finishing.waiting == [loud])
         // An approval still goes first, and a question under way keeps its place.
         var asked = NotchNotices()
         asked.receive(question)

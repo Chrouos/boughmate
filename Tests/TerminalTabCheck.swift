@@ -251,6 +251,8 @@ enum TerminalTabCheck {
             connection: 1, info: notch.event("PermissionRequest", "a"), request: AgentApproval.Request(tool: "Bash", summary: "ls"), wait: 60))
         await pause(0.7)
         precondition(controller.visiblePendingApproval != nil && notch.heard.isEmpty)
+        controller.previewNotice()
+        precondition(controller.notices.waiting.isEmpty && notch.heard.isEmpty, "a sample does not queue behind a card")
         controller.answerApproval(session: "claude:a", allow: true)
         notch.answers(false)
         controller.receiveApproval(ApprovalServer.Incoming(

@@ -810,10 +810,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// Shows a sample notice as an open banner, so the chosen style plays even while the pet carries mail,
     /// or during a meeting, when it waits behind the sample still open.
     func previewNotice() {
+        // A card someone can answer keeps its place, and a sample behind it would open once it is answered.
+        guard visiblePendingApproval == nil else { return }
         let sample = testNotice(kind: Bool.random() ? .approval : .reply, source: NotchNotice.Source.allCases.randomElement() ?? .codex,
                                 project: "Boughmate")
-        // A card someone can answer keeps its place.
-        guard visiblePendingApproval == nil else { return }
         notices.review(session: sample)
         refreshNotice()
     }

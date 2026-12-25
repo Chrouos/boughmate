@@ -211,6 +211,7 @@ struct NotchSettingsView: View {
                     .labelsHidden()
                     .fixedSize()
                     Button(tr("測試通知")) { controller.previewNotice() }
+                        .disabled(controller.visiblePendingApproval != nil)
                         .help(tr("隨機預覽批准或完成通知"))
                 }
             }

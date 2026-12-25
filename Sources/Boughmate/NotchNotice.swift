@@ -208,7 +208,7 @@ struct NotchNotices {
             let holdsRequest = current.kind == .approval &&
                 (begun.contains(current.sessionID) || (isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval))
             // A quiet one has no banner, so it would only close the banner that is open.
-            let holdsBanner = notice.isQuiet && (isReviewing ? notice.kind != .approval : !current.isQuiet)
+            let holdsBanner = notice.isQuiet && (isReviewing ? notice.kind != .approval : visible != nil && !current.isQuiet)
             guard !holdsRequest, !holdsBanner else { return enqueue(notice) }
             if !isReviewing { enqueue(current) }
         }
@@ -238,6 +238,11 @@ struct NotchNotices {
         if let visible, !isReviewing {
             unread = visible
             self.visible = nil
+            // Its banner has closed, so a quiet approval that let it finish comes first again.
+            if visible.kind != .approval, waiting.first?.kind == .approval {
+                unread = waiting.removeFirst()
+                enqueue(visible)
+            }
         } else {
             visible = nil
             isReviewing = false
