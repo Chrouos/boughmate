@@ -462,6 +462,10 @@ enum NotificationCheck {
                         precondition(notices.visible == before.visible && notices.isReviewing == before.isReviewing,
                                      "a quiet notice closes nothing")
                     }
+                    if notice.kind != .approval, !before.isReviewing, before.waiting.first(where: { $0.sessionID != notice.sessionID })?.kind == .approval,
+                       before.current?.sessionID != notice.sessionID {
+                        precondition(notices.current == before.current, "no other reply goes ahead of a waiting approval")
+                    }
                     if notice.kind == .approval, roll(2) == 0 { answerable.insert(notice.sessionID) }
                 case 4: notices.expire()
                 case 5: notices.open()

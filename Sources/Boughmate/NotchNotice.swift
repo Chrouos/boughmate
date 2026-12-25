@@ -170,7 +170,7 @@ struct NotchNotice: Equatable {
 /// seen. A newer event from the same session replaces the older one, since only the session's
 /// latest state still matters. Closing or reading the notice on show brings up the next one.
 /// A quiet notice closes no banner, card or opened notice: it waits until that is gone, and an
-/// approval no longer than that.
+/// approval no longer than that. Only a request the notch can answer opens its card over a banner.
 struct NotchNotices {
     private(set) var visible: NotchNotice?
     private(set) var unread: NotchNotice?
@@ -215,7 +215,9 @@ struct NotchNotices {
                 (begun.contains(current.sessionID) || (isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval))
             let holdsQuiet = notice.isQuiet &&
                 (isReviewing || hasOwnBanner || visible.map { answerable.contains($0.sessionID) } == true)
-            guard !holdsRequest, !holdsQuiet else { return enqueue(notice) }
+            // An approval behind this banner is next, so other replies line up after it.
+            let holdsTurn = !isReviewing && notice.kind != .approval && waiting.first?.kind == .approval
+            guard !holdsRequest, !holdsQuiet, !holdsTurn else { return enqueue(notice) }
             if !isReviewing { enqueue(current) }
         }
         visible = notice
