@@ -177,8 +177,9 @@ struct NotchNotices {
     /// The notice the pet carries: the one on show, until the person opens it.
     var mail: NotchNotice? { isReviewing ? nil : current }
 
+    /// `answerable` names the sessions whose request the notch can still answer.
     @discardableResult
-    mutating func receive(_ notice: NotchNotice) -> Bool {
+    mutating func receive(_ notice: NotchNotice, answerable: Set<String> = []) -> Bool {
         // Codex names approvals by turn, so one that matches an unread approval is a later request.
         guard !completedIDs.contains(notice.turnID), visible?.badgeID != notice.badgeID,
               notice.kind == .approval || unread?.badgeID != notice.badgeID, !waiting.contains(where: { $0.badgeID == notice.badgeID })
@@ -188,9 +189,10 @@ struct NotchNotices {
             if completedIDs.count > 256 { completedIDs.removeFirst() }
         }
         waiting.removeAll { $0.sessionID == notice.sessionID }
-        // A notice the person has opened is read, so a new one may take its place.
-        if let current, !isReviewing, current.sessionID != notice.sessionID,
-           current.kind == .approval, notice.kind != .approval {
+        // A notice the person has opened is read, so a new one may take its place. Not so a request
+        // they opened to answer: what they chose so far would be lost.
+        if let current, current.sessionID != notice.sessionID, current.kind == .approval,
+           isReviewing ? answerable.contains(current.sessionID) : notice.kind != .approval {
             enqueue(notice)
             return true
         }
@@ -271,17 +273,28 @@ struct NotchNotices {
     }
 
     /// Brings a waiting notice from this session on show, opened, as if the person had picked it.
-    mutating func review(session: String) {
+    mutating func review(session: String, answerable: Set<String> = []) {
         if current?.sessionID == session {
             visible = current
         } else {
             guard let index = waiting.firstIndex(where: { $0.sessionID == session }) else { return }
             let picked = waiting.remove(at: index)
-            if let current, !isReviewing { enqueue(current) }
+            if let current, !isReviewing || answerable.contains(current.sessionID) { enqueue(current) }
             visible = picked
         }
         unread = nil
         isReviewing = true
+    }
+
+    /// Lets a waiting request the notch can answer go before one it can only announce.
+    /// Returns whether anything changed.
+    mutating func showAnswerable(_ answerable: Set<String>) -> Bool {
+        guard let current, !isReviewing, current.kind == .approval, !answerable.contains(current.sessionID),
+              let index = waiting.firstIndex(where: { $0.kind == .approval && answerable.contains($0.sessionID) }) else { return false }
+        visible = waiting.remove(at: index)
+        unread = nil
+        enqueue(current)
+        return true
     }
 
     mutating func reopen() {

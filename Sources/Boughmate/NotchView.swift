@@ -490,7 +490,8 @@ struct NotchView: View {
             (Text(verbatim: notice.source.name)
                 .font(.system(size: 12 * scale, weight: .bold, design: .rounded))
                 .foregroundStyle(tint)
-            + Text(verbatim: " " + language.text(Self.noticeStatus(notice.kind)))
+            + Text(verbatim: " " + language.text(controller.pendingApprovals[notice.sessionID]?.request.form.flatMap { notice.kind == .approval ? $0.title : nil }
+                                                       ?? Self.noticeStatus(notice.kind)))
                 .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white))
                 .layoutPriority(2)

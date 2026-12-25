@@ -394,6 +394,20 @@ enum ApprovalCheck {
         precondition(controller.pendingApprovals.isEmpty && controller.agentSessions[key]?.state == .working && controller.notices.current == nil,
                      "sending lowers the hand and puts the card away")
 
+        // Opened and half answered, it outlasts the news of another session.
+        ask([database, checks])
+        controller.reviewApproval(session: key)
+        show(for: 1)
+        controller.chooseFromCard(notice, controller.pendingApprovals[key]!, option: 1)
+        for kind in ["UserPromptSubmit", "Stop", "PermissionRequest"] {
+            controller.handleAgentEvent(["kind": kind, "source": "claude", "session": "other", "id": "other:" + kind])
+        }
+        precondition(controller.pendingApprovals[key]?.draft?.choices == [[1], []] && controller.notices.visible?.sessionID == key)
+        // Turned off, it goes back to the terminal.
+        controller.approvesInNotch = false
+        precondition(controller.pendingApprovals.isEmpty)
+        controller.approvesInNotch = true
+
         // A new request took the card: a click meant for the old one does nothing to it.
         ask([database])
         let old = controller.pendingApprovals[key]!

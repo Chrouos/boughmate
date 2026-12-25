@@ -396,10 +396,16 @@ enum PagePreview {
         try await shoot("card-several-narrow", maxWidth: 230)
         ask("ExitPlanMode", ["plan": text.plan])
         try await shoot("card-plan-narrow", maxWidth: 230)
+        // The hint to scroll shares its row with the most buttons on the second of several questions.
         let long = String(repeating: "This option goes on about what it would mean. ", count: 5)
-        ask("AskUserQuestion", ["questions": [["question": String(repeating: "A long question that explains itself first. ", count: 5), "header": "Long",
-                                               "multiSelect": false, "options": (1...4).map { ["label": "Option \($0)", "description": long] }]]])
-        try await shoot("card-question-long")
+        for language in SettingsLanguage.allCases {
+            controller.settingsLanguage = language
+            ask("AskUserQuestion", ["questions": [CardSample(language).single, [
+                "question": String(repeating: "A long question that explains itself first. ", count: 5), "header": "Long",
+                "multiSelect": false, "options": (1...4).map { ["label": "Option \($0)", "description": long] }], CardSample(language).multiple]])
+            choose(0)
+            try await shoot("card-question-long-\(language.rawValue)")
+        }
     }
 
     /// What Claude would ask, in the language it would ask it in.

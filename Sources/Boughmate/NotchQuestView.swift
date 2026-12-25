@@ -965,7 +965,13 @@ extension NotchController {
 
     func agentDoing(_ session: AgentSession) -> String {
         let language = settingsLanguage
-        if session.state == .askedForApproval { return language.text("要求批准") }
+        if session.state == .askedForApproval {
+            return switch pendingApprovals[session.id]?.request.form {
+            case .questions: language.text("等你回答")
+            case .plan: language.text("等你看計畫")
+            case nil: language.text("要求批准")
+            }
+        }
         if session.isAwaitingHelpers { return language.text("等待子代理") }
         guard let activity = session.activity else {
             // Without steps nobody knows whether it thinks or works.

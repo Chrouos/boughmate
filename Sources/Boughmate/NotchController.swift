@@ -494,7 +494,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var approvesInNotch: Bool {
         didSet {
             defaults.set(approvesInNotch, forKey: "notifications.approveInNotch")
-            if !approvesInNotch { pendingApprovals.keys.forEach(passPendingApproval) }
+            guard !approvesInNotch, !pendingApprovals.isEmpty else { return }
+            pendingApprovals.keys.forEach(passPendingApproval)
+            refreshNotice()
         }
     }
     /// Requests waiting for Allow or Deny, by "source:session".
@@ -534,6 +536,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let shown = notices.current?.sessionID == key || notices.waiting.contains { $0.sessionID == key }
         guard approvesInNotch, noticesEnabled(for: source), shown, !(quietInMeetings && isInMeeting()), approvalHookWaits(source) else {
             approvalServer?.reply(incoming.connection, .pass)
+            showAnswerableRequest()
             return
         }
         passPendingApproval(session: key)
@@ -565,7 +568,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     func reviewApproval(session key: String) {
         guard pendingApprovals[key] != nil else { return }
         cancelNoticeExit()
-        notices.review(session: key)
+        notices.review(session: key, answerable: Set(pendingApprovals.keys))
         refreshNotice()
     }
 
@@ -651,8 +654,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             settleAnsweredApproval(session: key, answering: pending)
         } else {
             timeHandedOver(pending, session: key)
+            showAnswerableRequest()
             refreshNotice()
         }
+    }
+
+    /// A request that only the agent's own window can answer does not cover one the notch can.
+    private func showAnswerableRequest() {
+        if notices.showAnswerable(Set(pendingApprovals.keys)) { refreshNotice() }
     }
 
     /// Codex asks in its own window only once the notch lets go, so nobody can have answered before.
@@ -793,7 +802,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let quiet = quietInMeetings && isInMeeting()
         let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID,
                                  isQuiet: quiet)
-        guard updated.receive(notice) else { return }
+        guard updated.receive(notice, answerable: Set(pendingApprovals.keys)) else { return }
         if !quiet { sounds.play(kind == .approval ? .approval : .reply) }
         let changedVisibleNotice = notices.visible != updated.visible
         cancelNoticeExit()
@@ -915,6 +924,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         var info: [String: String] = [:]
         for case let (key as String, value as String) in event.userInfo ?? [:] { info[key] = value }
         handleAgentEvent(info)
+        showAnswerableRequest()
     }
 
     /// A turn begins.

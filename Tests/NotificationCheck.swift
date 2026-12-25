@@ -98,6 +98,22 @@ enum NotificationCheck {
         precondition(away.settleApproval(session: "claude:z") && away.visible == firstAsk && away.waiting.isEmpty,
                      "settling the approval on show brings up the next one")
 
+        // A request opened to be answered keeps its place, and what was chosen, until it is closed.
+        var opened = NotchNotices()
+        let question = NotchNotice(id: "q:1", source: .claude, date: .now, kind: .approval)
+        let reply = NotchNotice(id: "r:1", source: .codex, date: .now)
+        let command = NotchNotice(id: "c:1", source: .codex, date: .now, kind: .approval)
+        opened.receive(question); opened.open()
+        precondition(opened.receive(reply, answerable: ["claude:q"]) && opened.receive(command, answerable: ["claude:q"]))
+        precondition(opened.visible == question && opened.isReviewing && opened.waiting == [command, reply])
+        opened.review(session: "codex:c", answerable: ["claude:q", "codex:c"])
+        precondition(opened.visible == command && opened.waiting == [question, reply], "opening another keeps the first waiting")
+        opened.dismiss()
+        precondition(opened.visible == question)
+        // One the notch can only announce does not cover it either.
+        precondition(opened.receive(NotchNotice(id: "t:1", source: .claude, date: .now, kind: .approval), answerable: ["claude:q"]))
+        precondition(opened.showAnswerable(["claude:q"]) && opened.visible == question && !opened.showAnswerable(["claude:q"]))
+
         // The hook names the app the agent runs in; only a well-formed identifier is kept.
         precondition(AgentApp.isValid("com.mitchellh.ghostty") && AgentApp.isValid("com.todesktop.230313mzl4w4u92"))
         precondition(!AgentApp.isValid("") && !AgentApp.isValid("com.example/../x") && !AgentApp.isValid("app id") &&

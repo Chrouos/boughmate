@@ -62,8 +62,9 @@ struct ApprovalCard: View {
 
     private var buttons: some View {
         HStack(spacing: 6 * scale) {
-            handBackButton
-            Spacer(minLength: 4 * scale)
+            // The hint needs the room more than a button that can do with its symbol.
+            handBackButton.layoutPriority(-1)
+            Spacer(minLength: 4 * scale).layoutPriority(-1)
             if let draft = pending.draft {
                 if !hasSeenAll { scrollHint }
                 questionButtons(draft)
