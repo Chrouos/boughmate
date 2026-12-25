@@ -293,12 +293,11 @@ struct HomeMetricCard: View {
     }
 
     private func trend(_ kind: HomeLayout.Kind) -> [Double] {
-        history.map { sample in
-            switch kind {
-            case .cpu: sample.cpu ?? 0
-            case .memory: sample.memory?.usedFraction ?? 0
-            default: 0
-            }
+        // The first samples have no usage yet. Drawn as zero they would look like an idle Mac.
+        switch kind {
+        case .cpu: history.compactMap(\.cpu)
+        case .memory: history.compactMap { $0.memory?.usedFraction }
+        default: []
         }
     }
 

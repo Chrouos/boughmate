@@ -492,6 +492,8 @@ enum InteractionCheck {
               "a new Codex event immediately replaces an alert from another turn")
         check(controller.lastAgentEventDates[.codex] != nil && controller.lastAgentEventDates[.claude] == nil,
               "Settings records which source sent the hook event")
+        // The finished turn is celebrated in the circle left of the bar. Without it only the owl is left.
+        controller.expireWins(now: .distantFuture)
         check(panel.frame.minX == beforeNotice.minX && panel.frame.maxY == beforeNotice.maxY &&
               panel.frame.height == beforeNotice.height && controller.noticeBannerSpace == 0,
               "the owl appears without moving or raising the compact notch")
