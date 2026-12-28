@@ -19,6 +19,8 @@ Boughmate puts music, Mac status, and AI usage at the top of your screen. Open i
 
 <p align="center">
   <img src="docs/images/approval-demo.gif" width="720" alt="Codex asks to run a command, Allow is clicked beneath the notch, and Codex replies">
+  <br>
+  <a href="https://www.youtube.com/watch?v=9FHaqAD2fxQ">▶ Watch the 1-minute intro</a>
 </p>
 
 ## What it does

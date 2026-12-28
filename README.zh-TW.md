@@ -19,6 +19,8 @@
 
 <p align="center">
   <img src="docs/images/approval-demo.gif" width="720" alt="Codex 要求執行指令，在瀏海下方按允許後，Codex 回覆完成">
+  <br>
+  <a href="https://www.youtube.com/watch?v=9FHaqAD2fxQ">▶ 看 1 分鐘介紹影片（英文字幕）</a>
 </p>
 
 ## 功能

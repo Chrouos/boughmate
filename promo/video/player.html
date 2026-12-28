@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Rounded;src:url(file:///System/Library/Fonts/SFNSRounded.ttf);font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#cfe7fb}
+body{font-family:Rounded,"PingFang TC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.fill{position:absolute;inset:0}
+#day{background:linear-gradient(180deg,#8cc4f4 0%,#c3e1fb 46%,#eef6fe 100%)}
+#dusk{background:linear-gradient(180deg,#5c78c4 0%,#c39ac6 48%,#fbc9a4 100%)}
+#night{background:linear-gradient(180deg,#0a1230 0%,#152449 50%,#24405f 100%)}
+.cloud{position:absolute;border-radius:50%;background:#fff;filter:blur(38px)}
+.star{position:absolute;background:#fff}
+#world{position:absolute;left:50%;top:0;width:0;height:0;transform-origin:0 0}
+#bezel{position:absolute;left:0;right:0;top:0;background:#000}
+#panel{position:absolute;top:0;background:#000;overflow:hidden}
+.clip{position:absolute;overflow:hidden}
+.clip img{position:absolute;display:block}
+.orb{position:absolute;border-radius:50%;background:#000;overflow:hidden}
+#card{position:absolute;overflow:hidden;background:#000}
+#press{position:absolute;border-radius:99px;background:#fff}
+#cursor{position:absolute}
+#ring{position:absolute;border-radius:50%;border:1.4px solid #fff}
+.cap{position:absolute;left:0;right:0;text-align:center;font-weight:700;line-height:1.22;letter-spacing:-.01em;white-space:nowrap}
+.cap .sub{display:block;font-weight:500;letter-spacing:0}
+.u{display:inline-block;white-space:pre}
+#mark{position:absolute;left:0;right:0;bottom:330px;display:flex;justify-content:center;align-items:center;gap:20px;font-size:60px;font-weight:700;letter-spacing:-.01em}
+#mark img{width:92px}
+#end{position:absolute;left:0;right:0;text-align:center}
+#end img{display:block;margin:0 auto}
+#end .name{font-weight:700;letter-spacing:-.02em}
+#end .tag{font-weight:600}
+#end .meta{font-weight:500}
+#end .url{display:inline-block;font-weight:600;background:#14233f;color:#fff;border-radius:99px}
+</style></head><body>
+<div id="day" class="fill"></div><div id="dusk" class="fill"></div><div id="night" class="fill"></div>
+<div id="sky" class="fill"></div>
+<div id="world">
+  <div id="card"></div><div id="orbs"></div><div id="panel"></div>
+  <div id="press"></div><div id="ring"></div>
+  <svg id="cursor" width="17" height="24" viewBox="0 0 17 24"><path d="M1.2 1.2v18.2l4.3-4.1 2.9 6.9 3.2-1.4-2.9-6.7h6z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+</div>
+<div id="bezel"></div>
+<div id="caps"></div>
+<div id="end"></div><div id="mark"></div>
+<script>
+const Q=new URLSearchParams(location.search), LANG=Q.get('lang')||'zh', CUT=Q.get('cut')||'intro', ROOT=Q.get('clips');
+const W=innerWidth, H=innerHeight, TALL=H>W, FPS=30, zh=LANG==='zh';
+const $=id=>document.getElementById(id), T=(a,b)=>zh?a:b;
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)), mix=(a,b,k)=>a+(b-a)*k;
+const out=x=>1-Math.pow(1-clamp(x),3), io=x=>{x=clamp(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2};
+const spring=(x,f=1.6,d=7)=>x<=0?0:1-Math.exp(-d*x)*(Math.cos(f*2*Math.PI*x)+d/(f*2*Math.PI)*Math.sin(f*2*Math.PI*x));
+const PETS=['snowSparrow','campFox','chubbyCat','meadowRabbit','napBear','nightOwl','pondFrog','roundHedgehog','waddlePenguin'];
+
+// ---- What each clip measures in points, and how many pictures it has.
+const CLIPS={bar:[352,32,60],home:[488,254,90],music:[440,241,270],status:[520,358,1],usage:[488,286,1],timer:[440,184,90],
+  calendar:[488,184,1],shelf:[488,188,1],'card-command':[340,103,1],'card-question':[340,251,1],quest:[600,296,510]};
+const CAM=32;                       // the strip beside the camera
+
+// ---- The two cuts. Times are seconds; 0.6 s is one beat of the music.
+const panel=[], cards=[], clicks=[], caps=[], sky=[], zoom=[], pets=[], bird=[]; let END, LEN;
+const show=(t,clip,o={})=>panel.push({t,clip,from:0,...o,w:CLIPS[clip][0],h:CAM+(o.h||CLIPS[clip][1])});
+const notch=(t,o={})=>panel.push({t,clip:null,w:185,h:CAM,...o});
+const bar=t=>panel.push({t,clip:'bar',w:313,h:CAM,bar:true,from:0});
+const cap=(a,b,text,sub,o={})=>caps.push({a,b,text,sub,...o});
+const S=TALL?{idle:2.6,bar:2.7,card:2.7,panel:2.02,status:1.92,quest:1.72}:{idle:4.2,bar:3.6,card:3.1,panel:2.35,status:2.0,quest:2.25};
+
+if(CUT==='intro'){
+  sky.push([0,'day'],[19.8,'dusk'],[21.8,'night'],[35.2,'dusk'],[36.2,'day']);
+  notch(0); zoom.push([0,S.idle*1.12],[.2,S.idle,3]);
+  cap(.5,4.3,T('瀏海一直都在，\n只是有點安靜。','Your notch is always there.\nJust a little quiet.'));
+  bird.push([3.0,9.3],[60.6,999]);
+  bar(4.8); zoom.push([4.7,S.bar,.9]);
+  cap(5.1,9.2,T('認識 Boughmate','Meet Boughmate'),T('住在 MacBook 瀏海旁的小夥伴','A little companion for your MacBook notch'),{big:1});
+  // Approve a command
+  zoom.push([9.4,S.card,.9]);
+  cards.push({a:9.6,b:14.0,clip:'card-command'});
+  clicks.push({t:13.4,x:298,y:CAM+7+84,w:62,h:21,from:[400,230]});
+  cap(10.2,12.9,T('AI 助理要批准？','An agent needs approval?'));
+  cap(13.3,16.4,T('按一下就好。','One click.'),T('不用切換視窗','No switching windows'));
+  cards.push({a:16.8,b:20.9,clip:'card-question'}); if(!TALL)zoom.push([16.5,2.85,.7]);
+  clicks.push({t:20.2,x:170,y:CAM+7+94,w:320,h:41,r:9,from:[330,330]});
+  cap(17.2,21.0,T('Claude 的提問，也在這裡回答。','Answer Claude’s questions here, too.'),null,{small:1});
+  // Quest
+  zoom.push([21.4,S.quest,1.1]);
+  show(21.6,'quest',{h:220,from:1.0});
+  panel.push({t:27.6,clip:'quest',w:600,h:CAM+296,from:7.0,same:true});
+  panel.push({t:30.75,clip:'quest',w:600,h:CAM+220,from:10.15,same:true});
+  clicks.push({t:30.45,x:544,y:CAM+249,w:60,h:28,from:[620,330],hold:.2});
+  cap(22.2,27.2,T('工作中的助理，都是出門冒險的動物。','Your working agents, out on a quest.'),T('自己工作的打怪，帶著子代理的組隊打龍','Monsters when alone. A dragon with subagents.'),{small:1});
+  cap(27.7,31.3,T('變黃，就是在等你。','Yellow means it’s waiting for you.'),null,{small:1});
+  cap(31.8,35.5,T('做完一輪，打贏升級。','Finish a turn, level up.'),null,{small:1});
+  // Day panel tour
+  zoom.push([35.8,S.panel,.9]);
+  show(36,'home');            cap(36.3,38.2,T('首頁，照你的方式排','Home, your way'));
+  show(38.4,'music',{from:.3}); cap(38.7,43.0,T('音樂，還有同步歌詞','Music, with synced lyrics'));
+  zoom.push([43.1,S.status,.6]);
+  show(43.2,'status');        cap(43.5,45.8,T('Mac 的狀態，一眼看完','Your Mac at a glance'));
+  zoom.push([45.9,S.panel,.6]);
+  show(46,'usage',{h:zh?206:286});   cap(46.3,49.0,T('Codex 和 Claude Code 還剩多少額度','What’s left on Codex and Claude Code'),null,{small:1});
+  show(49.2,'timer');         cap(49.4,50.8,T('專注計時','Focus timer'));
+  show(51,'calendar');        cap(51.2,52.6,T('下一場會議','Next meeting'));
+  show(52.8,'shelf');         cap(53,54.6,T('檔案暫放','A shelf for files'));
+  // Pets
+  notch(54.8); zoom.push([54.7,TALL?2:3,.8]);
+  pets.push({a:55.2,b:59.4}); cap(55.6,59.4,T('九種像素寵物，挑一隻作伴。','Nine pixel pets. Pick your mate.'),null,{small:1});
+  END=59.8; LEN=66;
+}else{
+  sky.push([0,'day'],[4.4,'night'],[10.9,'dusk'],[11.5,'day']);
+  bar(-2); zoom.push([-1,S.card,.1]);
+  cards.push({a:.15,b:2.7,clip:'card-command'});
+  clicks.push({t:2.1,x:298,y:CAM+7+84,w:62,h:21,from:[400,230]});
+  cap(.3,1.7,T('AI 助理在等你？','Your agent is waiting?'));
+  cap(2.1,4.4,TALL?T('在瀏海\n按一下就好。','Answer from\nthe notch.'):T('在瀏海按一下就好。','Answer from the notch.'));
+  zoom.push([4.5,S.quest,.8]);
+  show(4.8,'quest',{h:220,from:3.6});
+  cap(5.1,8.2,T('看牠們打怪','Watch them fight'));
+  panel.push({t:8.4,clip:'quest',w:600,h:CAM+220,from:10.9,same:true});
+  cap(8.4,11.2,T('做完就升級','Done? Level up.'));
+  zoom.push([11.9,S.panel,.6]);
+  const tour=[['home',T('首頁','Home')],['music',T('音樂','Music')],['status',T('系統狀態','Mac status')],['usage',T('AI 額度','AI usage')],['timer',T('計時器','Timer')],['calendar',T('行事曆','Calendar')]];
+  tour.forEach(([c,l],i)=>{const t=12+i*.9; show(t,c,c==='usage'?{h:zh?206:286}:{}); cap(t+.05,t+.86,l,null,{quick:1});
+    if(c==='status')zoom.push([t-.05,S.status,.35]); if(c==='usage')zoom.push([t-.05,S.panel,.35]);});
+  notch(17.4); zoom.push([17.3,TALL?2:3,.6]);
+  pets.push({a:17.6,b:19.9}); cap(17.7,19.9,T('九種寵物任你挑',TALL?'Pick from\nnine pets':'Nine pets to pick from'));
+  bird.push([20.9,999]); END=20.1; LEN=25.2;
+}
+panel.sort((a,b)=>a.t-b.t); zoom.sort((a,b)=>a[0]-b[0]);
+
+// ---- Pictures, decoded before a frame is drawn.
+const pad=n=>String(n).padStart(4,'0'), cache=new Map();
+function pic(img,path){
+  if(img.dataset.p===path) return null;
+  img.dataset.p=path; img.src=`${ROOT}/${path}.jpg`; return img.decode();
+}
+const at=(clip,time)=>`${LANG}/${clip}/${pad(clamp(Math.floor(time*FPS+1e-6),0,CLIPS[clip][2]-1))}`;
+const pet=(name,pose,t)=>`en/pet-${name}-${pose}/${pad(Math.floor(((t%1.5)+1.5)%1.5*FPS))}`;
+const el=(parent,cls,html='')=>{const d=document.createElement('div');d.className=cls;d.innerHTML=html;parent.appendChild(d);return d};
+const css=(e,o)=>Object.assign(e.style,o);
+
+// Scenery
+let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const clouds=[...Array(7)].map((_,i)=>({e:el($('sky'),'cloud'),x:rnd(),y:.45+.5*rnd(),w:W*(.16+.2*rnd()),v:.004+.006*rnd()}));
+const stars=[...Array(70)].map(()=>({e:el($('sky'),'star'),x:rnd()*W,y:rnd()*H*.9,s:rnd()<.2?6:3,p:rnd()*6}));
+// Panel: two layers so one page fades into the next.
+const layers=[0,1].map(()=>{const d=el($('panel'),'clip');d.appendChild(new Image());return d});
+const discOrb=el($('orbs'),'orb'); discOrb.appendChild(new Image());
+const birdOrb=el($('orbs'),'orb'); birdOrb.appendChild(new Image());
+const petOrbs=PETS.map(()=>{const o=el($('orbs'),'orb');o.appendChild(new Image());return o});
+$('card').appendChild(new Image());
+const BZ=TALL?20:18; css($('bezel'),{height:BZ+'px'});
+
+// Captions, split so that they can rise one after the other.
+for(const c of caps){
+  c.e=el($('caps'),'cap');
+  const big=c.big?1.18:c.small?(zh?.86:.8):1, base=TALL?112:92;
+  c.lines=c.text.split('\n'); let n=0;
+  const units=s=>(zh&&!/^[\x00-\x7f]+$/.test(s)?s.match(/[\x21-\x7e]+|\s|[^\x21-\x7e\s][，。、？！]?/g):s.match(/\S+\s*/g)).map(u=>`<span class="u">${u}</span>`).join('');
+  c.e.innerHTML=c.lines.map(l=>`<div>${units(l)}</div>`).join('')+(c.sub?`<span class="sub">${c.sub}</span>`:'');
+  css(c.e,{fontSize:base*big+'px'});
+  // In the tall cut a line too long for the frame wraps instead of shrinking away.
+  if(c.e.firstChild.scrollWidth&&TALL) css(c.e,{whiteSpace:'normal',padding:'0 60px'});
+  if(c.sub) css(c.e.querySelector('.sub'),{fontSize:(TALL?48:40)+'px',marginTop:'18px'});
+  c.u=[...c.e.querySelectorAll('.u')]; c.h=c.e.offsetHeight;
+  if(!TALL){const w=Math.max(...[...c.e.children].map(d=>{const r=document.createRange();r.selectNodeContents(d);return r.getBoundingClientRect().width}));
+    if(w>W*.88) css(c.e,{fontSize:base*big*W*.88/w+'px'}); c.h=c.e.offsetHeight;}
+}
+$('end').innerHTML=`<img src="${Q.get('icon')}"><div class="name">Boughmate</div><div class="tag">${T('住在 MacBook 瀏海旁的小夥伴','A little companion for your MacBook notch')}</div><div class="url">github.com/Chrouos/boughmate</div><div class="meta">${T('免費開源 · Early Preview · macOS 14+ · Apple Silicon','Free and open source · Early Preview · macOS 14+ · Apple Silicon')}</div>`;
+{const k=TALL?1.05:1, q=s=>$('end').querySelector(s);
+ css(q('img'),{width:230*k+'px'}); css(q('.name'),{fontSize:120*k+'px',marginTop:'6px'}); css(q('.tag'),{fontSize:46*k*(zh||!TALL?1:.92)+'px',marginTop:'6px'});
+ css(q('.url'),{fontSize:42*k+'px',padding:'18px 44px',marginTop:'44px'}); css(q('.meta'),{fontSize:(TALL?31:32)+'px',marginTop:'30px'});}
+if(TALL)$('mark').innerHTML=`<img src="${Q.get('icon')}"><span>Boughmate</span>`;
+const endH=$('end').offsetHeight;
+
+const last=(list,t)=>{let r=-1;list.forEach((s,i)=>{if((s.t??s[0])<=t)r=i});return r};
+function track(list,t){           // [time,value,duration] with an eased move to each value
+  let v=list[0][1]; for(const [a,b,d=.8] of list) if(t>=a) v=mix(v,b,io((t-a)/d)); return v;
+}
+window.LEN=LEN;
+window.EVENTS={clicks:clicks.map(c=>c.t),cards:cards.map(c=>c.a),panels:panel.filter(p=>!p.same&&p.t>0).map(p=>p.t),pets:pets.map(p=>p.a),end:END,bird:bird.map(b=>b[0]),night:sky.filter(s=>s[1]==='night').map(s=>s[0]),day:sky.filter((s,i)=>i&&s[1]==='day').map(s=>s[0])};
+
+window.seek=async t=>{
+  const wait=[];
+  // Sky
+  const level={day:1,dusk:0,night:0};
+  for(const [a,name] of sky){const k=io((t-a)/1.6); if(a===0){continue} for(const n in level) level[n]=mix(level[n],n===name?1:0,k);}
+  $('dusk').style.opacity=level.dusk/(level.dusk+level.day+1e-6)||0; $('night').style.opacity=level.night;
+  if(level.night>.999) $('dusk').style.opacity=0;
+  const light=1-clamp(level.night*1.6-.3);
+  clouds.forEach((c,i)=>css(c.e,{width:c.w+'px',height:c.w*.34+'px',left:((c.x+c.v*t)%1.3-.2)*W+'px',top:c.y*H+'px',opacity:.62*(1-level.night)}));
+  stars.forEach(s=>css(s.e,{left:s.x+'px',top:s.y+'px',width:s.s+'px',height:s.s+'px',opacity:level.night*(.35+.4*Math.abs(Math.sin(t*1.1+s.p)))}));
+
+  // Camera
+  const z=track(zoom,t); $('world').style.transform=`translateY(${BZ-1}px) scale(${z})`;
+
+  // Panel size: from what it was to what it becomes
+  const i=Math.max(0,last(panel,t)), p=panel[i], prev=panel[i-1]||p, dt=t-p.t;
+  const k=p.w*p.h>=prev.w*prev.h?spring(dt,1.25,9):io(dt/.36);
+  const w=mix(prev.w,p.w,k), h=mix(prev.h,p.h,k);
+  css($('panel'),{width:w+'px',height:h+'px',left:-w/2+'px',borderRadius:`0 0 ${mix(prev.h>40?18:10,p.h>40?18:10,clamp(k))}px ${mix(prev.h>40?18:10,p.h>40?18:10,clamp(k))}px`});
+  const pages=p.same?[[p,t-p.t+p.from,1]]:[[p,t-p.t+(p.from||0),out((dt-.16)/.26)],[prev,t-prev.t+(prev.from||0),1-out(dt/.13)]];
+  layers.forEach((l,j)=>{
+    const e=pages[j]; if(!e||!e[0].clip||e[2]<=0||(j&&i===0)){l.style.opacity=0;return}
+    const [q,time,o]=e, img=l.firstChild, [cw,ch]=CLIPS[q.clip];
+    if(q.bar) {css(l,{width:'313px',height:ch+'px',left:(w-313)/2+'px',top:0,opacity:o}); css(img,{width:cw+'px',left:'-39px',top:0}); wait.push(pic(img,at('bar',time%2)));}
+    else {css(l,{width:cw+'px',height:ch+'px',left:(w-cw)/2+'px',top:CAM+'px',opacity:o}); css(img,{width:cw+'px',left:0,top:0}); wait.push(pic(img,at(q.clip,time)));}
+  });
+  // The record beside the bar
+  const inBar=p.bar?spring(dt-.25,1.5,9):prev.bar?1-out(dt/.15):0;
+  css(discOrb,{width:'32px',height:'32px',left:-w/2-39*clamp(inBar,0,1.1)+'px',top:0,opacity:inBar>.02?1:0,transform:`scale(${clamp(inBar,0,1.1)})`});
+  css(discOrb.firstChild,{position:'absolute',width:'352px',left:0,top:0}); wait.push(pic(discOrb.firstChild,at('bar',(t%2))));
+  // The bird beside it
+  let b=0; for(const [a,e] of bird) b=Math.max(b,spring(t-a,1.3,6)*(1-out((t-e)/.25)));
+  css(birdOrb,{width:'32px',height:'32px',left:w/2-32+39*clamp(b,0,1.2)+'px',top:0,opacity:b>.02?1:0,zIndex:-1});
+  css(birdOrb.firstChild,{position:'absolute',width:'23px',left:'4.5px',top:'3px',mixBlendMode:'screen'}); wait.push(pic(birdOrb.firstChild,pet('snowSparrow',t%4>2.6?'run':'walk',t)));
+
+  // Cards dropping from the bar
+  let c=null; for(const x of cards) if(t>=x.a&&t<x.b+.3) c=x;
+  let bottom=h;
+  if(c){
+    const [cw,ch]=CLIPS[c.clip], on=out((t-c.a)/.34), off=out((t-c.b)/.26), y=CAM+7-ch*.35*(1-on)-ch*.35*off;
+    css($('card'),{display:'block',width:cw+'px',height:ch+'px',left:-cw/2+'px',top:y+'px',opacity:on*(1-off),borderRadius:'16px',filter:`blur(${4*(1-on)+3*off}px)`,
+      boxShadow:c.clip==='card-command'?'0 1px 14px rgba(140,160,255,.45)':'0 1px 14px rgba(240,140,95,.45)'});
+    css($('card').firstChild,{display:'block',width:cw+'px'}); wait.push(pic($('card').firstChild,`${LANG}/${c.clip}/0000`));
+    bottom=CAM+7+ch;
+  } else $('card').style.display='none';
+
+  // Pointer
+  let m=null; for(const x of clicks) if(t>x.t-1.15&&t<x.t+.75) m=x;
+  if(m){
+    const s=t-m.t, g=io((s+1.05)/.85), a=clamp((s+1.15)/.2)*(1-clamp((s-.45)/.3)), arc=Math.sin(g*Math.PI)*-14;
+    const cx=(m.clipW||0)+m.x-(c?CLIPS[c.clip][0]:600)/2, tap=1-.14*Math.max(0,1-Math.abs(s)/.12);
+    css($('cursor'),{display:'block',left:mix(m.from[0]-(c?170:300),cx,g)-1+'px',top:mix(m.from[1],m.y,g)+arc+'px',opacity:a,transform:`scale(${tap/z*2.5})`,transformOrigin:'1px 1px'});
+    css($('press'),{display:'block',width:m.w+'px',height:m.h+'px',left:cx-m.w/2+'px',top:m.y-m.h/2+'px',borderRadius:(m.r||99)+'px',opacity:s<-.05?0:.5*(1-out((s+.05)/(m.hold||.45)))});
+    const r=out(s/.5)*26; css($('ring'),{display:s>0&&s<.5?'block':'none',width:r*2+'px',height:r*2+'px',left:cx-r+'px',top:m.y-r+'px',opacity:.8*(1-s/.5)});
+  } else for(const id of ['cursor','press','ring']) $(id).style.display='none';
+
+  // Pets coming out of the notch
+  const g=pets.find(x=>t>=x.a-.1&&t<x.b+.5);
+  PETS.forEach((name,n)=>{
+    const o=petOrbs[n]; if(!g){o.style.display='none';return}
+    const per=TALL?3:9, d=TALL?86:58, gap=TALL?16:9, row=Math.floor(n/per), col=n%per;
+    const s=spring(t-g.a-n*.07,1.3,6.5)*(1-io((t-g.b-n*.015)/.3)), x=(col-(per-1)/2)*(d+gap), y=CAM+(TALL?26:34)+row*(d+gap);
+    css(o,{display:'block',width:d+'px',height:d+'px',left:x*s-d/2+'px',top:mix(-d*.4,y,s)+'px',transform:`scale(${mix(.3,1,clamp(s,0,1.1))})`,opacity:s>.02?1:0,zIndex:-1});
+    css(o.firstChild,{position:'absolute',width:d*.7+'px',left:d*.15+'px',top:d*.1+'px'});
+    wait.push(pic(o.firstChild,pet(name,['walk','run','mail'][Math.floor(Math.max(0,t-g.a)/1.2+n)%3],t+n*.1)));
+    if(col===0||row) bottom=Math.max(bottom,y+d);
+  });
+
+  // Words sit halfway between what hangs from the notch and the bottom of the frame.
+  const ink=`rgb(${[20,35,63].map(v=>Math.round(mix(255,v,light))).join()})`;
+  // Steady while a caption shows: measured from where the panel is going, not where it is.
+  for(const c of caps){
+    const on=t-c.a, off=t-c.b; if(on<0||off>.35){c.e.style.display='none';continue}
+    const mid=c.y??=place(c);
+    css(c.e,{display:'block',top:mid-c.h/2+'px',color:ink,opacity:1-out(off/(c.quick?.12:.28)),transform:`translateY(${off>0&&!c.quick?-18*out(off/.3):0}px)`});
+    const each=c.quick?.02:Math.min(.045,.6/c.u.length);
+    c.u.forEach((u,n)=>{const q=out((on-n*each)/(c.quick?.22:.5));css(u,{opacity:q,transform:`translateY(${(1-q)*.42}em)`})});
+    const sub=c.e.querySelector('.sub'); if(sub){const q=out((on-.55)/.6);css(sub,{opacity:q*.78,transform:`translateY(${(1-q)*16}px)`})}
+  }
+  css($('mark'),{color:ink,opacity:TALL?1-out((t-END+.4)/.3):0});
+  // End card
+  const e=t-END; css($('end'),{display:e>-.05?'block':'none',top:(H-endH)/2+(TALL?0:14)+'px',color:'#14233f'});
+  if(e>-.05) [...$('end').children].forEach((x,n)=>{const q=n?out((e-.25-n*.13)/.6):spring(e,1.1,6);css(x,{opacity:clamp(n?q:q*2),transform:n?`translateY(${(1-q)*24}px)`:`scale(${mix(.6,1,q)}) rotate(${Math.sin(Math.max(0,e-1.2)*5.2)*3*Math.exp(-Math.max(0,e-1.2)*.9)*(e>1.2?1:0)}deg)`})});
+  await Promise.all(wait.filter(Boolean));
+};
+function place(c){
+  const mt=(c.a+c.b)/2, card=cards.find(x=>c.b>x.a+.4&&c.a<x.b-.2), g=pets.find(x=>mt>=x.a-.5&&mt<x.b), z=track(zoom,Math.max(mt,c.a+1));
+  const p=panel[Math.max(0,last(panel,Math.max(c.a+.3,mt)))];
+  let b=p.h; if(card) b=CAM+7+CLIPS[card.clip][1]; if(g) b=TALL?CAM+26+3*102:CAM+34+58;
+  if(p.clip==='quest') b=CAM+296;
+  const top=BZ+b*z; return TALL?Math.min(top+(H-top)*.36,H-c.h):top+(H-top)*(top>H*.7?.5:.47);
+}
+document.fonts.ready.then(()=>window.READY=true);
+</script></body></html>
