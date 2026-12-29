@@ -254,9 +254,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// sleeps at the camp.
     @Published private(set) var restingAgents: [AgentSession] = []
     /// Whoever sleeps at the camp: the last to finish and celebrate. `QuestBed` says until when.
-    var sleeper: AgentSession? {
-        restingAgents.last { agent in
-            Date.now.timeIntervalSince(agent.lastEvent) < Self.agentSessionTimeout && !wins.contains { $0.id == agent.id }
+    var sleeper: AgentSession? { finishedAgents().last }
+    /// Those worth going back to, the latest last: not for long, and not once the app they ran in is closed.
+    func finishedAgents(now: Date = .now) -> [AgentSession] {
+        restingAgents.filter { agent in
+            now.timeIntervalSince(agent.lastEvent) < Self.agentSessionTimeout && !wins.contains { $0.id == agent.id }
+                && (agent.appID == nil || activation(agent.appID) != nil)
         }
     }
 
@@ -330,7 +333,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// The finished turns saved for a project, or nil when the session names none.
     func finishedTurns(of project: String?) -> Int? { project.map { questWins[QuestLevel.key($0)] ?? 0 } }
     private func level(of project: String?) -> Int? { finishedTurns(of: project).map(QuestLevel.level) }
-    @Published private(set) var bestiary = QuestBestiary()
 
     /// A turn that really finished: its monster is beaten, its project one turn further, and its
     /// animal goes home to rest.
@@ -342,10 +344,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         session.settleApprovals()
         // Its turn was over before it got there.
         if whereabouts()[session.id]?.isOnItsWay == true { session.shortcuts += 1 }
-        if let foe {
-            bestiary.beat(foe)
-            defaults.set(bestiary.saved, forKey: "quest.bestiary")
-        }
         if let project = session.project {
             let before = level(of: project)
             questWins[QuestLevel.key(project), default: 0] += 1
@@ -2195,7 +2193,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hooksWrittenDates = savedDates("notifications.hooksWritten.")
         approvesInNotch = defaults.object(forKey: "notifications.approveInNotch") as? Bool ?? true
         questLog = defaults.data(forKey: "quest.log").flatMap { try? JSONDecoder().decode(QuestLog.self, from: $0) } ?? QuestLog()
-        bestiary = QuestBestiary(saved: defaults.dictionary(forKey: "quest.bestiary") ?? [:])
+        // Earlier versions counted the monsters beaten.
+        defaults.removeObject(forKey: "quest.bestiary")
         petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")

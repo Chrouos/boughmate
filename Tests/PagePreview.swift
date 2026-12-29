@@ -105,7 +105,7 @@ enum PagePreview {
                 send("Stop", project)
             }
         }
-        // The last to finish, while its win shows; then the camp with the week and the bestiary.
+        // The last to finish, while its win shows; then the camp with the week and whoever finished.
         try await page(.agents, "agents-win-last.png")
         try await circles(controller, "circle-level.png", output)
         controller.expireWins(now: .distantFuture)

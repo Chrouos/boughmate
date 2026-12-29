@@ -52,6 +52,20 @@ struct QuestLayout: Equatable {
     /// Leaves a boss room to breathe fire between it and the party.
     private static let bossReach: CGFloat = 138
 
+    /// Where those who finished before the one in the bed rest while nobody is at work, the latest by the fire.
+    static func rests(width: CGFloat, count: Int) -> [CGPoint] {
+        let field = width - campWidth - 8, room = restRoom(width: width)
+        return (0..<max(0, min(count, room == 0 ? 0 : Int((field / room).rounded())))).map {
+            CGPoint(x: campWidth + room * (CGFloat($0) + 0.5), y: 128)
+        }
+    }
+
+    /// The width each has for its name, or 0 where none fits.
+    static func restRoom(width: CGFloat) -> CGFloat {
+        let field = width - campWidth - 8, fits = min(3, Int(field / 84))
+        return fits > 0 ? field / CGFloat(fits) : 0
+    }
+
     let width: CGFloat
     let places: [Place]
     /// Sessions with no place left.

@@ -26,7 +26,7 @@ enum QuestCheck {
         await departures()
         turningPoints()
         effects()
-        bestiary()
+        finished()
         pages()
         print("Quest checks passed")
     }
@@ -842,7 +842,7 @@ enum QuestCheck {
         let faced = Foe.pick(for: controller.agentSessions["claude:a"]!)
         quest.send("Stop", "a")
         let win = controller.wins.first!
-        precondition(quest.winners == ["a"] && win.foe == faced && controller.bestiary.counts == [faced: 1],
+        precondition(quest.winners == ["a"] && win.foe == faced,
                      "a finished turn beats the monster it faced, once")
         precondition(controller.agentSessions.isEmpty && controller.sleeper == nil, "the winner is on its way to the bed, not in it")
         precondition(controller.showsCompactAgents, "the bar keeps the celebration of the last one at work")
@@ -855,7 +855,7 @@ enum QuestCheck {
             quest.send("UserPromptSubmit", "b")
             quest.edit("b")
             quest.send(end, "b")
-            precondition(controller.agentSessions.isEmpty && controller.wins.isEmpty && controller.bestiary.counts == [faced: 1] &&
+            precondition(controller.agentSessions.isEmpty && controller.wins.isEmpty &&
                          controller.finishedTurns(of: "b") == 0, "\(end) is not a win")
         }
         quest.send("Stop", "b")
@@ -865,11 +865,11 @@ enum QuestCheck {
         quest.send("UserPromptSubmit", "c")
         quest.step("c", .helperStarted(id: "h", name: nil))
         quest.send("Stop", "c", helpers: "h")
-        precondition(controller.wins.isEmpty && controller.bestiary.count(.dragon) == 0)
+        precondition(controller.wins.isEmpty)
         quest.step("c", .helperStopped(id: "h"))
         precondition(!controller.isThinking(controller.agentSessions["claude:c"]!), "it stays before the dragon instead of going back to the fire")
         quest.send("Stop", "c")
-        precondition(quest.winners == ["c"] && controller.bestiary.count(.dragon) == 1, "a party's dragon falls to the agent that led it")
+        precondition(quest.winners == ["c"] && controller.wins.last?.foe == .dragon, "a party's dragon falls to the agent that led it")
 
         // Finishing together: each has its own time, and only a session's own prompt calls it back.
         controller.expireWins(now: .distantFuture)
@@ -911,7 +911,7 @@ enum QuestCheck {
         quest.send("UserPromptSubmit", "a")
         precondition(controller.foe(of: controller.agentSessions["claude:a"]!) == nil, "nothing stands before one who thinks")
         quest.send("Stop", "a")
-        precondition(controller.wins.first?.foe == nil && controller.bestiary.counts.isEmpty, "no monster, so none is counted")
+        precondition(controller.wins.first?.foe == nil, "no tool, so no monster")
         precondition(controller.finishedTurns(of: "a") == 1 && controller.levelUp?.level == 2 && controller.questLog.shown()?.week.wins == 1,
                      "it is still a finished turn")
         precondition(NotchQuestView.layout(controller).places.map(\.role) == [.thinker], "it celebrates where it sat")
@@ -919,18 +919,18 @@ enum QuestCheck {
 
         // One tool is enough to meet a monster, and so is a turn whose tools nobody can see.
         quest.finish("a")
-        precondition(controller.wins.first?.foe != nil && controller.bestiary.counts.values.reduce(0, +) == 1)
+        precondition(controller.wins.first?.foe != nil)
         controller.expireWins(now: .distantFuture)
         controller.showsAgentActivity = false
         quest.finish("a")
-        precondition(controller.wins.first?.foe != nil && controller.bestiary.counts.values.reduce(0, +) == 2, "hidden steps are shown fighting")
+        precondition(controller.wins.first?.foe != nil, "hidden steps are shown fighting")
         controller.expireWins(now: .distantFuture)
         controller.showsAgentActivity = true
         controller.readHookState = { _ in .outdated }
         controller.refreshHookStates()
         quest.send("UserPromptSubmit", "a")
         quest.send("Stop", "a")
-        precondition(controller.wins.first?.foe != nil && controller.bestiary.counts.values.reduce(0, +) == 3, "and so are old hooks")
+        precondition(controller.wins.first?.foe != nil, "and so are old hooks")
     }
 
     /// Nobody has to ask: celebrations end by themselves, together, so none moves another's place.
@@ -1192,11 +1192,11 @@ enum QuestCheck {
     }
 
     @MainActor
-    private static func bestiary() {
-        // Saved by a version without a bestiary: levels stay, and nobody claims to know what was beaten.
-        let quest = Quest(saved: ["quest.wins": [QuestLevel.key("a"): 3]]), controller = quest.controller
+    private static func finished() {
+        let quest = Quest(saved: ["quest.wins": [QuestLevel.key("a"): 3], "quest.bestiary": ["bat": 2]]), controller = quest.controller
         defer { quest.forget() }
-        precondition(controller.bestiary.found == 0 && controller.finishedTurns(of: "a") == 3)
+        precondition(quest.defaults.object(forKey: "quest.bestiary") == nil && controller.finishedTurns(of: "a") == 3,
+                     "the old count of monsters goes, the levels stay")
         quest.send("UserPromptSubmit", "a")
         quest.send("UserPromptSubmit", "a2", project: "a")
         precondition(controller.agentSessions["claude:a2"]?.level == 2)
@@ -1204,20 +1204,31 @@ enum QuestCheck {
         quest.send("Stop", "a")
         precondition(controller.levelUp?.level == 3 && controller.agentSessions["claude:a2"]?.level == 3,
                      "a new level is the project's, so another agent at work in it has it too")
-        quest.send("UserPromptSubmit", "boss")
-        quest.step("boss", .helperStarted(id: "h", name: nil))
-        quest.send("Stop", "boss")
-        controller.handleAgentEvent(["kind": "UserPromptSubmit", "source": "claude", "session": "nameless"])
-        quest.edit("nameless")
-        controller.handleAgentEvent(["kind": "Stop", "source": "claude", "session": "nameless"])
-        let counts = controller.bestiary.counts
-        precondition(counts.values.reduce(0, +) == 3 && counts[.dragon] == 1, "every monster beaten counts one, with a project or without")
+        quest.send("Interrupt", "a2")
+        precondition(Quest(suite: quest.suite).controller.finishedTurns(of: "a") == 4, "the turns outlive the app")
 
-        let reopened = Quest(suite: quest.suite).controller
-        precondition(reopened.bestiary.counts == counts && reopened.finishedTurns(of: "a") == 4, "the counts outlive the app")
-        precondition(quest.defaults.dictionary(forKey: "quest.bestiary")?.values.allSatisfy { $0 is Int } == true, "nothing but counts is saved")
-        let odd = QuestBestiary(saved: ["bat": 2, "kraken": 9, "ghost": "many", "golem": 0])
-        precondition(odd.counts == [.bat: 2], "what this version does not know is left out")
+        // Whoever finished can be gone back to until its session or its app closes, or it is long ago.
+        let names = { (now: Date) in controller.finishedAgents(now: now).map { String($0.id.dropFirst(7)) } }
+        precondition(names(.now).isEmpty, "it celebrates first")
+        controller.expireWins(now: .distantFuture)
+        quest.finish("b", "c")
+        controller.expireWins(now: .distantFuture)
+        precondition(names(.now) == ["a", "b", "c"] && controller.sleeper?.id == "claude:c", "the latest is last and has the bed")
+        quest.send("SessionEnd", "b")
+        precondition(names(.now) == ["a", "c"])
+        quest.send("UserPromptSubmit", "c")
+        precondition(names(.now) == ["a"], "nor is one at work again")
+        quest.send("Interrupt", "c")
+        var isOpen = true
+        controller.activation = { $0 == "com.example.terminal" && isOpen ? { true } : nil }
+        for kind in ["UserPromptSubmit", "Stop"] {
+            controller.handleAgentEvent(["kind": kind, "source": "claude", "session": "d", "project": "d", "app": "com.example.terminal"])
+        }
+        controller.expireWins(now: .distantFuture)
+        precondition(names(.now) == ["a", "d"] && controller.finishedAgents().last?.appID == "com.example.terminal")
+        isOpen = false
+        precondition(names(.now) == ["a"] && controller.sleeper?.id == "claude:a", "its app is closed")
+        precondition(names(.now.addingTimeInterval(NotchController.agentSessionTimeout)).isEmpty)
 
         // Every kind but the dragon turns up by itself, and the gold slime is the rare one.
         var met: [Foe: Int] = [:]
@@ -1225,7 +1236,7 @@ enum QuestCheck {
         precondition(Set(met.keys) == Set(Foe.allCases).subtracting([.dragon]) && met[.goldSlime]! * 2 < met.filter { $0.key != .goldSlime }.values.min()!)
     }
 
-    /// The resting page keeps its height whether someone celebrates or the monsters line up.
+    /// The resting page keeps its height whether someone celebrates or everyone rests.
     @MainActor
     private static func pages() {
         let quest = Quest(), controller = quest.controller
@@ -1239,16 +1250,12 @@ enum QuestCheck {
         }
 
         for width in stride(from: 320, through: 1400, by: 20) {
-            guard let shelf = BestiaryLayout(width: CGFloat(width)) else {
-                precondition(width < 340, "\(width) pt: room for the bestiary")
-                continue
-            }
-            precondition(shelf.rows.flatMap { $0 } == Foe.allCases, "every kind is there, once")
-            for foe in Foe.allCases { precondition(CGFloat(foe.art.width) * shelf.unit <= shelf.cell, "\(width) pt: \(foe) keeps to its cell") }
-            let height = BestiaryLayout.titleHeight + CGFloat(shelf.rows.count) * shelf.rowHeight
-            precondition(height <= QuestLayout.height - QuestLayout.horizon, "\(width) pt: it stays in the field")
-            precondition(CGFloat(shelf.columns) * shelf.cell <= CGFloat(width) - QuestLayout.campWidth, "\(width) pt: and out of the camp")
+            let width = CGFloat(width), spots = QuestLayout.rests(width: width, count: 7), room = QuestLayout.restRoom(width: width)
+            precondition(spots.count <= 3 && !spots.isEmpty, "\(width) pt: with the one in the bed, four at most")
+            precondition(room >= 84 && spots.allSatisfy { $0.x - room / 2 >= QuestLayout.campWidth - 0.01 && $0.x + room / 2 <= width },
+                         "\(width) pt: they stay out of the camp and on the page")
         }
-        precondition(BestiaryLayout(width: 600)?.rows.count == 1 && BestiaryLayout(width: 480)?.rows.count == 2)
+        precondition(QuestLayout.rests(width: 600, count: 7).count == 3 && QuestLayout.rests(width: 600, count: 1).count == 1)
+        precondition(QuestLayout.rests(width: 600, count: -1).isEmpty && QuestLayout.rests(width: 200, count: 3).isEmpty)
     }
 }

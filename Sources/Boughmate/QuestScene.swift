@@ -25,9 +25,8 @@ private func rgb(_ red: Double, _ green: Double, _ blue: Double) -> Color {
     Color(red: red / 255, green: green / 255, blue: blue / 255)
 }
 
-/// What an agent fights. It changes with every turn and says nothing about the work. The bestiary
-/// lists the kinds in this order and saves them by these names.
-enum Foe: String, CaseIterable {
+/// What an agent fights. It changes with every turn and says nothing about the work.
+enum Foe: CaseIterable {
     case blueSlime, pinkSlime, bat, mushroom, ghost, golem, goldSlime, dragon
 
     /// The same one from the turn's first step to its last, so the monster that falls is the one that stood there.
