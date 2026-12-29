@@ -310,7 +310,7 @@ struct NotchSettingsView: View {
             Toggle(isOn: $controller.approvesInNotch) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("在瀏海批准或拒絕"))
-                    Text(tr("等待批准時，瀏海下方列出要執行的內容和「允許」「拒絕」按鈕。Claude Code 的提問和計畫也能在這裡回答。Claude Code 同時也會在終端機詢問；Codex 會先等 60 秒，沒人回答才交回終端機。會議中一律交回終端機。"))
+                    Text(tr("在瀏海回答批准、提問和計畫。會議中改在終端機詢問。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -318,7 +318,7 @@ struct NotchSettingsView: View {
             .accessibilityLabel(tr("在瀏海批准或拒絕"))
             TerminalTabsRow(controller: controller)
             captionedToggle(tr("顯示助理的工作內容"),
-                            tr("在「冒險」列出助理正在讀取或修改的檔名、執行的程式名稱與搜尋的文字。只留在這台 Mac，不會保存。"),
+                            tr("在「冒險」顯示檔名、程式名稱和搜尋文字。只留在這台 Mac，不會保存。"),
                             isOn: $controller.showsAgentActivity)
         }
         Section("Claude Code") {
@@ -1062,7 +1062,7 @@ private struct TerminalTabsRow: View {
             Toggle(isOn: Binding(get: { controller.knowsTerminalTabs }, set: controller.setKnowsTerminalTabs)) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(language.text("認得終端機分頁"))
-                    Text(language.text("點通知上的 App 圖示或冒險裡的動物，會直接跳到助理所在的分頁；你正在看那個分頁時，不發提示音，也不展開橫幅。支援 Ghostty、終端機和 iTerm2。第一次開啟時，macOS 會詢問是否允許 Boughmate 控制這些 App。"))
+                    Text(language.text("點通知或動物時跳到助理的分頁，並顯示分頁標題；正在看時不提醒。支援 Ghostty、終端機和 iTerm2，需要 macOS 授權。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

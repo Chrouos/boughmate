@@ -133,7 +133,8 @@ enum ShelfCheck {
         precondition(controller.isExpanded, "and leaves it open, since the drag did not open it")
 
         // A bar tucked above the screen still opens for a drag that comes near. Its panel is never shown.
-        if let screen = NSScreen.screens.first {
+        // It goes to the screen the pointer is on.
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.screens.first {
             NSApplication.shared.setActivationPolicy(.prohibited)
             let tucked = NotchController(defaults: defaults)
             tucked.motion = .off

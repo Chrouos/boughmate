@@ -154,12 +154,9 @@ struct NotchQuestView: View {
         let bed = QuestBed(rested: controller.sleeper, wins: moves ? wins.filter { win in layout.places.contains { $0.id == win.id } } : [])
         return ZStack(alignment: .topLeading) {
             Color.clear
-            // Once the last celebration is over, the monsters line up where the fights were.
-            if sessions.isEmpty, wins.isEmpty, let shelf = BestiaryLayout(width: layout.width) {
-                BestiaryView(bestiary: controller.bestiary, layout: shelf, language: language)
-                    .padding(.trailing, BestiaryLayout.margin)
-                    .padding(.bottom, 6)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            // Once the last celebration is over, whoever finished lately can be gone back to.
+            if sessions.isEmpty, wins.isEmpty {
+                TimelineView(.everyMinute) { context in finished(width: layout.width, now: max(context.date, .now)) }
             }
             // At work or celebrating it is one view, so whoever wins or is called back has no double fading beside it.
             ForEach(layout.places) { place in
@@ -367,10 +364,10 @@ struct NotchQuestView: View {
             Image(systemName: win == nil ? session.symbol : "checkmark.circle.fill")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(asking ? StatusTone.warning.tint : session.source.lampTint)
-            Text(verbatim: session.title)
+            Text(verbatim: controller.name(of: session))
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundStyle(asking ? StatusTone.warning.tint : .white)
-                .truncationMode(.middle)
+                .truncationMode(controller.topics[session.id] == nil ? .middle : .tail)
             if let detail {
                 Text(verbatim: detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).fixedSize()
             }
@@ -432,10 +429,7 @@ struct NotchQuestView: View {
         let win = wins.first { $0.id == holder?.id }, last = win == nil ? holder?.session : nil
         // With nobody at work and nobody to rest, the house bear keeps the camp.
         if let animal = last?.animal ?? (controller.agentSessions.isEmpty && controller.wins.isEmpty ? "napBear" : nil) {
-            let title = last.map { rested in
-                [rested.title, language.text("做完了，在休息"), rested.levelText(in: language), controller.levelProgress(of: rested.project)]
-                    .compactMap { $0 }.joined(separator: " · ")
-            } ?? ""
+            let title = last.map(restTitle) ?? ""
             Button { controller.switchToAgent(appID: last?.appID, tty: last?.tty) } label: {
                 QuestSprite(controller: controller, animal: animal, pose: .sleep, size: QuestLayout.bedSize).contentShape(Rectangle())
             }
@@ -452,6 +446,74 @@ struct NotchQuestView: View {
         if let holder, holder.session.leveledUp, let level = holder.session.level {
             levelMark(level, win: win).id(holder.id)
         }
+    }
+
+    /// Whoever finished lately: the last one's name goes under the bed it has, the others sit beside the fire.
+    private func finished(width: CGFloat, now: Date) -> some View {
+        let agents = Array(controller.finishedAgents(now: now).reversed())
+        let spots = QuestLayout.rests(width: width, count: agents.count - 1)
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+            if let last = agents.first {
+                restName(last, now: now)
+                    .frame(width: 80)
+                    .position(x: 44, y: QuestLayout.bed.y + 20)
+                    .accessibilityHidden(true)
+            }
+            ForEach(Array(zip(agents.dropFirst(), spots)), id: \.0.id) { agent, spot in
+                let title = restTitle(agent)
+                Button { controller.switchToAgent(appID: agent.appID, tty: agent.tty) } label: {
+                    VStack(spacing: 3) {
+                        QuestSprite(controller: controller, animal: agent.animal, pose: .idle, size: QuestLayout.animalSize)
+                            .background(alignment: .bottom) {
+                                Ellipse().fill(.black.opacity(0.32)).frame(width: QuestLayout.animalSize * 0.85, height: 8).offset(y: 3)
+                            }
+                        restName(agent, now: now)
+                    }
+                    .frame(width: QuestLayout.restRoom(width: width) - 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .allowsHitTesting(agent.appID != nil)
+                .help(title)
+                .accessibilityLabel(title)
+                // The animal stands on the spot, with its name below.
+                .position(x: spot.x, y: spot.y - 6)
+            }
+        }
+    }
+
+    private func restName(_ session: AgentSession, now: Date) -> some View {
+        VStack(spacing: 0) {
+            Text(verbatim: controller.name(of: session))
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .truncationMode(controller.topics[session.id] == nil ? .middle : .tail)
+            HStack(spacing: 0) {
+                // Beside a topic the folder gives way first, not the time.
+                if controller.topics[session.id] != nil {
+                    Text(verbatim: session.title).truncationMode(.middle)
+                    Text(verbatim: " · ").fixedSize()
+                }
+                Text(verbatim: ago(session.lastEvent, now: now)).fixedSize()
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.white.opacity(0.75))
+        }
+        .lineLimit(1)
+        .shadow(color: .black.opacity(0.8), radius: 2)
+    }
+
+    private func ago(_ date: Date, now: Date) -> String {
+        guard now.timeIntervalSince(date) >= 60 else { return language.text("剛剛") }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = language.locale
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
+    private func restTitle(_ session: AgentSession) -> String {
+        [controller.topics[session.id], session.title, language.text("做完了，在休息"), session.levelText(in: language), controller.levelProgress(of: session.project)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     private func levelMark(_ level: Int, win: QuestWin?) -> some View {
@@ -503,7 +565,7 @@ struct NotchQuestView: View {
     private func says(_ session: AgentSession, timed: Bool) -> String {
         let doing = controller.agentDoing(session)
         guard timed else { return doing }
-        return [doing, AgentSession.elapsed(since: session.started, now: .now, language: language), controller.levelProgress(of: session.project)]
+        return [controller.topics[session.id].map { _ in session.title }, doing, AgentSession.elapsed(since: session.started, now: .now, language: language), controller.levelProgress(of: session.project)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -988,7 +1050,7 @@ extension NotchController {
     /// What an animal on the page is called aloud.
     func describe(_ session: AgentSession, won: Bool) -> String {
         let language = settingsLanguage
-        return [session.title, session.source.fullName, won ? language.text("做完了") : agentDoing(session),
+        return [topics[session.id], session.title, session.source.fullName, won ? language.text("做完了") : agentDoing(session),
                 AgentSession.elapsed(since: session.started, now: .now, language: language),
                 session.levelText(in: language), levelProgress(of: session.project),
                 session.helpers.isEmpty ? nil : language.format("%d 隻一起做", session.helpers.count + 1)]

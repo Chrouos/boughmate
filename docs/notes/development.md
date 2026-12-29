@@ -34,7 +34,7 @@
 | `CalendarCheck` | 行程排序、整天活動、會議連結、提醒時機 |
 | `NotificationCheck` | hook 事件、排隊、hook 寫入 |
 | `TerminalTabCheck` | 終端機分頁的辨認、安靜與切換，不會送事件給終端機 |
-| `QuestCheck` | 動作的簡稱、子代理與批准狀態、站位、動物、等級、勝利、怪物圖鑑與每週時間 |
+| `QuestCheck` | 動作的簡稱、子代理與批准狀態、站位、動物、等級、勝利、剛做完的助理與每週時間 |
 | `FullScreenCheck` | 全螢幕偵測 |
 | `CodexUsageCheck` | Codex 和 Claude Code 額度、首頁 AI 卡片的選擇 |
 | `UpdateCheck` | 檢查更新 |
@@ -46,7 +46,7 @@
 
 ## 重新產生文件截圖
 
-執行 `bash Tests/run.sh DocScreenshots`。它用範例資料產生 `docs/images/` 的首頁、系統狀態、AI 額度、收合預覽和通知截圖。後兩張要用真實面板，會在有瀏海的螢幕上出現幾秒；沒有這種螢幕時會略過。
+執行 `bash Tests/run.sh DocScreenshots`。它用範例資料產生 `docs/images/` 的首頁、系統狀態、AI 額度、冒險、收合預覽和通知截圖。後兩張要用真實面板，會在有瀏海的螢幕上出現幾秒；沒有這種螢幕時會略過。
 
 ## 不開視窗看畫面
 

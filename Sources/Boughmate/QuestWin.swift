@@ -59,24 +59,3 @@ struct QuestBed: Equatable {
     /// When a winner goes into the tent; the distant future if it may stay in front.
     func goesIn(_ win: QuestWin) -> Date { stays.last { $0.id == win.id }?.until ?? win.home }
 }
-
-/// How often each monster was beaten, on this Mac and by nothing more than a count.
-struct QuestBestiary: Equatable {
-    private(set) var counts: [Foe: Int] = [:]
-
-    init() {}
-
-    /// What was saved, without monsters this version does not know.
-    init(saved: [String: Any]) {
-        for (name, count) in saved {
-            if let foe = Foe(rawValue: name), let count = count as? Int, count > 0 { counts[foe] = count }
-        }
-    }
-
-    var saved: [String: Int] { Dictionary(uniqueKeysWithValues: counts.map { ($0.key.rawValue, $0.value) }) }
-    /// The kinds beaten at least once.
-    var found: Int { counts.count }
-
-    func count(_ foe: Foe) -> Int { counts[foe] ?? 0 }
-    mutating func beat(_ foe: Foe) { counts[foe, default: 0] += 1 }
-}

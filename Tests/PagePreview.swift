@@ -105,7 +105,7 @@ enum PagePreview {
                 send("Stop", project)
             }
         }
-        // The last to finish, while its win shows; then the camp with the week and the bestiary.
+        // The last to finish, while its win shows; then the camp with the week and whoever finished.
         try await page(.agents, "agents-win-last.png")
         try await circles(controller, "circle-level.png", output)
         controller.expireWins(now: .distantFuture)
@@ -123,6 +123,24 @@ enum PagePreview {
             try await page(.agents, "agents-log-\(Int(width)).png")
         }
         controller.agentsPageWidth = NotchQuestView.width
+        // The same with the terminal's own names for the tabs, at rest and at work.
+        let titles = ["/dev/ttys001": "✳ 修正登入後的導向", "/dev/ttys002": "✳ Add dark mode to the settings page", "/dev/ttys003": "✳ 整理文件"]
+        controller.activation = { _ in { true } }
+        controller.readTerminalPermissions = { _ in [:] }
+        controller.readTabTitle = { titles[$0.tty] }
+        controller.setKnowsTerminalTabs(true)
+        for kind in ["UserPromptSubmit", "Stop", "UserPromptSubmit"] {
+            for (tty, project) in [("/dev/ttys001", "website"), ("/dev/ttys002", "mobile-app-android"), ("/dev/ttys003", "docs")] {
+                controller.handleAgentEvent(["kind": kind, "source": "claude", "session": "tab" + tty.suffix(1), "project": project,
+                                             "app": TerminalTab.App.ghostty.rawValue, "tty": tty])
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            guard kind != "UserPromptSubmit" || controller.wins.isEmpty else { continue }
+            controller.expireWins(now: .distantFuture)
+            try await page(.agents, kind == "Stop" ? "agents-topics-rest.png" : "agents-topics.png")
+        }
+        for session in 1...3 { controller.handleAgentEvent(["kind": "SessionEnd", "source": "claude", "session": "tab\(session)"]) }
+        controller.setKnowsTerminalTabs(false)
         controller.readHookState = { _ in .installed }
         controller.refreshHookStates()
         send("UserPromptSubmit", "lingtype")

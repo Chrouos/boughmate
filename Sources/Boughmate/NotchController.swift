@@ -135,6 +135,24 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var readTerminalPermissions: @Sendable (_ prompting: Bool) async -> [TerminalTab.App: TerminalTab.Permission] = {
         await TerminalTab.permissions(prompting: $0)
     }
+    var askForTerminal: @Sendable (TerminalTab.App) async -> Void = { await TerminalTab.ask($0) }
+    var readTabTitle: @Sendable (TerminalTab) async -> String? = { await $0.title() }
+    /// What each session's tab says it is about, by session ID. Read when a turn begins and when it ends,
+    /// and never saved.
+    @Published private(set) var topics: [String: String] = [:]
+    func name(of session: AgentSession) -> String { topics[session.id] ?? session.title }
+
+    private func readTopic(_ key: String) {
+        guard knowsTerminalTabs, let session = agentSessions[key] ?? restingAgents.last(where: { $0.id == key }),
+              let tab = TerminalTab(appID: session.appID, tty: session.tty) else { return }
+        Task { [weak self, readTabTitle] in
+            guard let title = await readTabTitle(tab), let self, self.knowsTerminalTabs else { return }
+            let known = Set(self.agentSessions.keys).union(self.restingAgents.map(\.id))
+            guard known.contains(key), let topic = TerminalTab.topic(title, project: session.project) else { return }
+            self.topics = self.topics.filter { known.contains($0.key) }.merging([key: topic]) { $1 }
+        }
+    }
+
     /// Brings an app forward, or nil when it is not open.
     var activation: (_ appID: String?) -> (() -> Bool)? = { appID in
         AgentApp.running(appID).map { app in { app.activate() } }
@@ -146,10 +164,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         knowsTerminalTabs = enabled
         defaults.set(enabled, forKey: "notifications.terminalTabs")
         terminalPermissions = [:]
+        topics = [:]
         if enabled { Task { await refreshTerminalPermissions(prompting: true) } }
     }
 
-    /// `prompting` lets macOS ask, so only a click in Settings may set it.
+    /// `prompting` lets macOS ask, so only a click may set it.
     func refreshTerminalPermissions(prompting: Bool = false) async {
         guard knowsTerminalTabs else { return }
         let permissions = await readTerminalPermissions(prompting)
@@ -254,9 +273,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// sleeps at the camp.
     @Published private(set) var restingAgents: [AgentSession] = []
     /// Whoever sleeps at the camp: the last to finish and celebrate. `QuestBed` says until when.
-    var sleeper: AgentSession? {
-        restingAgents.last { agent in
-            Date.now.timeIntervalSince(agent.lastEvent) < Self.agentSessionTimeout && !wins.contains { $0.id == agent.id }
+    var sleeper: AgentSession? { finishedAgents().last }
+    /// Those worth going back to, the latest last: not for long, and not once the app they ran in is closed.
+    func finishedAgents(now: Date = .now) -> [AgentSession] {
+        restingAgents.filter { agent in
+            now.timeIntervalSince(agent.lastEvent) < Self.agentSessionTimeout && !wins.contains { $0.id == agent.id }
+                && (agent.appID == nil || activation(agent.appID) != nil)
         }
     }
 
@@ -330,7 +352,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// The finished turns saved for a project, or nil when the session names none.
     func finishedTurns(of project: String?) -> Int? { project.map { questWins[QuestLevel.key($0)] ?? 0 } }
     private func level(of project: String?) -> Int? { finishedTurns(of: project).map(QuestLevel.level) }
-    @Published private(set) var bestiary = QuestBestiary()
 
     /// A turn that really finished: its monster is beaten, its project one turn further, and its
     /// animal goes home to rest.
@@ -342,10 +363,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         session.settleApprovals()
         // Its turn was over before it got there.
         if whereabouts()[session.id]?.isOnItsWay == true { session.shortcuts += 1 }
-        if let foe {
-            bestiary.beat(foe)
-            defaults.set(bestiary.saved, forKey: "quest.bestiary")
-        }
         if let project = session.project {
             let before = level(of: project)
             questWins[QuestLevel.key(project), default: 0] += 1
@@ -838,11 +855,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         guard let activate = activation(appID) else { return false }
         if let notice, notices.current?.badgeID == notice.badgeID { dismissNotice() }
         if isExpanded { toggle() }
-        guard knowsTerminalTabs, let tab = TerminalTab(appID: appID, tty: tty) else { return activate() }
+        // Whoever never chose is asked by macOS on the first click; whoever turned it off is not.
+        let isFirst = !knowsTerminalTabs && defaults.object(forKey: "notifications.terminalTabs") == nil
+        guard knowsTerminalTabs || isFirst, let tab = TerminalTab(appID: appID, tty: tty) else { return activate() }
+        if isFirst {
+            knowsTerminalTabs = true
+            defaults.set(true, forKey: "notifications.terminalTabs")
+        }
         // The tab first, so the one that was selected before does not flash by.
-        Task { [showTab] in
+        Task { [askForTerminal, showTab] in
+            await askForTerminal(tab.app)
             _ = await showTab(tab)
             _ = activate()
+            if isFirst { (Array(agentSessions.keys) + restingAgents.map(\.id)).forEach(readTopic) }
         }
         return true
     }
@@ -1151,6 +1176,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if let session = info["session"], !session.isEmpty, session.utf8.count <= 256 {
             let key = source.rawValue + ":" + session, now = turnClock()
             keepingStep { takeTurnEvent(info, kind: rawKind, source: source, key: key, project: project, appID: appID, tty: tty, now: now) }
+            if rawKind == "UserPromptSubmit" || rawKind == "Stop" { readTopic(key) }
+            if rawKind == "SessionEnd", topics[key] != nil { topics[key] = nil }
             // Any later event from the session means the approval was answered or is no longer needed,
             // unless a subagent still at work asked, whether the notch or the agent's own window has the question.
             if rawKind == "PermissionRequest" {
@@ -2195,7 +2222,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hooksWrittenDates = savedDates("notifications.hooksWritten.")
         approvesInNotch = defaults.object(forKey: "notifications.approveInNotch") as? Bool ?? true
         questLog = defaults.data(forKey: "quest.log").flatMap { try? JSONDecoder().decode(QuestLog.self, from: $0) } ?? QuestLog()
-        bestiary = QuestBestiary(saved: defaults.dictionary(forKey: "quest.bestiary") ?? [:])
+        // Earlier versions counted the monsters beaten.
+        defaults.removeObject(forKey: "quest.bestiary")
         petEnabled = defaults.object(forKey: "pet.enabled") as? Bool ?? true
         selectedPetID = defaults.string(forKey: "pet.species") ?? ""
         automaticNoticeBanner = defaults.bool(forKey: "notifications.automaticBanner")
