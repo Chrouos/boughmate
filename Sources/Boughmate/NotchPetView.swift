@@ -42,7 +42,7 @@ struct NotchPetView: View {
 
     var body: some View {
         if pet.motion(pose) != nil {
-            PetArtwork(pet: pet, pose: pose, animates: animates, startsAt: startsAt)
+            PetArtwork(pet: pet, pose: pose, animates: animates, startsAt: startsAt, isColored: true)
                 .frame(width: diameter, height: diameter)
                 .background {
                     NotchBackground(theme: theme, outline: Circle(), animateSnow: animatesSurface, isPreview: isPreview)
@@ -60,7 +60,7 @@ struct NotchPetView: View {
     }
 }
 
-/// A pet's pixels in one colour, drawn crisp at any size.
+/// A pet's pixels in one colour or its own, drawn crisp at any size.
 struct PetArtwork: View {
     let pet: NotchPetDefinition
     let pose: NotchPetPose
