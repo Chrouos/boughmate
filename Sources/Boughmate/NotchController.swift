@@ -196,6 +196,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             // The circle beside the collapsed bar appears with the first session and leaves with the last.
             if oldValue.isEmpty != agentSessions.isEmpty, wins.isEmpty, compactAgentsEnabled { compactAgentsChanged() }
             if agentSessions.isEmpty, showsAllAgents { showsAllAgents = false }
+            if agentSessions.isEmpty, showsQuestLog { showsQuestLog = false }
             if oldValue != agentSessions { fitAgentsPage() }
             updatePetMood()
         }
@@ -370,6 +371,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// The quest page shows everyone in a grid instead, for more agents than the field has places.
     @Published var showsAllAgents = false {
         didSet { if oldValue != showsAllAgents { fitAgentsPage() } }
+    }
+    /// The week's log opened below the field while agents work; with nobody at work it always shows.
+    @Published var showsQuestLog = false {
+        didSet { if oldValue != showsQuestLog { fitAgentsPage() } }
     }
     /// How wide the quest page is when open: its own width, or wider if the notch is set wider.
     @Published var agentsPageWidth: CGFloat = NotchQuestView.width
@@ -1910,6 +1915,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             isEditingHome = false
             updatePanelObservation()
             showsAllAgents = false
+            showsQuestLog = false
             if isExpanded, selectedTab == .agents { refreshHookStates() }
             if isExpanded && !isResizingForToggle {
                 positionPanel(duration: tabTransitionDuration, timing: .easeInEaseOut)
@@ -2472,7 +2478,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         isResizingForToggle = duration > 0
         isExpanded = expanded
         updateOpensBanners()
-        if !expanded { showsAllAgents = false }
+        if !expanded {
+            showsAllAgents = false
+            showsQuestLog = false
+        }
         if expanded, selectedTab == .agents { refreshHookStates() }
         showsSupplementalStatus = false
         supplementalStatusClosingUntil = nil

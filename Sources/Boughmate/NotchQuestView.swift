@@ -63,8 +63,7 @@ struct NotchQuestView: View {
         let count = controller.agentSessions.count
         guard count > 0 else {
             let log = controller.questLog.shown()
-            return layout(controller).height + restingTitleHeight + (log == nil ? 0 : logHeight)
-                + (log?.week.time == nil ? 0 : QuestStatsView.height)
+            return layout(controller).height + restingTitleHeight + weekHeight(log?.week)
                 + CGFloat(controller.hookSourcesToMention().count) * hookRowHeight + 6
         }
         let requests = CGFloat(min(requestLimit, self.requests(controller).count))
@@ -72,7 +71,12 @@ struct NotchQuestView: View {
         let main = showsGrid(controller)
             ? gridHeaderHeight + min(gridLimit, CGFloat((count + columns - 1) / columns) * cellHeight) + 10
             : layout(controller).height
-        return main + (requests > 0 ? requests * requestHeight + 8 : 0) + (staleHookSource(controller) == nil ? 0 : hookNoteHeight)
+        return main + (controller.showsQuestLog ? weekHeight(controller.questLog.shown()?.week) : 0)
+            + (requests > 0 ? requests * requestHeight + 8 : 0) + (staleHookSource(controller) == nil ? 0 : hookNoteHeight)
+    }
+
+    private static func weekHeight(_ week: QuestLog.Week?) -> CGFloat {
+        week.map { logHeight + ($0.time == nil ? 0 : QuestStatsView.height) } ?? 0
     }
 
     /// The requests the notch can answer, in the order their sessions began.
@@ -107,6 +111,13 @@ struct NotchQuestView: View {
             if controller.agentSessions.isEmpty {
                 resting
             } else {
+                if controller.showsQuestLog {
+                    TimelineView(.everyMinute) { context in
+                        let now = max(context.date, .now)
+                        VStack(spacing: 0) { if let log = controller.questLog.shown(at: now) { week(log, now: now) } }
+                    }
+                    .padding(.horizontal, 16)
+                }
                 requestStrips(layout)
                 if let source = Self.staleHookSource(controller) { hookNote(source) }
             }
@@ -174,12 +185,15 @@ struct NotchQuestView: View {
                     speech(controller.describe(win), x: place.x, y: place.y - place.size, layout)
                 }
             }
-            if layout.hidden > 0 {
-                pill(language.format("還有 %d 個助理", layout.hidden)) { controller.showsAllAgents = true }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 14)
-                    .padding(.top, 4)
+            HStack(spacing: 6) {
+                // Beside another button it is only an icon, clear of the sign over whoever asks.
+                if !sessions.isEmpty { logPill(isShort: layout.hidden > 0) }
+                if layout.hidden > 0 {
+                    pill(language.format("還有 %d 個助理", layout.hidden)) { controller.showsAllAgents = true }
+                }
             }
+            .padding(.leading, 14)
+            .padding(.top, 4)
         }
         .frame(width: layout.width, height: layout.height)
         .animation(moves ? .easeInOut(duration: 0.5) : nil, value: layout)
@@ -507,6 +521,7 @@ struct NotchQuestView: View {
                 Text(language.format("%d 個助理在工作", controller.agentSessions.count))
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                 Spacer()
+                logPill()
                 if controller.showsAllAgents, controller.agentsPageWidth >= QuestLayout.minimumWidth {
                     pill(language.text("回到冒險")) { controller.showsAllAgents = false }
                 }
@@ -593,16 +608,20 @@ struct NotchQuestView: View {
         .frame(height: Self.hookNoteHeight, alignment: .top)
     }
 
-    private func pill(_ title: String, action: @escaping () -> Void) -> some View {
+    private func pill(_ title: String?, icon: String? = nil, symbol: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(verbatim: title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Self.tint)
-                .fixedSize()
-                .padding(.horizontal, 10)
-                .frame(height: 22)
-                .background(.black.opacity(0.45), in: Capsule())
-                .hoverHighlight(Capsule(), tint: Self.tint, resting: 0.14, hover: 0.12)
+            HStack(spacing: 4) {
+                if let icon { Image(systemName: icon) }
+                if let title { Text(verbatim: title) }
+                if let symbol { Image(systemName: symbol).font(.system(size: 8, weight: .bold)).accessibilityHidden(true) }
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Self.tint)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(height: 22)
+            .background(.black.opacity(0.45), in: Capsule())
+            .hoverHighlight(Capsule(), tint: Self.tint, resting: 0.14, hover: 0.12)
         }
         .buttonStyle(.plain)
     }
@@ -621,19 +640,14 @@ struct NotchQuestView: View {
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                 Spacer(minLength: 8)
                 if let log {
-                    Text(verbatim: language.format(log.isLast ? "上週完成 %d 輪" : "本週完成 %d 輪", log.week.wins))
+                    Text(verbatim: total(log))
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(Self.tint)
                 }
             }
             .lineLimit(1)
             .frame(height: Self.restingTitleHeight, alignment: .top)
-            if let log {
-                if let time = log.week.time {
-                    QuestStatsView(week: log.week, time: time, isLast: log.isLast, now: now, language: language)
-                }
-                self.log(log.week)
-            }
+            if let log { week(log, now: now) }
             ForEach(controller.hookSourcesToMention(), id: \.self) { source in
                 let state = controller.hookStates[source] ?? .notInstalled
                 HStack(spacing: 8) {
@@ -660,6 +674,32 @@ struct NotchQuestView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
+    }
+
+    /// Opens and closes the log while agents work. Nothing to open, no button.
+    @ViewBuilder
+    private func logPill(isShort: Bool = false) -> some View {
+        if let log = controller.questLog.shown() {
+            pill(isShort ? nil : total(log), icon: isShort ? "book.closed.fill" : nil,
+                 symbol: controller.showsQuestLog ? "chevron.up" : "chevron.down") {
+                controller.showsQuestLog.toggle()
+            }
+            .help(isShort ? total(log) : "")
+            .accessibilityLabel(total(log))
+            .accessibilityValue(language.text(controller.showsQuestLog ? "已展開" : "已收合"))
+        }
+    }
+
+    private func total(_ log: (week: QuestLog.Week, isLast: Bool)) -> String {
+        language.format(log.isLast ? "上週完成 %d 輪" : "本週完成 %d 輪", log.week.wins)
+    }
+
+    @ViewBuilder
+    private func week(_ log: (week: QuestLog.Week, isLast: Bool), now: Date) -> some View {
+        if let time = log.week.time {
+            QuestStatsView(week: log.week, time: time, isLast: log.isLast, now: now, language: language)
+        }
+        self.log(log.week)
     }
 
     private func log(_ week: QuestLog.Week) -> some View {

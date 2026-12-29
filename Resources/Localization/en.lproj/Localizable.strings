@@ -591,3 +591,5 @@
 "收合時的曲名與歌詞" = "Collapsed Title & Lyrics";
 "「瀏海」設定的「收合時顯示」選音樂，或選自動且正在播放時才會顯示。歌詞需要開啟下方的同步歌詞。" = "Shows when Collapsed Content in the Notch settings is Music, or Automatic while music plays. Lyrics need Synced Lyrics turned on below.";
 "「瀏海」設定的「收合時顯示」選狀態摘要，或選自動且沒有助理工作、沒有播放音樂時，會顯示這些項目。" = "These show when Collapsed Content in the Notch settings is Status Summary, or Automatic with no agents at work and no music playing.";
+"已展開" = "Expanded";
+"已收合" = "Collapsed";

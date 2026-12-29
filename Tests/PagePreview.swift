@@ -134,6 +134,9 @@ enum PagePreview {
             }
         }
         try await page(.agents, "agents-field.png")
+        controller.showsQuestLog = true
+        try await page(.agents, "agents-field-log.png")
+        controller.showsQuestLog = false
         try await circles(controller, "circle-six.png", output)
         // Two finish while the others work and one asks, which comes first.
         send("Stop", "lingtype")
@@ -156,7 +159,9 @@ enum PagePreview {
             try await page(.agents, "agents-\(count).png")
         }
         controller.showsAllAgents = true
+        controller.showsQuestLog = true
         try await page(.agents, "agents-10-all.png")
+        controller.showsQuestLog = false
         controller.showsAllAgents = false
         controller.settingsLanguage = .english
         try await page(.agents, "agents-10-en.png")
