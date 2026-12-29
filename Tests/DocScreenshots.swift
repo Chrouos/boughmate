@@ -186,7 +186,7 @@ enum DocScreenshots {
         controller.receiveApproval(ApprovalServer.Incoming(
             connection: 0,
             info: ["kind": "PermissionRequest", "source": "codex", "id": "sample:1", "session": "sample",
-                   "project": "boughmate"],
+                   "project": "boughmate", "folder": "OpenSource/boughmate"],
             request: AgentApproval.Request(tool: "Bash", summary: "bash Tests/run.sh"), wait: 60))
         try await Task.sleep(for: .seconds(1.5))
         guard controller.visiblePendingApproval != nil else {

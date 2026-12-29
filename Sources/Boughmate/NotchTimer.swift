@@ -70,7 +70,7 @@ struct NotchTimerView: View {
                         .minimumScaleFactor(0.7)
                 } else {
                     Text(verbatim: CountdownTimer.clock(remaining))
-                        .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 25, weight: .light).monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     if timer.isPaused {
@@ -332,7 +332,7 @@ struct TimerDial: View {
                 .rotationEffect(.degrees(Self.knobAngle(duration)))
             VStack(spacing: 0) {
                 Text(verbatim: CountdownTimer.clock(duration))
-                    .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                    .font(.system(size: 25, weight: .light).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 if countdown.mode == .focus {

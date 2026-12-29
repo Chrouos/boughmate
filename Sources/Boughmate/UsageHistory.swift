@@ -89,6 +89,12 @@ struct UsageHistory: Codable, Equatable, Sendable {
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
+    static func date(_ key: String, calendar: Calendar) -> Date? {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
     /// The Gregorian calendar in this Mac's time zone, so keys sort by date whatever calendar is in use.
     static func dayCalendar(timeZone: TimeZone = .current) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -121,9 +127,9 @@ struct UsageHistorySummary: Equatable, Sendable {
     /// Nil when nothing has been used.
     init?(days: [String: UsageHistory.Day], weeks count: Int, now: Date, calendar: Calendar = UsageHistory.dayCalendar()) {
         let used = days.filter { $0.value.total > 0 }
-        guard let first = used.keys.min(), let firstDate = Self.date(first, calendar),
+        guard let first = used.keys.min(), let firstDate = UsageHistory.date(first, calendar: calendar),
               let top = used.max(by: { ($0.value.total, $0.key) < ($1.value.total, $1.key) }),
-              let topDate = Self.date(top.key, calendar),
+              let topDate = UsageHistory.date(top.key, calendar: calendar),
               let week = calendar.dateInterval(of: .weekOfYear, for: now)?.start else { return nil }
         let today = calendar.startOfDay(for: now)
         let dates = (0..<count).map { column in
@@ -152,12 +158,6 @@ struct UsageHistorySummary: Equatable, Sendable {
             day = calendar.date(byAdding: .day, value: -1, to: day)!
         }
         streak = length
-    }
-
-    private static func date(_ key: String, _ calendar: Calendar) -> Date? {
-        let parts = key.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 }
 

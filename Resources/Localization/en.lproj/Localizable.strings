@@ -2,7 +2,6 @@
    keep them in the same order in every translation, or number them, as in %2$@. A caption that
    mentions another control, page or section uses its exact label. */
 
-"Boughmate 設定" = "Boughmate Settings";
 "設定分類" = "Settings categories";
 "一般" = "General";
 "瀏海" = "Notch";
@@ -605,3 +604,49 @@
 "沒有使用" = "Not used";
 "顯示每日用量" = "Show Daily Usage";
 "打開 AI 額度頁時，從 Claude Code 和 Codex 的對話紀錄加總 token 數量。只保存每日總數，不保存對話內容。" = "Adds up tokens from the Claude Code and Codex logs when the AI Usage page opens. Only daily totals are kept, never the conversations.";
+"這段期間到目前為止的平均使用速度" = "Average use so far in this period";
+"每天 %@" = "%@ a day";
+"每小時 %@" = "%@ an hour";
+"總覽" = "Overview";
+"AI 用量" = "AI Usage Report";
+"助理工作" = "Agent Work";
+"報告" = "Reports";
+"每日用量已關閉。" = "Daily usage is off.";
+"開啟每日用量" = "Turn On Daily Usage";
+"最近 7 天" = "Last 7 Days";
+"完成 %d 輪" = "Turns finished: %d";
+"每日用量" = "Daily Usage";
+"每週用量" = "Weekly Usage";
+"剩餘額度" = "Quota Left";
+"重新讀取用量" = "Read Usage Again";
+"期間" = "Period";
+"服務" = "Service";
+"全部" = "All";
+"7 天" = "7 Days";
+"30 天" = "30 Days";
+"90 天" = "90 Days";
+"每天平均" = "Daily Average";
+"使用天數" = "Days Used";
+"共 %d 天" = "Period in days: %d";
+"明細" = "Details";
+"這段期間沒有使用。" = "Nothing used in this period.";
+"日期" = "Date";
+"合計" = "Total";
+"每天的工作時間" = "Work by Day";
+"專案" = "Project";
+"這兩週還沒有紀錄。助理做完一輪工作後，這裡會列出工作時間和專案。" = "Nothing in the last two weeks. Work time and projects show here once an agent finishes a turn.";
+"連接助理" = "Connect an Agent";
+"完成輪數" = "Turns";
+"等級" = "Level";
+"工作時間" = "Work Time";
+"打開完整報告" = "Open Full Report";
+"打開 Boughmate" = "Open Boughmate";
+"隱藏 Boughmate" = "Hide Boughmate";
+"重做" = "Redo";
+"剪下" = "Cut";
+"拷貝" = "Copy";
+"貼上" = "Paste";
+"全選" = "Select All";
+"視窗" = "Window";
+"縮到最小" = "Minimize";
+"關閉視窗" = "Close Window";

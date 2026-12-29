@@ -16,48 +16,72 @@ struct NotchSettingsView: View {
     var body: some View {
         let category = controller.settingsCategory ?? .general
         HStack(spacing: 0) {
-            List(SettingsCategory.allCases, selection: $controller.settingsCategory) { item in
-                Label(tr(item.title), systemImage: item.icon)
-                    .tag(item)
+            List(selection: $controller.settingsCategory) {
+                Section(tr("報告")) { ForEach(SettingsCategory.reports, content: sidebarRow) }
+                Section(tr("設定")) { ForEach(SettingsCategory.settings, content: sidebarRow) }
             }
             .listStyle(.sidebar)
-            .frame(width: 162)
+            .frame(width: 176)
             .accessibilityLabel(tr("設定分類"))
 
             Divider()
-            VStack(spacing: 0) {
-                ScrollViewReader { scroll in
-                    Form {
-                        switch category {
-                        case .general: generalSettings
-                        case .notch: notchSettings
-                        case .music: musicSettings
-                        case .status: statusSettings
-                        case .aiUsage: aiUsageSettings
-                        case .calendar: CalendarSettings(controller: controller, calendar: controller.calendarModel)
-                        case .pet: petSettings
-                        case .notifications: notificationSettings
-                        }
-                    }
-                    .formStyle(.grouped)
-                    .id(category)
-                    .task(id: category) {
-                        guard category == .notch, controller.shouldRevealStatusSizeInSettings else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        scroll.scrollTo(SettingsAnchor.statusSize, anchor: .top)
-                        controller.shouldRevealStatusSizeInSettings = false
-                    }
-                }
-
-                if category == .notch {
-                    Divider()
-                    notchFooter
+            Group {
+                switch category {
+                case .overview: OverviewReport(controller: controller)
+                case .usageReport: UsageReportView(controller: controller)
+                case .agentReport: AgentReportView(controller: controller)
+                default: settingsPage(category)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .environment(\.locale, controller.settingsLanguage.locale)
+        // Read once each time a report opens, never on a timer.
+        .task(id: category) {
+            guard [.overview, .usageReport].contains(category) else { return }
+            controller.reloadClaudeUsage()
+            async let quota: Void = category == .overview ? controller.refreshStaleCodexUsage() : ()
+            if controller.usageHistoryEnabled { await controller.refreshUsageHistory() }
+            await quota
+        }
+    }
+
+    private func sidebarRow(_ item: SettingsCategory) -> some View {
+        Label(tr(item.title), systemImage: item.icon).tag(item)
+    }
+
+    private func settingsPage(_ category: SettingsCategory) -> some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { scroll in
+                Form {
+                    switch category {
+                    case .general: generalSettings
+                    case .notch: notchSettings
+                    case .music: musicSettings
+                    case .status: statusSettings
+                    case .aiUsage: aiUsageSettings
+                    case .calendar: CalendarSettings(controller: controller, calendar: controller.calendarModel)
+                    case .pet: petSettings
+                    case .notifications: notificationSettings
+                    case .overview, .usageReport, .agentReport: EmptyView()
+                    }
+                }
+                .formStyle(.grouped)
+                .id(category)
+                .task(id: category) {
+                    guard category == .notch, controller.shouldRevealStatusSizeInSettings else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    scroll.scrollTo(SettingsAnchor.statusSize, anchor: .top)
+                    controller.shouldRevealStatusSizeInSettings = false
+                }
+            }
+
+            if category == .notch {
+                Divider()
+                notchFooter
+            }
+        }
     }
 
     @ViewBuilder

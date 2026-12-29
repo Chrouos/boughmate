@@ -481,7 +481,7 @@ struct NotchView: View {
     }
 
     private func noticeRow(_ notice: NotchNotice, tint: Color, status: Color, scale: CGFloat,
-                           showsTime: Bool) -> some View {
+                           showsTime: Bool, showsParent: Bool = false) -> some View {
         HStack(spacing: 8 * scale) {
             Image(systemName: notice.source.icon)
                 .font(.system(size: 11 * scale, weight: .bold))
@@ -496,14 +496,8 @@ struct NotchView: View {
                 .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white))
                 .layoutPriority(2)
-            if let project = notice.project {
-                // Once the time has gone, the project gives way before the title.
-                Text(verbatim: project)
-                    .font(.system(size: 11 * scale, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .truncationMode(.middle)
-                    .help(project)
-            }
+            // Once the time has gone, the folder gives way before the title.
+            NoticeFolder(notice: notice, scale: scale, showsParent: showsParent)
             Spacer(minLength: 6 * scale)
             WaitingNotices(count: controller.notices.waiting.count, scale: scale)
                 .layoutPriority(1)
@@ -531,8 +525,11 @@ struct NotchView: View {
         let app = AgentApp.running(notice.appID)
         return HStack(spacing: 6 * scale) {
             Button(action: controller.dismissNotice) {
-                // The time gives way before the project, which tells agents in several folders apart.
+                // The time gives way before the parent folder, and the folder's own name last,
+                // since it tells agents in several folders apart.
                 ViewThatFits(in: .horizontal) {
+                    noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: true, showsParent: true)
+                    noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: false, showsParent: true)
                     noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: true)
                     noticeRow(notice, tint: tint, status: status, scale: scale, showsTime: false)
                 }

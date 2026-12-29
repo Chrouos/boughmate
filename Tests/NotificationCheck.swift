@@ -253,6 +253,10 @@ enum NotificationCheck {
         precondition(NotchNotice.projectName(fromWorkingDirectory: "relative/path") == nil)
         precondition(NotchNotice.projectName(fromWorkingDirectory: "/" + String(repeating: "x", count: 200))?.count ==
                      NotchNotice.projectNameLimit)
+        for (path, shown) in [("/Users/me/Documents/website/", "Documents/website"), ("/Users/me/website", "~/website"),
+                              ("/Users/me", "~"), ("/srv", "/srv"), ("/", nil), ("relative", nil)] {
+            precondition(NotchNotice.folderName(fromWorkingDirectory: path, home: "/Users/me") == shown, path)
+        }
 
         let path = "/Applications/Bough's Mate.app/Contents/MacOS/Boughmate"
         precondition(HookSetup.command("--codex-notify", executable: path) ==

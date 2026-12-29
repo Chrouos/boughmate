@@ -31,6 +31,8 @@ struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 6 * scale) {
             // Which project asks matters more than the countdown's wording, so that gives way first.
             ViewThatFits(in: .horizontal) {
+                header(spellsOutCountdown: true, showsParent: true)
+                header(spellsOutCountdown: false, showsParent: true)
                 header(spellsOutCountdown: true)
                 header(spellsOutCountdown: false)
             }
@@ -113,7 +115,7 @@ struct ApprovalCard: View {
         .opacity(hasSeenAll ? 1 : 0.4)
     }
 
-    private func header(spellsOutCountdown: Bool) -> some View {
+    private func header(spellsOutCountdown: Bool, showsParent: Bool = false) -> some View {
         HStack(spacing: 7 * scale) {
             Image(systemName: notice.source.icon)
                 .font(.system(size: 10 * scale, weight: .bold))
@@ -127,13 +129,7 @@ struct ApprovalCard: View {
                 .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white))
                 .layoutPriority(2)
-            if let project = notice.project {
-                Text(verbatim: project)
-                    .font(.system(size: 11 * scale, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .truncationMode(.middle)
-                    .help(project)
-            }
+            NoticeFolder(notice: notice, scale: scale, showsParent: showsParent)
             Spacer(minLength: 4 * scale)
             let waiting = controller.notices.waiting.count
             WaitingNotices(count: waiting, scale: scale)
@@ -280,6 +276,32 @@ struct WaitingNotices: View {
                 .padding(.horizontal, 5 * scale)
                 .frame(height: 15 * scale)
                 .background(.white.opacity(0.14), in: Capsule())
+        }
+    }
+}
+
+/// The folder an agent works in, after the notice's title. Its parent shows where there is room.
+struct NoticeFolder: View {
+    let notice: NotchNotice
+    let scale: CGFloat
+    var showsParent = false
+
+    var body: some View {
+        if let name = (showsParent ? notice.folder : nil) ?? notice.project ?? notice.folder {
+            HStack(spacing: 4 * scale) {
+                // A quota that reset puts its own name here.
+                if notice.kind != .quotaReset {
+                    Image(systemName: "folder.fill")
+                        .font(.system(size: 9 * scale))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .accessibilityHidden(true)
+                }
+                Text(verbatim: name)
+                    .font(.system(size: 11 * scale, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .truncationMode(.middle)
+            }
+            .help(notice.folder ?? name)
         }
     }
 }

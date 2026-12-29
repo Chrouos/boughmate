@@ -285,6 +285,10 @@ enum CodexUsageCheck {
         precondition(format.pace(runsOut: readAt.addingTimeInterval(3 * 86_400 + 7200), now: readAt) == "照目前速度約 3 天 2 小時後用完")
         precondition(format.pace(runsOut: readAt.addingTimeInterval(-60), now: readAt) == "照目前速度可能已用完",
                      "a run-out time already past by the time it is shown")
+        precondition(window(used: 80, hoursIn: 2).pace(readAt: readAt).map { abs($0.percent - 40) < 0.01 && !$0.isDaily } == true)
+        precondition(window(used: 20, hoursIn: 48, length: 10_080).pace(readAt: readAt).map { abs($0.percent - 10) < 0.01 && $0.isDaily } == true)
+        precondition(window(used: 10, hoursIn: 0.5).pace(readAt: readAt) == nil)
+        precondition(format.rate((40, false)) == "每小時 40%" && format.rate((0.5, true)) == "每天 0.5%")
         let fastWindow = window(used: 80, hoursIn: 2)
         precondition(NotchAIUsageView.paceCards(codex: [fastWindow], codexReadAt: readAt, claude: nil, now: readAt) == 1)
         precondition(NotchAIUsageView.paceCards(codex: [fastWindow], codexReadAt: nil, claude: nil, now: readAt) == 0)
@@ -392,6 +396,13 @@ enum CodexUsageCheck {
                      "a day not used yet keeps the streak")
         precondition(UsageHistorySummary(days: days, weeks: 4, now: nextDay + 86_400, calendar: calendar)?.streak == 0)
         precondition(UsageHistorySummary(days: [:], weeks: 4, now: now, calendar: calendar) == nil)
+        let report = UsageReport(days: days, period: .week, service: .all, now: now, calendar: calendar)
+        precondition(report.total == 450 && report.dayCount == 7 && report.dailyAverage == 64 && !report.isWeekly &&
+                     report.rows.map(\.total) == [50, 300, 100] && report.bars.count == 4)
+        precondition(UsageReport(days: days, period: .week, service: .codex, now: now, calendar: calendar).total == 100)
+        let old = days.merging(["2026-08-01": UsageHistory.Day(claude: 7, codex: 0)]) { $1 }
+        let whole = UsageReport(days: old, period: .all, service: .all, now: now, calendar: calendar)
+        precondition(whole.isWeekly && whole.total == 457 && whole.bars.count == 3, "\(whole.bars)")
         print("PASS usage history counts each reply once, by local day, and outlives the logs")
     }
 

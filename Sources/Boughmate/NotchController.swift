@@ -39,7 +39,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             guard settingsLanguage != oldValue else { return }
             defaults.set(settingsLanguage.rawValue, forKey: "notch.settingsLanguage")
-            settingsWindow?.title = settingsLanguage.text("Boughmate 設定")
+            if NSApp?.mainMenu != nil { NSApp.mainMenu = AppMenu.make(for: self) }
             updateDisplayOptions()
         }
     }
@@ -900,6 +900,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lastCodexUsageAttempt = .now
     }
 
+    /// One query for a page that opened, unless the last is still recent.
+    func refreshStaleCodexUsage() async {
+        if let lastCodexUsageAttempt, lastCodexUsageAttempt + .seconds(codexRefreshMinutes * 60) > .now { return }
+        await refreshCodexUsage()
+    }
+
     func monitorCodexUsage() async {
         let interval = Duration.seconds(codexRefreshMinutes * 60)
         while !Task.isCancelled {
@@ -925,13 +931,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source, project: String? = nil,
-                               appID: String? = nil, tty: String? = nil) {
+                               folder: String? = nil, appID: String? = nil, tty: String? = nil) {
         var updated = notices
         let staysQuiet = quietInMeetings && isInMeeting()
         // The person may be looking at the agent's tab, which only the terminal can tell.
         let tab = !staysQuiet && knowsTerminalTabs && frontAppID() == appID && idleTime() < Self.awayTime
             ? TerminalTab(appID: appID, tty: tty) : nil
-        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID, tty: tty,
+        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, folder: folder, appID: appID, tty: tty,
                                  isQuiet: staysQuiet || tab != nil)
         guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
         if !notice.isQuiet { playAlert(kind == .approval ? .approval : .reply) }
@@ -1078,7 +1084,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var usageHistoryEnabled: Bool {
         didSet {
             defaults.set(usageHistoryEnabled, forKey: Self.usageHistoryKey)
-            if !usageHistoryEnabled { usageHistorySummary = nil }
+            if !usageHistoryEnabled {
+                usageHistorySummary = nil
+                usageHistoryDays = [:]
+            }
         }
     }
     @Published private(set) var usageHistorySummary: UsageHistorySummary? {
@@ -1086,6 +1095,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if (oldValue == nil) != (usageHistorySummary == nil), isExpanded, selectedTab == .aiUsage { positionPanel() }
         }
     }
+    @Published private(set) var usageHistoryDays: [String: UsageHistory.Day] = [:]
     var readsUsageHistory: Bool { usageHistoryEnabled && isPanelInSight }
 
     /// Shows the saved days at once, then adds what the logs gained since.
@@ -1103,6 +1113,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         guard !Task.isCancelled, usageHistoryEnabled else { return }
         let summary = UsageHistorySummary(days: history.days, weeks: UsageHistoryCard.weeks, now: .now)
         if summary != usageHistorySummary { usageHistorySummary = summary }
+        if history.days != usageHistoryDays { usageHistoryDays = history.days }
     }
 
     @objc private func receiveClaudeUsage(_ notification: Notification) {
@@ -1275,7 +1286,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
               let kind = NotchNotice.Kind(hookEvent: rawKind), noticesEnabled(for: source) else { return }
         // The reply, or another agent's request, would take the approval's place. The agent replies again once its subagents are back.
         guard !keepsApproval else { return }
-        receiveNotice(id: id, kind: kind, source: source, project: project, appID: appID, tty: tty)
+        let folder = info["folder"].flatMap { $0.isEmpty || $0.count > 2 * NotchNotice.projectNameLimit + 1 ? nil : $0 }
+        receiveNotice(id: id, kind: kind, source: source, project: project, folder: folder, appID: appID, tty: tty)
     }
 
     private func refreshNotice() {
@@ -2664,17 +2676,27 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func showSettings() {
+        if settingsCategory.map(SettingsCategory.reports.contains) == true { settingsCategory = .general }
+        showWindow()
+    }
+
+    func showReport(_ report: SettingsCategory = .overview) {
+        settingsCategory = report
+        showWindow()
+    }
+
+    private func showWindow() {
         hoverTask?.cancel()
         if settingsWindow == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 660, height: 500),
+                contentRect: NSRect(x: 0, y: 0, width: 860, height: 600),
                 styleMask: [.titled, .closable, .resizable, .miniaturizable],
                 backing: .buffered,
                 defer: false
             )
-            window.title = settingsLanguage.text("Boughmate 設定")
+            window.title = "Boughmate"
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 540, height: 360)
+            window.contentMinSize = NSSize(width: 600, height: 400)
             window.center()
             // While settings is active, pointer movement reaches the app only through its key window.
             window.acceptsMouseMovedEvents = true
@@ -2687,6 +2709,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             content.sizingOptions = []
             window.contentView = content
         }
+        // With its window open Boughmate is an ordinary app, in the Dock and the app switcher.
+        NSApp.mainMenu = AppMenu.make(for: self)
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
@@ -2695,6 +2720,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// and draws them again when it opens. The window itself stays, with its size and place.
     @objc private func settingsWillClose(_ notification: Notification) {
         settingsWindow?.contentView = NSView()
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    /// A click on the Dock icon brings back a minimised or covered window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        settingsWindow?.deminiaturize(nil)
+        showWindow()
+        return false
     }
 
     private var keepsRevealed: Bool {
