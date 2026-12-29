@@ -35,6 +35,38 @@ struct TerminalTab: Equatable, Sendable {
     /// Selects the tab and puts its window in front of the terminal's others.
     func show() async -> Bool { await asking { show($0) } }
 
+    /// What the terminal calls the tab, or nil where it cannot say.
+    func title() async -> String? {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                done.resume(returning: Self.sender(to: app).flatMap(title))
+            }
+        }
+    }
+
+    func title(_ send: Sender) -> String? {
+        switch app {
+        case .ghostty: return send(.get(.first("Gtrm", whose: "Gtty", is: tty).property("pnam")))?.stringValue
+        case .terminal: return nil
+        case .iTerm:
+            let ttys = NSAppleEventDescriptor.every("Trms", of: .every("Trmt", of: .every("cwin"))).property("Stty")
+            guard let path = send(.get(ttys))?.path(to: tty), path.count == 3 else { return nil }
+            let session = NSAppleEventDescriptor.item(path[2], "Trms", of: .item(path[1], "Trmt", of: .item(path[0], "cwin")))
+            return send(.get(session.property("pnam")))?.stringValue
+        }
+    }
+
+    /// What a title says the agent is about, without the sign in front that spins while it works. Nil when
+    /// it names only a folder or a program.
+    static func topic(_ title: String, project: String?) -> String? {
+        let signs = CharacterSet.symbols.union(.whitespacesAndNewlines).union(.controlCharacters).union(CharacterSet(charactersIn: "·•*"))
+        let text = String(title.unicodeScalars.drop { signs.contains($0) }.filter { !CharacterSet.controlCharacters.contains($0) }.prefix(120))
+            .trimmingCharacters(in: .whitespaces)
+        let plain = ["claude", "claude code", "codex", "zsh", "-zsh", "bash", "-bash", "fish", project?.lowercased()]
+        guard !text.isEmpty, !text.hasPrefix("/"), !text.hasPrefix("~"), !text.hasPrefix("…/"), !plain.contains(text.lowercased()) else { return nil }
+        return text
+    }
+
     /// Runs off the main thread, since a busy terminal answers late or not at all.
     private func asking(_ question: @escaping @Sendable (Sender) -> Bool) async -> Bool {
         await withCheckedContinuation { done in
@@ -123,18 +155,31 @@ struct TerminalTab: Equatable, Sendable {
             DispatchQueue.global(qos: .userInitiated).async {
                 var permissions: [App: Permission] = [:]
                 for app in App.allCases {
-                    guard let running = AgentApp.running(app.rawValue) else { continue }
-                    let target = NSAppleEventDescriptor(processIdentifier: running.processIdentifier)
-                    let status = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, prompting)
-                    switch Int(status) {
-                    case Int(noErr): permissions[app] = .granted
-                    case errAEEventNotPermitted: permissions[app] = .refused
-                    case errAEEventWouldRequireUserConsent: permissions[app] = .notAsked
-                    default: break
-                    }
+                    permissions[app] = permission(app, prompting: prompting)
                 }
                 done.resume(returning: permissions)
             }
+        }
+    }
+
+    /// Lets macOS ask about one terminal, unless someone has answered already.
+    static func ask(_ app: App) async {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                _ = permission(app, prompting: true)
+                done.resume()
+            }
+        }
+    }
+
+    private static func permission(_ app: App, prompting: Bool) -> Permission? {
+        guard let running = AgentApp.running(app.rawValue) else { return nil }
+        let target = NSAppleEventDescriptor(processIdentifier: running.processIdentifier)
+        return switch Int(AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, prompting)) {
+        case Int(noErr): .granted
+        case errAEEventNotPermitted: .refused
+        case errAEEventWouldRequireUserConsent: .notAsked
+        default: nil
         }
     }
 }

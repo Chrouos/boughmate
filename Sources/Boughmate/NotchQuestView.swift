@@ -364,10 +364,10 @@ struct NotchQuestView: View {
             Image(systemName: win == nil ? session.symbol : "checkmark.circle.fill")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(asking ? StatusTone.warning.tint : session.source.lampTint)
-            Text(verbatim: session.title)
+            Text(verbatim: controller.name(of: session))
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundStyle(asking ? StatusTone.warning.tint : .white)
-                .truncationMode(.middle)
+                .truncationMode(controller.topics[session.id] == nil ? .middle : .tail)
             if let detail {
                 Text(verbatim: detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).fixedSize()
             }
@@ -485,12 +485,19 @@ struct NotchQuestView: View {
 
     private func restName(_ session: AgentSession, now: Date) -> some View {
         VStack(spacing: 0) {
-            Text(verbatim: session.title)
+            Text(verbatim: controller.name(of: session))
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .truncationMode(.middle)
-            Text(verbatim: ago(session.lastEvent, now: now))
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.75))
+                .truncationMode(controller.topics[session.id] == nil ? .middle : .tail)
+            HStack(spacing: 0) {
+                // Beside a topic the folder gives way first, not the time.
+                if controller.topics[session.id] != nil {
+                    Text(verbatim: session.title).truncationMode(.middle)
+                    Text(verbatim: " · ").fixedSize()
+                }
+                Text(verbatim: ago(session.lastEvent, now: now)).fixedSize()
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.white.opacity(0.75))
         }
         .lineLimit(1)
         .shadow(color: .black.opacity(0.8), radius: 2)
@@ -505,7 +512,7 @@ struct NotchQuestView: View {
     }
 
     private func restTitle(_ session: AgentSession) -> String {
-        [session.title, language.text("做完了，在休息"), session.levelText(in: language), controller.levelProgress(of: session.project)]
+        [controller.topics[session.id], session.title, language.text("做完了，在休息"), session.levelText(in: language), controller.levelProgress(of: session.project)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -558,7 +565,7 @@ struct NotchQuestView: View {
     private func says(_ session: AgentSession, timed: Bool) -> String {
         let doing = controller.agentDoing(session)
         guard timed else { return doing }
-        return [doing, AgentSession.elapsed(since: session.started, now: .now, language: language), controller.levelProgress(of: session.project)]
+        return [controller.topics[session.id].map { _ in session.title }, doing, AgentSession.elapsed(since: session.started, now: .now, language: language), controller.levelProgress(of: session.project)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -1043,7 +1050,7 @@ extension NotchController {
     /// What an animal on the page is called aloud.
     func describe(_ session: AgentSession, won: Bool) -> String {
         let language = settingsLanguage
-        return [session.title, session.source.fullName, won ? language.text("做完了") : agentDoing(session),
+        return [topics[session.id], session.title, session.source.fullName, won ? language.text("做完了") : agentDoing(session),
                 AgentSession.elapsed(since: session.started, now: .now, language: language),
                 session.levelText(in: language), levelProgress(of: session.project),
                 session.helpers.isEmpty ? nil : language.format("%d 隻一起做", session.helpers.count + 1)]

@@ -477,7 +477,7 @@
 "在瀏海批准或拒絕" = "Approve or Deny from the Notch";
 "在瀏海回答批准、提問和計畫。會議中改在終端機詢問。" = "Answer approvals, questions and plans in the notch. During meetings the terminal asks.";
 "認得終端機分頁" = "Recognize Terminal Tabs";
-"點通知或動物時直接跳到助理的分頁，正在看那個分頁時不提醒。支援 Ghostty、終端機和 iTerm2，需要 macOS 授權。" = "Click a notification or animal to go to the agent's tab. No alerts while you are looking at it. Works with Ghostty, Terminal and iTerm2, and needs macOS permission.";
+"點通知或動物時跳到助理的分頁，並顯示分頁標題；正在看時不提醒。支援 Ghostty、終端機和 iTerm2，需要 macOS 授權。" = "Click a notification or animal to go to the agent's tab, and see tab titles. No alerts while you are looking at it. Works with Ghostty, Terminal and iTerm2, and needs macOS permission.";
 "macOS 不允許 Boughmate 控制 %@。請在系統設定的「隱私權與安全性 → 自動化」允許。" = "macOS does not let Boughmate control %@. Allow it in System Settings under Privacy & Security → Automation.";
 "還沒允許 Boughmate 控制 %@。" = "Boughmate is not allowed to control %@ yet.";
 "詢問權限" = "Ask for Permission";

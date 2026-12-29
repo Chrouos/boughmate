@@ -135,6 +135,24 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var readTerminalPermissions: @Sendable (_ prompting: Bool) async -> [TerminalTab.App: TerminalTab.Permission] = {
         await TerminalTab.permissions(prompting: $0)
     }
+    var askForTerminal: @Sendable (TerminalTab.App) async -> Void = { await TerminalTab.ask($0) }
+    var readTabTitle: @Sendable (TerminalTab) async -> String? = { await $0.title() }
+    /// What each session's tab says it is about, by session ID. Read when a turn begins and when it ends,
+    /// and never saved.
+    @Published private(set) var topics: [String: String] = [:]
+    func name(of session: AgentSession) -> String { topics[session.id] ?? session.title }
+
+    private func readTopic(_ key: String) {
+        guard knowsTerminalTabs, let session = agentSessions[key] ?? restingAgents.last(where: { $0.id == key }),
+              let tab = TerminalTab(appID: session.appID, tty: session.tty) else { return }
+        Task { [weak self, readTabTitle] in
+            guard let title = await readTabTitle(tab), let self, self.knowsTerminalTabs else { return }
+            let known = Set(self.agentSessions.keys).union(self.restingAgents.map(\.id))
+            guard known.contains(key), let topic = TerminalTab.topic(title, project: session.project) else { return }
+            self.topics = self.topics.filter { known.contains($0.key) }.merging([key: topic]) { $1 }
+        }
+    }
+
     /// Brings an app forward, or nil when it is not open.
     var activation: (_ appID: String?) -> (() -> Bool)? = { appID in
         AgentApp.running(appID).map { app in { app.activate() } }
@@ -146,10 +164,11 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         knowsTerminalTabs = enabled
         defaults.set(enabled, forKey: "notifications.terminalTabs")
         terminalPermissions = [:]
+        topics = [:]
         if enabled { Task { await refreshTerminalPermissions(prompting: true) } }
     }
 
-    /// `prompting` lets macOS ask, so only a click in Settings may set it.
+    /// `prompting` lets macOS ask, so only a click may set it.
     func refreshTerminalPermissions(prompting: Bool = false) async {
         guard knowsTerminalTabs else { return }
         let permissions = await readTerminalPermissions(prompting)
@@ -836,11 +855,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         guard let activate = activation(appID) else { return false }
         if let notice, notices.current?.badgeID == notice.badgeID { dismissNotice() }
         if isExpanded { toggle() }
-        guard knowsTerminalTabs, let tab = TerminalTab(appID: appID, tty: tty) else { return activate() }
+        // Whoever never chose is asked by macOS on the first click; whoever turned it off is not.
+        let isFirst = !knowsTerminalTabs && defaults.object(forKey: "notifications.terminalTabs") == nil
+        guard knowsTerminalTabs || isFirst, let tab = TerminalTab(appID: appID, tty: tty) else { return activate() }
+        if isFirst {
+            knowsTerminalTabs = true
+            defaults.set(true, forKey: "notifications.terminalTabs")
+        }
         // The tab first, so the one that was selected before does not flash by.
-        Task { [showTab] in
+        Task { [askForTerminal, showTab] in
+            await askForTerminal(tab.app)
             _ = await showTab(tab)
             _ = activate()
+            if isFirst { (Array(agentSessions.keys) + restingAgents.map(\.id)).forEach(readTopic) }
         }
         return true
     }
@@ -1149,6 +1176,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if let session = info["session"], !session.isEmpty, session.utf8.count <= 256 {
             let key = source.rawValue + ":" + session, now = turnClock()
             keepingStep { takeTurnEvent(info, kind: rawKind, source: source, key: key, project: project, appID: appID, tty: tty, now: now) }
+            if rawKind == "UserPromptSubmit" || rawKind == "Stop" { readTopic(key) }
+            if rawKind == "SessionEnd", topics[key] != nil { topics[key] = nil }
             // Any later event from the session means the approval was answered or is no longer needed,
             // unless a subagent still at work asked, whether the notch or the agent's own window has the question.
             if rawKind == "PermissionRequest" {

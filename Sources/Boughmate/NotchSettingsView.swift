@@ -1062,7 +1062,7 @@ private struct TerminalTabsRow: View {
             Toggle(isOn: Binding(get: { controller.knowsTerminalTabs }, set: controller.setKnowsTerminalTabs)) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(language.text("認得終端機分頁"))
-                    Text(language.text("點通知或動物時直接跳到助理的分頁，正在看那個分頁時不提醒。支援 Ghostty、終端機和 iTerm2，需要 macOS 授權。"))
+                    Text(language.text("點通知或動物時跳到助理的分頁，並顯示分頁標題；正在看時不提醒。支援 Ghostty、終端機和 iTerm2，需要 macOS 授權。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

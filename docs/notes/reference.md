@@ -130,7 +130,7 @@ Codex 事件沒有 `turn_id` 會被丟掉，但命令照樣印出 `{}`。
 | `codex.usage.refreshMinutes` | Codex 額度更新間隔 |
 | `notifications.codex`、`notifications.claude` | 通知來源開關 |
 | `notifications.agentActivity` | 冒險頁顯示工作內容，預設開 |
-| `notifications.terminalTabs` | 認得終端機分頁，預設關 |
+| `notifications.terminalTabs` | 認得終端機分頁；沒設定過時，第一次點動物或通知會打開 |
 | `quest.wins` | 每個專案做完的輪數，鍵是專案名稱的雜湊值 |
 | `quest.log` | 最近一週的冒險日誌，含專案名稱，以及每個專案和每一天的工作與等待時間 |
 | `notifications.lastEvent.<來源>` | 該來源最後一次 hook 事件的時間 |

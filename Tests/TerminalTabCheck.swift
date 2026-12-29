@@ -11,6 +11,7 @@ enum TerminalTabCheck {
         await checkNotices()
         await checkClicks()
         await checkPermission()
+        await checkTopics()
         print("Terminal tab checks passed")
     }
 
@@ -126,6 +127,8 @@ enum TerminalTabCheck {
             controller.isTabInFront = { _ in asked.add(); return false }
             controller.showTab = { _ in asked.add(); return false }
             controller.readTerminalPermissions = { _ in asked.add(); return [:] }
+            controller.askForTerminal = { _ in }
+            controller.readTabTitle = { _ in nil }
         }
 
         func close() { defaults.removePersistentDomain(forName: suite) }
@@ -327,7 +330,51 @@ enum TerminalTabCheck {
         precondition(off.asked.count == 0)
     }
 
-    /// Only turning it on, or asking again in Settings, lets macOS ask.
+    /// The name an animal has: what its tab is about, once the terminal may be asked.
+    @MainActor
+    private static func checkTopics() async {
+        for (title, topic) in [("✳ Fix the login", "Fix the login"), ("⠂ 動物攻擊外觀異常", "動物攻擊外觀異常"), ("◐ (draft) notes", "(draft) notes"),
+                               ("✳ Claude Code", nil), ("site", nil), ("~/site", nil), ("/tmp", nil), ("✳ ", nil), ("", nil)] as [(String, String?)] {
+            precondition(TerminalTab.topic(title, project: "Site") == topic, title)
+        }
+        let ghosttyTab = TerminalTab(appID: ghostty, tty: "/dev/ttys002")!, iTermTab = TerminalTab(appID: TerminalTab.App.iTerm.rawValue, tty: "/dev/ttys002")!
+        precondition(ghosttyTab.title { _ in NSAppleEventDescriptor(string: "a") } == "a" && ghosttyTab.title { _ in nil } == nil)
+        var answers = [list([list([texts("/dev/ttys002")])]), NSAppleEventDescriptor(string: "b")]
+        precondition(iTermTab.title { _ in answers.removeFirst() } == "b")
+
+        // Never chosen: the first click asks macOS once, goes to the tab and learns the names.
+        let notch = Notch(), controller = notch.controller
+        defer { notch.close() }
+        controller.setKnowsTerminalTabs(false)
+        notch.defaults.removeObject(forKey: "notifications.terminalTabs")
+        let prompts = Counter(), reads = Counter(), shown = Counter()
+        controller.askForTerminal = { app in precondition(app == .ghostty); prompts.add() }
+        controller.readTabTitle = { _ in reads.add(); return "✳ Fix the login" }
+        controller.showTab = { _ in shown.add(); return true }
+        controller.handleAgentEvent(notch.event("UserPromptSubmit", "a"))
+        await pause(0.05)
+        precondition(reads.count == 0 && controller.topics.isEmpty, "nothing is asked before the click")
+        precondition(controller.switchToAgent(appID: ghostty, tty: "/dev/ttys002"))
+        await until { notch.activated == [ghostty] && controller.topics == ["claude:a": "Fix the login"] }
+        precondition(prompts.count == 1 && shown.count == 1 && controller.knowsTerminalTabs)
+        precondition(controller.name(of: controller.agentSessions["claude:a"]!) == "Fix the login")
+
+        // The turn's end reads it again, the steps between do not, and it goes with the session.
+        let before = reads.count
+        controller.receiveReport(AgentReport(session: "claude:a", step: .using(AgentActivity(kind: .edit, object: "a.swift")!, helper: nil)))
+        await pause(0.05)
+        precondition(reads.count == before)
+        controller.readTabTitle = { _ in "Ship it" }
+        notch.reply("a")
+        await until { controller.topics == ["claude:a": "Ship it"] }
+        controller.handleAgentEvent(notch.event("SessionEnd", "a"))
+        precondition(controller.topics.isEmpty)
+        controller.setKnowsTerminalTabs(false)
+        precondition(controller.switchToAgent(appID: ghostty, tty: "/dev/ttys002") && prompts.count == 1 && !controller.knowsTerminalTabs,
+                     "turned off, a click does not turn it on again")
+    }
+
+    /// Only a click lets macOS ask.
     @MainActor
     private static func checkPermission() async {
         let notch = Notch(isOn: false), controller = notch.controller
