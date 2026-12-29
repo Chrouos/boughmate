@@ -532,7 +532,7 @@ struct NotchQuestView: View {
                     ForEach(QuestLayout.ordered(controller.agentSessions.values)) { session in
                         Button { controller.switchToAgent(appID: session.appID, tty: session.tty) } label: {
                             HStack(spacing: 8) {
-                                animal(session, size: 38)
+                                animal(session, size: 40)
                                 VStack(alignment: .leading, spacing: 1) {
                                     name(session, detail: session.helpers.isEmpty ? nil : "+\(session.helpers.count)")
                                     Text(verbatim: controller.agentDoing(session))
@@ -813,7 +813,7 @@ struct QuestSprite: View {
         Group {
             if let pet = controller.petCatalog.pets.first(where: { $0.id == animal }) {
                 PetArtwork(pet: pet, pose: standing(pet), animates: !isBadge && !holdsStill && controller.animatesAgents,
-                           tint: tint ?? Self.coat(animal), stands: !isBadge)
+                           tint: tint ?? Self.coat(animal), stands: !isBadge, isColored: !isBadge && tint == nil)
             }
         }
         .frame(width: size, height: size)

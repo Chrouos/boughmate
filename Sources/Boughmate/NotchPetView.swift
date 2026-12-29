@@ -70,19 +70,22 @@ struct PetArtwork: View {
     var tint = Color.white
     /// Fills the frame and stands on its bottom edge, for a pet in a scene instead of a badge.
     var stands = false
+    /// In the pet's own colours, if it has any, instead of the tint.
+    var isColored = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
     // Spelled out for the CI toolchain, like the other views with private state.
     init(pet: NotchPetDefinition, pose: NotchPetPose, animates: Bool = true, startsAt: Date? = nil,
-         tint: Color = .white, stands: Bool = false) {
+         tint: Color = .white, stands: Bool = false, isColored: Bool = false) {
         self.pet = pet
         self.pose = pose
         self.animates = animates
         self.startsAt = startsAt
         self.tint = tint
         self.stands = stands
+        self.isColored = isColored
     }
 
     var body: some View {
@@ -102,24 +105,27 @@ struct PetArtwork: View {
                 abs(Int(date.timeIntervalSinceReferenceDate / interval) % motion.frames.count)
             }
             Canvas { drawing, size in
-                guard let place = PetPlacement(pet, pose: pose, frame: frame, in: size, stands: stands) else { return }
                 let scale = max(displayScale, 1)
+                guard let place = PetPlacement(pet, pose: pose, frame: frame, in: size, stands: stands, scale: scale) else { return }
                 func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
-                var pixels = Path()
-                for (y, row) in motion.frames[frame].enumerated() {
+                let colors = isColored ? motion.colors : nil
+                var pixels: [Character: Path] = [:]
+                for (y, row) in (colors ?? motion.frames)[frame].enumerated() {
                     let minY = snap(place.top + CGFloat(y) * place.unit), maxY = snap(place.top + CGFloat(y + 1) * place.unit)
-                    var runStart: Int?
-                    for (x, pixel) in (row + ".").enumerated() {
-                        if pixel == "#" {
-                            if runStart == nil { runStart = x }
-                        } else if let start = runStart {
+                    var start = 0, run: Character = "."
+                    for (x, pixel) in (row + ".").enumerated() where pixel != run {
+                        if run != "." {
                             let minX = snap(place.left + CGFloat(start) * place.unit), maxX = snap(place.left + CGFloat(x) * place.unit)
-                            pixels.addRect(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
-                            runStart = nil
+                            pixels[run, default: Path()].addRect(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
                         }
+                        start = x
+                        run = pixel
                     }
                 }
-                drawing.fill(pixels, with: .color(tint), style: FillStyle(antialiased: false))
+                for (letter, path) in pixels {
+                    let color = colors == nil ? tint : pet.palette[letter] ?? tint
+                    drawing.fill(path, with: .color(color), style: FillStyle(antialiased: false))
+                }
             }
         }
     }
@@ -128,16 +134,24 @@ struct PetArtwork: View {
 /// Where the pixels of a frame go: from the left and the top of the badge, or on the ground of a scene.
 struct PetPlacement: Equatable {
     /// How large a pixel is. Every pose shares one scale from the union of all poses, so the pet keeps its
-    /// size between them. It is continuous to stay proportional to the badge; snapping each edge to device
+    /// size between them. In a badge it is continuous to stay proportional to the badge; snapping each edge to device
     /// pixels keeps the sprite crisp without stepping all of it in half-point jumps.
     let unit: CGFloat
     let left: CGFloat
     let top: CGFloat
 
-    init?(_ pet: NotchPetDefinition, pose: NotchPetPose, frame: Int, in size: CGSize, stands: Bool = false) {
+    /// Every art pixel as many device pixels wide as the next, when that hardly changes the pet's size.
+    /// On a coarse display a small pet would shrink too much, so it keeps its size instead.
+    static func evenUnit(_ unit: CGFloat, scale: CGFloat) -> CGFloat {
+        let even = (unit * scale).rounded() / scale
+        return abs(even - unit) <= unit * 0.12 ? even : unit
+    }
+
+    init?(_ pet: NotchPetDefinition, pose: NotchPetPose, frame: Int, in size: CGSize, stands: Bool = false, scale: CGFloat = 1) {
         let shared = pet.artworkBounds
         guard let motion = pet.motion(pose), motion.frames.indices.contains(frame), !shared.isNull, !motion.artworkBounds.isNull else { return nil }
-        let unit = min(size.width, size.height) * (stands ? 1 : 0.8) / max(shared.width, shared.height)
+        let fitted = min(size.width, size.height) * (stands ? 1 : 0.8) / max(shared.width, shared.height)
+        let unit = stands ? Self.evenUnit(fitted, scale: scale) : fitted
         guard unit > 0 else { return nil }
         let margin = 0.06
         // Centre the body, so no pose sits off-centre, then nudge it only as far as needed to keep the

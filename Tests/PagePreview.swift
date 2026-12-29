@@ -79,6 +79,11 @@ enum PagePreview {
         // The agents page first: nobody, then one, four and ten agents, with requests short and long.
         controller.readHookState = { $0 == .codex ? .outdated : .installed }
         controller.refreshHookStates()
+        // Every animal faces its foe, which stands on the right.
+        let heroes = HStack(spacing: 14) {
+            ForEach(QuestAnimal.all, id: \.self) { QuestSprite(controller: controller, animal: $0, pose: .walk, size: 42) }
+        }
+        try await write(heroes.padding(9).background(.black), size: CGSize(width: 540, height: 60), to: output.appendingPathComponent("animals.png"))
         try await page(.agents, "agents-empty.png")
         controller.approvalHookWaits = { _ in true }
         controller.claudeNoticesEnabled = true
