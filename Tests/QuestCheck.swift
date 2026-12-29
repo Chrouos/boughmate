@@ -22,6 +22,7 @@ enum QuestCheck {
         winsWithoutAFoe()
         await winsEnd()
         words()
+        stamina()
         bed()
         await departures()
         turningPoints()
@@ -954,6 +955,35 @@ enum QuestCheck {
         precondition(left.map { $0.wins.map(\.id) } == [[]], "both stay until neither celebrates")
         precondition(left.first!.at >= first.ends)
         precondition(controller.wins.isEmpty && controller.sleeper?.id == "claude:b")
+    }
+
+    /// Only what Claude Code reports is shown: nothing for Codex, nothing while nobody knows, and nothing once the session closed.
+    @MainActor
+    private static func stamina() {
+        func info(_ json: String) -> [String: String]? { ClaudeUsage.context(in: Data(json.utf8)) }
+        precondition(info(#"{"session_id":"api","context_window":{"used_percentage":81.6}}"#) == ["session": "api", "left": "18"])
+        precondition(info(#"{"session_id":"api","context_window":{"used_percentage":130}}"#)?["left"] == "0")
+        precondition(info(#"{"session_id":"api","context_window":{"used_percentage":null}}"#) == ["session": "api"])
+        precondition(info(#"{"session_id":"api"}"#) == nil && info(#"{"context_window":{"used_percentage":5}}"#) == nil && info("x") == nil)
+
+        let quest = Quest(saved: [:]), controller = quest.controller
+        defer { quest.forget() }
+        controller.settingsLanguage = .traditionalChinese
+        quest.send("UserPromptSubmit", "api")
+        let words = { controller.describe(controller.agentSessions["claude:api"]!, won: false) }
+        precondition(!words().contains("對話空間"))
+        controller.noteContext(["session": "api", "left": "18"])
+        precondition(words().contains("對話空間剩 18%"))
+        controller.noteContext(["session": "api", "left": "400"])
+        precondition(controller.contextLeft.isEmpty, "a number that makes no sense is not shown")
+        controller.noteContext(["session": "api", "left": "18"])
+        controller.noteContext(["session": "api"])
+        precondition(controller.contextLeft.isEmpty, "right after it was compacted nobody knows")
+        controller.noteContext(["session": "api", "left": "95"])
+        quest.send("SessionEnd", "api")
+        precondition(controller.contextLeft.isEmpty)
+        for index in 0..<100 { controller.noteContext(["session": "gone\(index)", "left": "50"]) }
+        precondition(controller.contextLeft.count <= 65)
     }
 
     /// Who finished and reached a level is said wherever the picture shows it, and never of someone else.

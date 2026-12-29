@@ -676,6 +676,8 @@ enum PagePreview {
                 controller.receiveReport(AgentReport(session: key, step: .using(
                     AgentActivity(kind: .search, object: "SaveSlot")!, helper: "h\(helper)")))
             }
+            // Codex does not say how much room is left.
+            if source == .claude { controller.noteContext(["session": session, "left": "\([72, 0, 9, 0, 46, 17, 0, 100, 0][index])"]) }
             guard index == 1 else { continue }
             controller.receiveApproval(ApprovalServer.Incoming(
                 connection: 100 + index, info: ["kind": "PermissionRequest", "source": source.rawValue, "session": session,

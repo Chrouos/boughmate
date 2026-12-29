@@ -302,6 +302,13 @@ struct NotchQuestView: View {
             } else if win == nil, isHere, session.activity?.kind == .message, place.role == .solo {
                 plane.position(x: place.x + place.size / 2 + 4, y: place.y - place.size - 4)
             }
+            // At its feet, where no name of the row behind reaches. The turn is over once it celebrates.
+            if win == nil, let left = controller.contextLeft[session.id] {
+                StaminaBar(left: left, moves: moves)
+                    .opacity(isHere ? 1 : 0)
+                    .position(x: place.x, y: place.y + 2)
+                    .allowsHitTesting(false)
+            }
             name(session, win: win, detail: win == nil ? detail(session, at: place) : detail(session, won: true))
                 .frame(maxWidth: place.room)
                 .fixedSize(horizontal: false, vertical: true)
@@ -512,7 +519,7 @@ struct NotchQuestView: View {
     }
 
     private func restTitle(_ session: AgentSession) -> String {
-        [controller.topics[session.id], session.title, language.text("做完了，在休息"), session.levelText(in: language), controller.levelProgress(of: session.project)]
+        [controller.topics[session.id], session.title, language.text("做完了，在休息"), controller.contextWords(session.id), session.levelText(in: language), controller.levelProgress(of: session.project)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -565,7 +572,8 @@ struct NotchQuestView: View {
     private func says(_ session: AgentSession, timed: Bool) -> String {
         let doing = controller.agentDoing(session)
         guard timed else { return doing }
-        return [controller.topics[session.id].map { _ in session.title }, doing, AgentSession.elapsed(since: session.started, now: .now, language: language), controller.levelProgress(of: session.project)]
+        return [controller.topics[session.id].map { _ in session.title }, doing, AgentSession.elapsed(since: session.started, now: .now, language: language),
+                controller.contextWords(session.id), controller.levelProgress(of: session.project)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -595,6 +603,9 @@ struct NotchQuestView: View {
                         Button { controller.switchToAgent(appID: session.appID, tty: session.tty) } label: {
                             HStack(spacing: 8) {
                                 animal(session, size: 40)
+                                    .overlay(alignment: .bottom) {
+                                        if let left = controller.contextLeft[session.id] { StaminaBar(left: left, moves: moves) }
+                                    }
                                 VStack(alignment: .leading, spacing: 1) {
                                     name(session, detail: session.helpers.isEmpty ? nil : "+\(session.helpers.count)")
                                     Text(verbatim: controller.agentDoing(session))
@@ -839,6 +850,28 @@ struct NotchQuestView: View {
     }
 }
 
+/// How much room the conversation has left, at the animal's feet. It fills again once Claude Code
+/// has compacted the conversation, and turns yellow and red where a quota does.
+private struct StaminaBar: View {
+    static let width: CGFloat = 34
+    let left: Int
+    let moves: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 1)
+            .fill(.black.opacity(0.7))
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(StatusTone.codex(Double(100 - left)).tint)
+                    .frame(width: max(1, (Self.width - 2) * CGFloat(left) / 100))
+                    .padding(1)
+            }
+            .frame(width: Self.width, height: 5)
+            .animation(moves ? .easeOut(duration: 0.4) : nil, value: left)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Reads an agent out in full, since the field shows only its name and an icon.
 private struct AgentDescription: ViewModifier {
     @ObservedObject var controller: NotchController
@@ -1051,11 +1084,15 @@ extension NotchController {
         finishedTurns(of: project).map { settingsLanguage.format(isShort ? "再 %d 輪" : "再 %d 輪升級", QuestLevel.turnsLeft(wins: $0)) }
     }
 
+    func contextWords(_ id: String) -> String? {
+        contextLeft[id].map { settingsLanguage.format("對話空間剩 %d%%", $0) }
+    }
+
     /// What an animal on the page is called aloud.
     func describe(_ session: AgentSession, won: Bool) -> String {
         let language = settingsLanguage
         return [topics[session.id], session.title, session.source.fullName, won ? language.text("做完了") : agentDoing(session),
-                AgentSession.elapsed(since: session.started, now: .now, language: language),
+                AgentSession.elapsed(since: session.started, now: .now, language: language), contextWords(session.id),
                 session.levelText(in: language), levelProgress(of: session.project),
                 session.helpers.isEmpty ? nil : language.format("%d 隻一起做", session.helpers.count + 1)]
             .compactMap { $0 }.joined(separator: " · ")

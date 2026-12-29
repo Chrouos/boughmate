@@ -671,3 +671,4 @@
 "搜尋網路" = "Search the web";
 "完整指令，共 %@ 行" = "Full command, %@ lines";
 "完整指令" = "Full command";
+"對話空間剩 %d%%" = "Conversation space left: %d%%";

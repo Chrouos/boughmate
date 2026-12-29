@@ -251,12 +251,31 @@ enum ClaudeUsage {
         return current
     }
 
+    static let contextReported = Notification.Name("local.boughmate.claude.context")
+
+    /// How much room a session has before Claude Code compacts it, in percent. `left` is missing while
+    /// nobody knows, as right after it was compacted. Nil when the payload says nothing about it.
+    static func context(in input: Data) -> [String: String]? {
+        guard let status = try? JSONSerialization.jsonObject(with: input) as? [String: Any],
+              let session = status["session_id"] as? String, !session.isEmpty,
+              let window = status["context_window"] as? [String: Any] else { return nil }
+        var info = ["session": session]
+        if let used = window["used_percentage"] as? Double, used.isFinite {
+            info["left"] = String(Int((100 - min(100, max(0, used))).rounded()))
+        }
+        return info
+    }
+
     /// Runs as Claude Code's status line command. With a chained status line, that command's output
     /// and exit status are Claude Code's; otherwise Boughmate always prints a line, so the status line
     /// never goes blank when a reply carries no limits or the cache cannot be written.
     static func runStatusLine(input: Data, chained: String? = nil) {
         let usage = record(input) {
             DistributedNotificationCenter.default().postNotificationName(updated, object: nil, deliverImmediately: true)
+        }
+        if let context = context(in: input) {
+            DistributedNotificationCenter.default().postNotificationName(contextReported, object: nil, userInfo: context,
+                                                                         deliverImmediately: true)
         }
         if let chained, let status = runChained(chained, input: input) { exit(status) }
         print(statusLine(for: usage))
