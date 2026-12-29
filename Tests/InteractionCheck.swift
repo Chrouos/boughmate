@@ -725,6 +725,12 @@ enum InteractionCheck {
         let agentsHeight = { controller.cameraInset + NotchView.headerHeight + NotchQuestView.contentHeight(controller) }
         check(controller.shapeSize.height == agentsHeight(), "the quest page opens at its field's height")
         let listedHeight = controller.shapeSize.height
+        controller.showsQuestLog = true
+        check(controller.questLog.shown() != nil && controller.shapeSize.height == agentsHeight() && controller.shapeSize.height > listedHeight,
+              "the week's log opens below the field while an agent works")
+        controller.selectedTab = .home
+        check(!controller.showsQuestLog, "leaving the page closes the log")
+        controller.selectedTab = .agents
         NotchNotice.postEvent(from: .codex, input: Data(#"{"hook_event_name":"Interrupt","session_id":"away"}"#.utf8))
         for _ in 0..<200 where controller.agentSessions["codex:away"] != nil {
             try? await Task.sleep(for: .milliseconds(25))

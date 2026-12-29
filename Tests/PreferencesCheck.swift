@@ -297,6 +297,20 @@ enum PreferencesCheck {
         petSettings.reloadPets(from: petDirectory)
         precondition(petSettings.selectedPet?.id == "snowSparrow" && petSettings.selectedPetID == "dog" &&
                      !petSettings.petEnabled && petSettings.automaticNoticeBanner)
+        // Every built-in animal is coloured in every motion and keeps the outline it has without colours.
+        for pet in fallback.petCatalog.pets where QuestAnimal.all.contains(pet.id) {
+            for pose in pet.poses {
+                let motion = pet.motion(pose)!
+                precondition(motion.colors != nil, "\(pet.id) has colours for \(pose)")
+                for (frame, colors) in zip(motion.frames, motion.colors!) {
+                    precondition(zip(frame.joined(), colors.joined()).allSatisfy { $0 != "#" || $1 != "." }, "\(pet.id) \(pose)")
+                }
+            }
+        }
+        // Even pixels when the pet keeps its size; on a coarse display a small one stays as it was.
+        precondition(PetPlacement.evenUnit(2.1, scale: 2) == 2 && PetPlacement.evenUnit(1.4, scale: 2) == 1.5 &&
+                     PetPlacement.evenUnit(1.3, scale: 1) == 1.3)
+
         // Adding a pet copies it in as <id>.json, replaces an older copy, and switches to it.
         let addDirectory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: addDirectory) }
@@ -365,6 +379,15 @@ enum PreferencesCheck {
         petSettings.reloadPets(from: petDirectory)
         precondition(petSettings.petCatalog.problems["walkless.json"] == .missingMotion("walk"))
         try FileManager.default.removeItem(at: petDirectory.appending(path: "walkless.json"))
+        for (name, change, problem) in [("bad-palette", ("#F4F7FD", "white"), NotchPetProblem.palette),
+                                        ("bad-colors", ("\"w\": \"#F4F7FD\"", "\"q\": \"#F4F7FD\""), .colors("sleep"))] {
+            let file = petDirectory.appending(path: name + ".json")
+            let text = example.replacingOccurrences(of: "my-sparrow", with: name).replacingOccurrences(of: change.0, with: change.1)
+            try text.write(to: file, atomically: true, encoding: .utf8)
+            petSettings.reloadPets(from: petDirectory)
+            precondition(petSettings.petCatalog.problems[name + ".json"] == problem, name)
+            try FileManager.default.removeItem(at: file)
+        }
         petSettings.selectedPetID = "my-sparrow"
         precondition(petSettings.selectedPet?.name == "我的雪雀")
         precondition(petSettings.selectedPet?.motion(.walk)?.frames.count == 4)

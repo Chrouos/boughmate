@@ -29,9 +29,11 @@ struct CompactBattleLayout: Equatable {
     static func showsLevel(height: CGFloat) -> Bool { height >= 26 }
     static func showsText(height: CGFloat) -> Bool { height >= 14 }
 
-    /// Points for each pixel, in half points so the art stays crisp.
+    /// Points for each pixel, in half points so the art stays crisp. Its pixels stay near the size of
+    /// the animal's, so a small monster does not tower over it.
     static func unit(height: CGFloat, rows: Int, columns: Int) -> CGFloat {
-        let room = min((animalSize(height: height) - 1) / CGFloat(rows), fightWidth(height: height) / CGFloat(columns))
+        let size = animalSize(height: height)
+        let room = min((size - 1) / CGFloat(rows), fightWidth(height: height) / CGFloat(columns), size / 16)
         return max(0.5, (room * 2).rounded(.down) / 2)
     }
 }

@@ -1,10 +1,12 @@
-import Foundation
+import SwiftUI
 
 struct NotchPetDefinition: Decodable, Identifiable {
     struct Motion: Decodable {
         let label: String?
         let frameMilliseconds: Int?
         let frames: [[String]]
+        /// The same frames in colour, each pixel a letter of the pet's palette. `frames` stays the outline.
+        let colors: [[String]]?
         let artworkBounds: CGRect
         /// Pixels drawn in at least half the frames: the pet's body, without effects such as
         /// sleeping "z"s that drift through only a few frames.
@@ -22,13 +24,14 @@ struct NotchPetDefinition: Decodable, Identifiable {
         /// Every frame once.
         func duration(for pose: NotchPetPose) -> TimeInterval { Double(frames.count) * interval(for: pose) }
 
-        private enum CodingKeys: String, CodingKey { case label, frameMilliseconds, frames }
+        private enum CodingKeys: String, CodingKey { case label, frameMilliseconds, frames, colors }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             label = try values.decodeIfPresent(String.self, forKey: .label)
             frameMilliseconds = try values.decodeIfPresent(Int.self, forKey: .frameMilliseconds)
             frames = try values.decode([[String]].self, forKey: .frames)
+            colors = try values.decodeIfPresent([[String]].self, forKey: .colors)
             var bounds = CGRect.null
             var counts: [Int: Int] = [:]
             for frame in frames {
@@ -52,6 +55,8 @@ struct NotchPetDefinition: Decodable, Identifiable {
     let id: String
     let name: String
     let size: Int
+    /// The colours behind the letters in a motion's `colors`.
+    let palette: [Character: Color]
     private let motions: [String: Motion]
     /// Union of every pose's drawn pixels, so all poses share one scale and anchor.
     let artworkBounds: CGRect
@@ -62,6 +67,12 @@ struct NotchPetDefinition: Decodable, Identifiable {
         id = try values.decode(String.self, forKey: .id)
         name = try values.decode(String.self, forKey: .name)
         size = try values.decode(Int.self, forKey: .size)
+        let hexes = try values.decodeIfPresent([String: String].self, forKey: .palette) ?? [:]
+        palette = try hexes.reduce(into: [:]) { palette, entry in
+            guard entry.key.utf8.count == 1, let letter = entry.key.first, letter.isLetter,
+                  let color = Self.color(entry.value) else { throw NotchPetProblem.palette }
+            palette[letter] = color
+        }
         motions = try values.decode([String: Motion].self, forKey: .motions)
         artworkBounds = motions.values.reduce(CGRect.null) { $0.union($1.artworkBounds) }
         let validID = !id.isEmpty && id.utf8.count <= 64 && id.utf8.allSatisfy {
@@ -87,10 +98,23 @@ struct NotchPetDefinition: Decodable, Identifiable {
                     row.utf8.count == size && row.utf8.allSatisfy { $0 == 35 || $0 == 46 }
                 }
             }) else { throw NotchPetProblem.grid(pose.rawValue, size) }
+            guard let colors = motion.colors else { continue }
+            guard colors.count == motion.frames.count, colors.allSatisfy({ frame in
+                frame.count == size && frame.allSatisfy { row in
+                    row.count == size && row.allSatisfy { $0 == "." || palette[$0] != nil }
+                }
+            }) else { throw NotchPetProblem.colors(pose.rawValue) }
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case version, id, name, size, motions }
+    private enum CodingKeys: String, CodingKey { case version, id, name, size, palette, motions }
+
+    /// Reads "#RRGGBB".
+    private static func color(_ hex: String) -> Color? {
+        guard hex.utf8.count == 7, hex.hasPrefix("#"), hex.dropFirst().allSatisfy(\.isHexDigit),
+              let value = Int(hex.dropFirst(), radix: 16) else { return nil }
+        return Color(red: Double(value >> 16) / 255, green: Double(value >> 8 & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
+    }
 
     var poses: [NotchPetPose] { NotchPetPose.allCases.filter { motion($0) != nil } }
 
@@ -101,12 +125,13 @@ struct NotchPetDefinition: Decodable, Identifiable {
 
 /// Why a pet file was not loaded, worded so its author can fix the file.
 enum NotchPetProblem: Error, Equatable {
-    case tooLarge, unreadable, metadata, duplicateID
+    case tooLarge, unreadable, metadata, duplicateID, palette
     case missingMotion(String)
     case frameCount(String)
     case frameInterval(String, Int)
     case labelLength(String)
     case grid(String, Int)
+    case colors(String)
 
     func message(in language: SettingsLanguage) -> String {
         switch self {
@@ -114,6 +139,8 @@ enum NotchPetProblem: Error, Equatable {
         case .unreadable: language.text("不是有效的 JSON，或缺少必要欄位")
         case .metadata: language.text("version、id、name 或 size 不符合規格")
         case .duplicateID: language.text("id 與先載入的角色重複")
+        case .palette: language.text("palette 每個顏色需為一個英文字母對應 #RRGGBB")
+        case .colors(let pose): language.format("%@ 動作的 colors 需和 frames 一樣大，並只用 palette 裡的字母", pose)
         case .missingMotion(let pose): language.format("缺少 %@ 動作", pose)
         case .frameCount(let pose): language.format("%@ 動作需有 1 到 16 格", pose)
         case .frameInterval(let pose, let milliseconds):
