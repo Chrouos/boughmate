@@ -28,7 +28,10 @@ enum PetImages {
                                to: output.appendingPathComponent("\(pet.id)-\(pose.rawValue).gif"))
             }
             if pet.id == "snowSparrow", let motion = pet.motion(.idle), let colors = motion.colors?.first, let frame = motion.frames.first {
-                try writePNG(diagram(frame: frame, colors: colors, pet: pet), to: output.appendingPathComponent("frames-and-colors.png"))
+                for (name, titles) in [("frames-and-colors", ["frames：畫形狀", "colors：填顏色代號", "畫出來的樣子"]),
+                                       ("frames-and-colors-en", ["frames: the shape", "colors: a key per pixel", "The result"])] {
+                    try writePNG(diagram(frame: frame, colors: colors, titles: titles, pet: pet), to: output.appendingPathComponent(name + ".png"))
+                }
             }
         }
         print("wrote \(try FileManager.default.contentsOfDirectory(atPath: output.path).count) pictures of pets")
@@ -59,7 +62,7 @@ enum PetImages {
 
     /// The same frame three times: its shape, the letter in every pixel, and what those draw.
     @MainActor
-    private static func diagram(frame: [String], colors: [String], pet: NotchPetDefinition) -> CGImage {
+    private static func diagram(frame: [String], colors: [String], titles: [String], pet: NotchPetDefinition) -> CGImage {
         let cell = 30, gap = 40, top = 64, edge = 24
         let drawn = colors.enumerated().flatMap { y, row in row.enumerated().filter { $0.element != "." }.map { (x: $0.offset, y: y) } }
         let left = drawn.map(\.x).min()!, right = drawn.map(\.x).max()!, first = drawn.map(\.y).min()!, last = drawn.map(\.y).max()!
@@ -73,7 +76,7 @@ enum PetImages {
             let size = line.size()
             line.draw(at: CGPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2))
         }
-        for (index, title) in ["frames：畫形狀", "colors：填顏色代號", "畫出來的樣子"].enumerated() {
+        for (index, title) in titles.enumerated() {
             let x0 = CGFloat(edge) + CGFloat(index) * (panel.width + CGFloat(gap))
             write(title, font: .systemFont(ofSize: 24, weight: .semibold), color: .white, centredIn: CGRect(x: x0, y: 0, width: panel.width, height: CGFloat(top)))
             for y in first...last {

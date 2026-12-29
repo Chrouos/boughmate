@@ -76,13 +76,13 @@ The linked guides are in Traditional Chinese.
 
 ### AI agents
 
-Boughmate works with Codex and Claude Code. Follow the [setup guide](docs/module/ai.md) to connect them.
+Boughmate works with Codex and Claude Code. Follow the [setup guide](docs/module/en/ai.md) to connect them.
 
 | Feature | What you can do |
 | --- | --- |
-| [AI Usage](docs/module/ai.md) | See the limits you have left and when they reset |
-| [Approvals](docs/module/ai.md#在瀏海批准或拒絕) | Allow or deny requests in the notch, and answer Claude Code's questions and plans |
-| [Quest](docs/module/quest.md) | See each agent as an animal, and click it to go to the agent |
+| [AI Usage](docs/module/en/ai.md) | See the limits you have left and when they reset |
+| [Approvals](docs/module/en/ai.md#approve-or-deny-from-the-notch) | Allow or deny requests in the notch, and answer Claude Code's questions and plans |
+| [Quest](docs/module/en/quest.md) | See each agent as an animal, and click it to go to the agent |
 
 <p align="center">
   <img src="docs/images/quest.png" width="600" alt="Quest: two animals each fight a monster, a yellow one waits for approval, and a party faces a dragon">
@@ -106,7 +106,7 @@ Boughmate works with Codex and Claude Code. Follow the [setup guide](docs/module
 | [Shelf](docs/module/shelf.md) | Drop files on the notch, then drag them somewhere else |
 | [Mirror](docs/module/mirror.md) | Check how you look before a call |
 | Calendar | Get a reminder for the next event, and join the meeting |
-| [Pixel pet](docs/module/pet.md) | Let it carry your notifications, or draw your own |
+| [Pixel pet](docs/module/en/pet.md) | Let it carry your notifications, or draw your own |
 
 You can change the position, size, background, opening gesture, and keyboard shortcut in Settings. External displays work too.
 
@@ -133,7 +133,7 @@ These features need a permission when you use them:
 | Calendar | Calendar | Showing your events |
 | Mirror | Camera | Showing the picture while the page is open. It is never recorded |
 | Fan speed | Administrator password | Setting the speed |
-| [Recognize Terminal Tabs](docs/module/ai.md#認得終端機分頁) | Automation | Going to an agent's tab and reading tab titles, never the contents |
+| [Recognize Terminal Tabs](docs/module/en/ai.md#recognize-terminal-tabs) | Automation | Going to an agent's tab and reading tab titles, never the contents |
 | Esc from another app | Accessibility | Receiving the Esc key. The keyboard shortcut does not need it |
 
 Music info comes from MediaRemote, a private macOS interface that a system update can break.

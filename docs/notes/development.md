@@ -52,7 +52,11 @@
 
 改了內建角色後，執行 `bash Tests/run.sh PetImages`，重新產生 `docs/images/pets/` 的動圖和彩色畫格圖解。
 
-`docs/images/approval-card.png` 是 `BOUGHMATE_PREVIEW_ONLY=approval bash Tests/run.sh PagePreview` 產生的 `card-script-zh-TW.png`。
+`docs/images/approval-card.png` 是 `BOUGHMATE_PREVIEW_ONLY=approval bash Tests/run.sh PagePreview` 產生的 `card-script-zh-TW.png`，`approval-card-en.png` 是同一次產生的 `card-script-en.png`。
+
+## 中英文文件
+
+`ai.md`、`pet.md`、`quest.md` 在 `docs/module/en/` 有英文版。改了其中一種語言，就在同一次提交改另一種。英文介面的用詞以 `Resources/Localization/en.lproj/Localizable.strings` 為準。
 
 ## 不開視窗看畫面
 
