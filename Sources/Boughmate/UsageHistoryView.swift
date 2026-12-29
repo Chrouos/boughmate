@@ -89,6 +89,7 @@ struct UsageCalendar<Heading: View, Beside: View>: View {
     let square: CGFloat
     let tint: Color
     let base: Color
+    let showsMonths: Bool
     let beside: Beside
     let heading: (UsageHistorySummary.Cell?) -> Heading
 
@@ -98,13 +99,14 @@ struct UsageCalendar<Heading: View, Beside: View>: View {
     private var gap: CGFloat { square / 4 }
 
     init(summary: UsageHistorySummary, language: SettingsLanguage, square: CGFloat, tint: Color, base: Color,
-         @ViewBuilder beside: () -> Beside = { EmptyView() },
+         showsMonths: Bool = false, @ViewBuilder beside: () -> Beside = { EmptyView() },
          @ViewBuilder heading: @escaping (UsageHistorySummary.Cell?) -> Heading) {
         self.summary = summary
         self.language = language
         self.square = square
         self.tint = tint
         self.base = base
+        self.showsMonths = showsMonths
         self.beside = beside()
         self.heading = heading
     }
@@ -113,10 +115,33 @@ struct UsageCalendar<Heading: View, Beside: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             heading(hovered)
             HStack(alignment: .top, spacing: 18) {
-                calendar
+                VStack(alignment: .leading, spacing: 4) {
+                    if showsMonths { months }
+                    calendar
+                }
                 beside
             }
         }
+    }
+
+    /// Each month's name over the week it begins in, unless the one before leaves no room.
+    private var months: some View {
+        let starts = summary.weeks.map { $0.compactMap { $0 }.first { Calendar.current.component(.day, from: $0.date) == 1 }?.date }
+        return HStack(spacing: 0) {
+            ForEach(starts.indices, id: \.self) { week in
+                Color.clear
+                    .frame(width: square + gap, height: 12)
+                    .overlay(alignment: .leading) {
+                        if let date = starts[week], week < starts.count - 1 {
+                            Text(verbatim: date.formatted(.dateTime.month(.abbreviated).locale(language.locale)))
+                                .font(.system(size: 10))
+                                .foregroundStyle(base.opacity(0.55))
+                                .fixedSize()
+                        }
+                    }
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     private var calendar: some View {

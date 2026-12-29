@@ -482,7 +482,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         } else if case .plan(let plan) = visiblePendingApproval?.request.form {
             PlanText.height(plan, width: width).clamped(to: 28...300) + PlanText.noteHeight
         } else if let request = visiblePendingApproval?.request {
-            ApprovalRequestText.height(request, width: width).clamped(to: 28...(request.diff == nil ? 170 : 230))
+            ApprovalRequestText.height(request, width: width, language: settingsLanguage).clamped(to: 28...(request.diff == nil ? 170 : 230))
         } else {
             28
         }
@@ -2689,15 +2689,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hoverTask?.cancel()
         if settingsWindow == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 860, height: 600),
-                styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                contentRect: NSRect(x: 0, y: 0, width: 880, height: 640),
+                styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
             window.title = "Boughmate"
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 600, height: 400)
+            window.contentMinSize = NSSize(width: 680, height: 440)
             window.center()
+            // The checks have no bundle, and would leave a preferences file of their own behind.
+            if Bundle.main.bundleIdentifier != nil { window.setFrameAutosaveName("Boughmate.window") }
             // While settings is active, pointer movement reaches the app only through its key window.
             window.acceptsMouseMovedEvents = true
             NotificationCenter.default.addObserver(self, selector: #selector(settingsWillClose(_:)),

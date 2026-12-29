@@ -24,8 +24,9 @@ struct NotchSettingsView: View {
             .frame(width: 176)
             .accessibilityLabel(tr("設定分類"))
 
-            Divider()
-            Group {
+            Divider().ignoresSafeArea()
+            VStack(spacing: 0) {
+                pageHeader(category)
                 switch category {
                 case .overview: OverviewReport(controller: controller)
                 case .usageReport: UsageReportView(controller: controller)
@@ -34,6 +35,7 @@ struct NotchSettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(edges: .top)
         }
         .environment(\.locale, controller.settingsLanguage.locale)
         // Read once each time a report opens, never on a timer.
@@ -44,6 +46,25 @@ struct NotchSettingsView: View {
             if controller.usageHistoryEnabled { await controller.refreshUsageHistory() }
             await quota
         }
+    }
+
+    /// Every page's title, level with the window's buttons. What can be pressed stays below the title
+    /// bar's own strip, which takes clicks to move the window.
+    private func pageHeader(_ category: SettingsCategory) -> some View {
+        HStack {
+            Text(tr(category.title)).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Spacer()
+            if category == .usageReport, controller.usageHistoryEnabled {
+                Button { Task { await controller.refreshUsageHistory() } } label: { Image(systemName: "arrow.clockwise") }
+                    .help(tr("重新讀取用量"))
+                    .accessibilityLabel(tr("重新讀取用量"))
+            }
+        }
+        .frame(height: 28)
+        .padding(.top, 28)
+        .padding(.bottom, 6)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: 860)
     }
 
     private func sidebarRow(_ item: SettingsCategory) -> some View {

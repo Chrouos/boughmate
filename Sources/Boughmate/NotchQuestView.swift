@@ -981,13 +981,17 @@ private struct AgentRequest: View {
     private var text: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
-                (Text(verbatim: project).fontWeight(.bold) + Text(verbatim: " · " + (request.form.map { language.text($0.title) } ?? request.tool)).fontWeight(.semibold))
+                (Text(verbatim: project).fontWeight(.bold) + Text(verbatim: " · " + (request.form.map { language.text($0.title) } ?? request.title(in: language))).fontWeight(.semibold))
                     .foregroundStyle(StatusTone.warning.tint)
                 if let diff = request.diff { DiffCounts(diff: diff).fontWeight(.semibold) }
             }
-            if let detail = request.detail { Text(verbatim: detail).foregroundStyle(.white.opacity(0.7)) }
+            if let detail = request.detail { Text(verbatim: detail).fontWeight(.semibold) }
+            if let effects = RequestEffect.sentence(for: request, in: language) {
+                Text(verbatim: effects).fontWeight(.semibold).foregroundStyle(StatusTone.warning.tint)
+            }
             if !request.summary.isEmpty {
                 Text(verbatim: request.summary).font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(request.detail == nil ? 1 : 0.7))
             }
         }
         .font(.system(size: 11))

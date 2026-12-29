@@ -165,7 +165,7 @@ struct ApprovalCard: View {
                 planNote
             }
         } else {
-            ApprovalRequestText(request: pending.request, tint: tint, scale: scale, onSeenAll: onSeenAll).equatable()
+            ApprovalRequestText(request: pending.request, tint: tint, scale: scale, language: language, onSeenAll: onSeenAll).equatable()
         }
     }
 

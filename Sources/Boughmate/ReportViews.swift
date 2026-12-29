@@ -92,25 +92,18 @@ extension NotchNotice.Source {
 
 // MARK: Shared pieces
 
-/// A report's title over its cards.
-private struct ReportPage<Content: View, Accessory: View>: View {
-    let title: String
-    @ViewBuilder var accessory: Accessory
+/// A report's cards in one column, no wider than is easy to read.
+private struct ReportPage<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text(verbatim: title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    accessory
-                }
-                content
-            }
-            .padding(20)
-            .frame(maxWidth: 820, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 14) { content }
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+                .padding(.bottom, 20)
+                .frame(maxWidth: 860)
+                .frame(maxWidth: .infinity)
         }
     }
 }
@@ -130,26 +123,94 @@ private struct ReportCard<Content: View>: View {
     }
 }
 
+/// One headline number. Given an action it is a button, with a chevron and a highlight to say so.
 private struct ReportFigure: View {
     let title: String
     let value: String
     var detail: String?
+    var icon: String?
+    var tint = Color.accentColor
+    var action: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: title).font(.subheadline).foregroundStyle(.secondary)
-            Text(verbatim: value).font(.system(size: 26, weight: .light).monospacedDigit()).minimumScaleFactor(0.6)
+        if let action {
+            Button(action: action) { card }.buttonStyle(.plain)
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
+        let shape = RoundedRectangle(cornerRadius: 12)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                if let icon {
+                    Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint).accessibilityHidden(true)
+                }
+                Text(verbatim: title).font(.subheadline).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if action != nil {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                }
+            }
+            Text(verbatim: value)
+                .font(.system(size: 26, weight: .light).monospacedDigit())
+                .minimumScaleFactor(0.6)
+                .frame(height: 32)
             Text(verbatim: detail ?? " ").font(.caption).foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: shape)
+        .contentShape(shape)
+        .hoverHighlight(shape, tint: .primary, hover: 0.05, onTop: true, isActive: action != nil)
         .accessibilityElement(children: .combine)
     }
 }
 
-private let figureColumns = [GridItem(.adaptive(minimum: 140), spacing: 12)]
+private let figureColumns = [GridItem(.adaptive(minimum: 148), spacing: 12)]
+
+/// What a page shows when it has nothing yet: why, and the way on.
+private struct ReportEmpty: View {
+    let icon: String
+    let title: String
+    let message: String
+    var button: (title: String, action: () -> Void)?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon).font(.system(size: 34, weight: .light)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(verbatim: title).font(.headline)
+            Text(verbatim: message)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 360)
+            if let button { Button(button.title, action: button.action).controlSize(.large).padding(.top, 4) }
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, minHeight: 240)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// A share of a whole. The system's own bar turns grey whenever the window is not in front.
+private struct ReportMeter: View {
+    let fraction: Double
+    let tint: Color
+
+    var body: some View {
+        Capsule().fill(.quaternary)
+            .overlay(alignment: .leading) {
+                GeometryReader { geometry in
+                    Capsule().fill(tint).frame(width: geometry.size.width * min(max(fraction, 0), 1))
+                }
+            }
+            .frame(height: 6)
+            .accessibilityHidden(true)
+    }
+}
 
 private struct ServiceDot: View {
     let source: NotchNotice.Source
@@ -162,13 +223,12 @@ private struct UsageHistoryOff: View {
 
     var body: some View {
         let language = controller.settingsLanguage
-        ReportCard {
-            Text(verbatim: language.text("每日用量已關閉。"))
-            Button(language.text("開啟每日用量")) {
-                controller.usageHistoryEnabled = true
-                Task { await controller.refreshUsageHistory() }
-            }
-        }
+        ReportEmpty(icon: "chart.line.uptrend.xyaxis", title: language.text("每日用量已關閉。"),
+                    message: language.text("開啟後會從 Claude Code 和 Codex 的對話紀錄加總 token 數量，不保存對話內容。"),
+                    button: (language.text("開啟每日用量"), {
+                        controller.usageHistoryEnabled = true
+                        Task { await controller.refreshUsageHistory() }
+                    }))
     }
 }
 
@@ -184,34 +244,79 @@ struct OverviewReport: View {
         let week = UsageReport(days: controller.usageHistoryDays, period: .week, service: .all, now: now)
         let today = week.rows.first { Calendar.current.isDate($0.date, inSameDayAs: now) }
         let log = controller.questLog.shown(at: now)
-        ReportPage(title: language.text("總覽")) {
-            EmptyView()
-        } content: {
+        ReportPage {
             LazyVGrid(columns: figureColumns, spacing: 12) {
                 if controller.usageHistoryEnabled {
-                    ReportFigure(title: language.text("今天"), value: format.tokens(today?.total ?? 0), detail: "token")
-                    ReportFigure(title: language.text("最近 7 天"), value: format.tokens(week.total), detail: "token")
+                    let usage = { controller.settingsCategory = .usageReport }
+                    let tint = NotchNotice.Source.codex.reportColor
+                    ReportFigure(title: language.text("今天"), value: format.tokens(today?.total ?? 0), detail: "token",
+                                 icon: "sun.max.fill", tint: .orange, action: usage)
+                    ReportFigure(title: language.text("最近 7 天"), value: format.tokens(week.total), detail: "token",
+                                 icon: "calendar", tint: tint, action: usage)
                     ReportFigure(title: language.text("連續使用"),
-                                 value: language.format("%d 天", controller.usageHistorySummary?.streak ?? 0))
+                                 value: language.format("%d 天", controller.usageHistorySummary?.streak ?? 0),
+                                 icon: "flame.fill", tint: .red, action: usage)
                 }
-                ReportFigure(title: language.text(log?.isLast == true ? "上週助理工作時間" : "本週助理工作時間"),
+                ReportFigure(title: language.text(log?.isLast == true ? "上週助理工作" : "本週助理工作"),
                              value: log?.week.time?.workText(in: language) ?? "—",
-                             detail: log.map { language.format("完成 %d 輪", $0.week.wins) })
+                             detail: log.map { language.format("完成 %d 輪", $0.week.wins) } ?? language.text("沒有紀錄"),
+                             icon: "person.2.fill", tint: .blue) { controller.settingsCategory = .agentReport }
             }
             quotas(now: now)
             if !controller.usageHistoryEnabled {
                 UsageHistoryOff(controller: controller)
-            } else if let summary = controller.usageHistorySummary {
+            } else if !controller.usageHistoryDays.isEmpty {
                 ReportCard(title: language.text("每日用量")) {
-                    UsageCalendar(summary: summary, language: language, square: 13, tint: NotchNotice.Source.codex.reportColor,
-                                  base: .primary) { cell in
-                        Text(verbatim: cell.map(format.detail) ?? language.format("%@起", format.date(summary.firstDay)))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                    ViewThatFits(in: .horizontal) {
+                        calendar(weeks: 26, now: now, showsShares: true)
+                        calendar(weeks: 26, now: now)
+                        calendar(weeks: 16, now: now)
                     }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func calendar(weeks: Int, now: Date, showsShares: Bool = false) -> some View {
+        let format = UsageHistoryFormat(language: language)
+        if let summary = UsageHistorySummary(days: controller.usageHistoryDays, weeks: weeks, now: now) {
+            UsageCalendar(summary: summary, language: language, square: 12, tint: NotchNotice.Source.codex.reportColor,
+                          base: .primary, showsMonths: true, beside: {
+                if showsShares { shares(summary).frame(minWidth: 160, maxWidth: .infinity) }
+            }) { cell in
+                Text(verbatim: cell.map(format.detail) ?? language.format("%@起", format.date(summary.firstDay)))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func shares(_ summary: UsageHistorySummary) -> some View {
+        let format = UsageHistoryFormat(language: language)
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach([(NotchNotice.Source.claude, summary.claude), (.codex, summary.codex)], id: \.0) { source, tokens in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(verbatim: source.fullName)
+                        Spacer()
+                        Text(verbatim: format.tokens(tokens)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    ReportMeter(fraction: Double(tokens) / Double(summary.total), tint: source.reportColor)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            HStack {
+                Text(verbatim: language.text("最忙的一天")).foregroundStyle(.secondary)
+                Spacer()
+                Text(verbatim: format.date(summary.busiest.date)).monospacedDigit()
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .font(.callout)
+        .lineLimit(1)
+        .padding(.top, 14)
     }
 
     private func quotas(now: Date) -> some View {
@@ -233,14 +338,14 @@ struct OverviewReport: View {
                         let window = windows[index], isExpired = window.isExpired(at: now)
                         let tone: StatusTone = isExpired ? .unavailable : .codex(window.usedPercent)
                         GridRow {
-                            Text(verbatim: index == 0 ? source.fullName : "")
+                            Text(verbatim: index == 0 ? source.fullName : "").fixedSize()
                             Text(verbatim: format.shortTitle(window)).foregroundStyle(.secondary)
-                            ProgressView(value: format.remaining(window), total: 100)
-                                .tint(tone.isAlert ? tone.tint : source.reportColor)
-                                .accessibilityHidden(true)
-                            Text(verbatim: format.percent(format.remaining(window))).monospacedDigit().gridColumnAlignment(.trailing)
+                            ReportMeter(fraction: format.remaining(window) / 100, tint: tone.isAlert ? tone.tint : source.reportColor)
+                                .frame(minWidth: 40)
+                            Text(verbatim: format.percent(format.remaining(window))).monospacedDigit().fixedSize().gridColumnAlignment(.trailing)
                             Text(verbatim: isExpired ? language.text("讀值已過期") : format.reset(window, now: now) ?? "")
                                 .foregroundStyle(.secondary)
+                                .fixedSize()
                                 .help(updatedAt.map { language.format("上次更新 %@", format.relative($0, now: now)) } ?? "")
                         }
                         .accessibilityElement(children: .combine)
@@ -268,27 +373,13 @@ struct UsageReportView: View {
     var body: some View {
         let report = UsageReport(days: controller.usageHistoryDays, period: period.wrappedValue,
                                  service: service.wrappedValue, now: .now)
-        ReportPage(title: language.text("AI 用量")) {
-            if controller.usageHistoryEnabled {
-                Button { Task { await controller.refreshUsageHistory() } } label: { Image(systemName: "arrow.clockwise") }
-                    .help(language.text("重新讀取用量"))
-                    .accessibilityLabel(language.text("重新讀取用量"))
-            }
-        } content: {
+        ReportPage {
             if !controller.usageHistoryEnabled {
                 UsageHistoryOff(controller: controller)
             } else {
-                HStack(spacing: 12) {
-                    Picker(language.text("期間"), selection: period.projectedValue) {
-                        ForEach(UsageReport.Period.allCases) { Text(verbatim: language.text($0.title)).tag($0) }
-                    }
-                    .fixedSize()
-                    Picker(language.text("服務"), selection: service.projectedValue) {
-                        Text(verbatim: language.text("全部")).tag(UsageReport.Service.all)
-                        Text(verbatim: "Claude Code").tag(UsageReport.Service.claude)
-                        Text(verbatim: "Codex").tag(UsageReport.Service.codex)
-                    }
-                    .fixedSize()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { filters }
+                    VStack(alignment: .leading, spacing: 8) { filters }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -307,6 +398,20 @@ struct UsageReportView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    @ViewBuilder
+    private var filters: some View {
+        Picker(language.text("期間"), selection: period.projectedValue) {
+            ForEach(UsageReport.Period.allCases) { Text(verbatim: language.text($0.title)).tag($0) }
+        }
+        .fixedSize()
+        Picker(language.text("服務"), selection: service.projectedValue) {
+            Text(verbatim: language.text("全部")).tag(UsageReport.Service.all)
+            Text(verbatim: "Claude Code").tag(UsageReport.Service.claude)
+            Text(verbatim: "Codex").tag(UsageReport.Service.codex)
+        }
+        .fixedSize()
     }
 
     private func chart(_ report: UsageReport) -> some View {
@@ -330,6 +435,7 @@ struct UsageReportView: View {
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
+            .padding(.bottom, 6)
             if report.bars.isEmpty {
                 Text(verbatim: language.text("這段期間沒有使用。"))
                     .foregroundStyle(.secondary)
@@ -394,20 +500,16 @@ struct AgentReportView: View {
     private var language: SettingsLanguage { controller.settingsLanguage }
 
     var body: some View {
-        ReportPage(title: language.text("助理工作")) {
-            EmptyView()
-        } content: {
+        ReportPage {
             if let (week, isLast) = controller.questLog.shown() {
                 figures(week, isLast: isLast)
                 ReportCard(title: language.text("每天的工作時間")) { chart(week) }
                 ReportCard(title: language.text("專案")) { projects(week) }
             } else {
-                ReportCard {
-                    Text(verbatim: language.text("這兩週還沒有紀錄。助理做完一輪工作後，這裡會列出工作時間和專案。"))
-                    if !controller.codexNoticesEnabled, !controller.claudeNoticesEnabled {
-                        Button(language.text("連接助理")) { controller.settingsCategory = .aiUsage }
-                    }
-                }
+                let isConnected = controller.codexNoticesEnabled || controller.claudeNoticesEnabled
+                ReportEmpty(icon: "person.2", title: language.text("這兩週還沒有紀錄"),
+                            message: language.text("助理做完一輪工作後，這裡會列出工作時間和專案。"),
+                            button: isConnected ? nil : (language.text("連接助理"), { controller.settingsCategory = .aiUsage }))
             }
         }
     }
@@ -435,6 +537,7 @@ struct AgentReportView: View {
         }
         .chartXScale(domain: days.map { $0.name(in: language) })
         .chartYAxis(.hidden)
+        .chartXAxis { AxisMarks { _ in AxisValueLabel() } }
         .frame(height: 150)
     }
 

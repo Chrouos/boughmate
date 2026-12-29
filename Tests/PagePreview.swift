@@ -425,6 +425,9 @@ enum PagePreview {
             let text = CardSample(language), code = language.rawValue
             ask("Bash", ["command": "swift build -c release", "description": text.reason])
             try await shoot("card-command-\(code)")
+            ask("Bash", ["command": "cd app\nswift build -c release > build.log 2>&1 & b=$!\nbash Tests/run.sh; echo \"checks $?\"; wait $b\nrm -f out/*.png\nfor page in home status; do ./shoot.sh $page; done\ncurl -s https://example.com/report -d @build.log",
+                         "description": text.reason])
+            try await shoot("card-script-\(code)")
             ask("AskUserQuestion", ["questions": [text.single]])
             try await shoot("card-single-\(code)")
             ask("AskUserQuestion", ["questions": [text.multiple]])

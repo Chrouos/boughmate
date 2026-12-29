@@ -81,7 +81,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .overview: "總覽"
-        case .usageReport: "AI 用量"
+        case .usageReport: "用量報告"
         case .agentReport: "助理工作"
         case .general: "一般"
         case .notch: "瀏海"
@@ -97,8 +97,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .overview: "square.grid.2x2"
-        case .usageReport: "chart.bar"
-        case .agentReport: "figure.walk"
+        case .usageReport: "chart.line.uptrend.xyaxis"
+        case .agentReport: "person.2"
         case .general: "gearshape"
         case .notch: "rectangle.topthird.inset.filled"
         case .music: "music.note"
