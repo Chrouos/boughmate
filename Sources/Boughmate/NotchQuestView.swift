@@ -853,20 +853,22 @@ struct NotchQuestView: View {
 /// How much room the conversation has left, at the animal's feet. It fills again once Claude Code
 /// has compacted the conversation, and turns yellow and red where a quota does.
 private struct StaminaBar: View {
-    static let width: CGFloat = 34
+    static let width: CGFloat = 38
     let left: Int
     let moves: Bool
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 1)
-            .fill(.black.opacity(0.7))
+        // The empty part is light, so how much is gone shows on the dark grass too.
+        Rectangle()
+            .fill(Color(white: 0.42))
             .overlay(alignment: .leading) {
                 Rectangle()
                     .fill(StatusTone.codex(Double(100 - left)).tint)
-                    .frame(width: max(1, (Self.width - 2) * CGFloat(left) / 100))
-                    .padding(1)
+                    .frame(width: max(2, (Self.width - 2) * CGFloat(left) / 100))
             }
-            .frame(width: Self.width, height: 5)
+            .padding(1)
+            .background(.black, in: RoundedRectangle(cornerRadius: 1.5))
+            .frame(width: Self.width, height: 6)
             .animation(moves ? .easeOut(duration: 0.4) : nil, value: left)
             .accessibilityHidden(true)
     }

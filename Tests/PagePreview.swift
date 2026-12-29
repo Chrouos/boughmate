@@ -159,6 +159,7 @@ enum PagePreview {
         controller.readHookState = { _ in .installed }
         controller.refreshHookStates()
         send("UserPromptSubmit", "lingtype")
+        controller.noteContext(["session": "lingtype", "left": "21"])
         try await page(.agents, "agents-thinking.png")
         for (index, (project, tool)) in [("lingtype", "Edit"), ("api", "Bash"), ("docs", "Read"), ("infra", "Bash"), ("blog", "Edit"),
                                          ("mobile-app-android", "Grep")].enumerated() {
