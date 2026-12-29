@@ -22,7 +22,7 @@ Click an animal to go to its agent's app and [tab](ai.md#recognize-terminal-tabs
 A turn goes like this:
 
 ```mermaid
-flowchart LR
+flowchart TB
     A[Prompt arrives] --> B[Thinking by the fire]
     B -->|Uses its first tool| C[Fighting a monster or the dragon]
     C -->|Asks for approval| D[Yellow, waiting]
