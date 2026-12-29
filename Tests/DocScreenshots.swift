@@ -97,10 +97,46 @@ enum DocScreenshots {
             try await write(NotchView(controller: controller), size: size, to: output.appendingPathComponent(name))
             print("wrote \(name)")
         }
+        try await quest(to: output)
         controller.toggle()
         controller.backgroundTheme = .classic
         try await collapsed(controller, to: output)
         exit(0)
+    }
+
+    /// Agents at work: one with subagents, two on their own and one that asks. They have a controller of
+    /// their own, so none of them shows in the other pictures.
+    @MainActor
+    private static func quest(to output: URL) async throws {
+        let suite = "Boughmate.screenshots." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
+        let controller = NotchController(defaults: defaults)
+        controller.settingsLanguage = .english
+        controller.motion = .off
+        controller.petEnabled = false
+        controller.readHookState = { _ in .installed }
+        controller.refreshHookStates()
+        controller.approvalHookWaits = { _ in true }
+        func step(_ session: String, _ step: AgentReport.Step) {
+            controller.receiveReport(AgentReport(session: "claude:" + session, step: step))
+        }
+        let work: [(String, AgentActivity.Kind, String)] = [("website", .edit, "Login.tsx"), ("docs", .edit, "README.md"),
+                                                            ("api", .run, "npm"), ("mobile", .read, "Settings.kt")]
+        for (project, kind, object) in work {
+            controller.handleAgentEvent(["kind": "UserPromptSubmit", "source": "claude", "session": project, "project": project])
+            step(project, .using(AgentActivity(kind: kind, object: object)!, helper: nil))
+        }
+        for helper in ["a", "b", "c"] { step("mobile", .helperStarted(id: helper, name: "Explore")) }
+        controller.receiveApproval(ApprovalServer.Incoming(
+            connection: 0, info: ["kind": "PermissionRequest", "source": "claude", "id": "sample:1", "session": "api", "project": "api"],
+            request: AgentApproval.Request(tool: "Bash", summary: "npm test"), wait: 60))
+        controller.toggle()
+        controller.selectedTab = .agents
+        let size = CGSize(width: controller.agentsPageWidth, height: NotchView.headerHeight + NotchQuestView.contentHeight(controller))
+        try await write(NotchView(controller: controller), size: size, to: output.appendingPathComponent("quest.png"))
+        print("wrote quest.png")
     }
 
     /// The collapsed summary, then an approval card under it. Both need the real panel on a screen

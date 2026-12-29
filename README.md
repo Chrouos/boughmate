@@ -15,7 +15,7 @@
 
 ---
 
-Boughmate puts music, Mac status, and AI usage at the top of your screen. Open it to work with them; collapse it to keep the current song or your chosen metrics in view.
+A small panel at the top of your screen. Click it to open your music, Mac status, and AI agents.
 
 <p align="center">
   <img src="docs/images/approval-demo.gif" width="720" alt="Codex asks to run a command, Allow is clicked beneath the notch, and Codex replies">
@@ -23,60 +23,44 @@ Boughmate puts music, Mac status, and AI usage at the top of your screen. Open i
   <a href="https://www.youtube.com/watch?v=9FHaqAD2fxQ">▶ Watch the 1-minute intro</a>
 </p>
 
-## What it does
-
-- **Home** — drag widgets onto a grid, then move and resize them.
-- **Music** — playback controls, a spinning record, and synced lyrics. [Lyrics](docs/module/lyrics.md)
-- **Status** — CPU, memory, battery, heat, disk, and network, in full or as a collapsed summary, plus fan speed on Macs with fans. [Status](docs/module/status.md)
-- **AI Usage** — Codex and Claude Code limits as rings, plus notifications when an agent finishes, and Allow or Deny right from the notch when it needs approval. Claude Code's questions and plans are answered there too. [Setup](docs/module/ai.md)
-- **Quest** — your agents as animals on an adventure: fighting a monster when they work alone, a dragon with their subagents, yellow when they need approval, and recovering at the tent when they finish. Finished turns level a project up. Answer a request there, or click to jump to its app. [Quest](docs/module/ai.md#冒險)
-- **Timer and Keep Awake** — countdowns and focus sessions with a banner when time is up, and keeping the Mac awake for a set time. [Timer](docs/module/timer.md)
-- **Shelf** — drop files on the notch, then drag them to another folder or app. [Shelf](docs/module/shelf.md)
-- **Mirror** — check how you look before a call. The camera runs only while the page is open. [Mirror](docs/module/mirror.md)
-- **Calendar** — the next event with a Join button, and a heads-up before it starts. Choose which calendars to show.
-- **Pixel pet** — sleeps, hops while agents work, and carries your notifications. [Pet](docs/module/pet.md)
-- **Your way** — built-in or external display, click or hover, keyboard shortcut, four background themes, and hiding over full-screen apps.
-
-The feature guides are in Traditional Chinese.
-
-<p align="center">
-  <img src="docs/images/home.png" width="488" alt="Boughmate Home with playback controls and CPU, memory, and AI usage widgets">
-</p>
-
-<p align="center">
-  <img src="docs/images/status.png" width="520" alt="Boughmate Status expanded into six system metric cards above a fan speed control">
-  <br>
-  <img src="docs/images/compact.png" width="352" alt="Collapsed Status summary with a separate record on its left">
-</p>
-
-<p align="center">
-  <img src="docs/images/ai-usage.png" width="488" alt="AI Usage showing example Codex and Claude Code limits with the Light Snow background">
-  <br>
-  <img src="docs/images/notification.png" width="419" alt="A Codex approval request beneath the collapsed notch, with the command and Allow and Deny buttons">
-</p>
-
 ## Get started
 
-**Homebrew** (Apple Silicon):
+You need macOS 14 or later and Apple Silicon:
 
 ```bash
 brew tap chrouos/boughmate https://github.com/Chrouos/boughmate
 brew install --cask chrouos/boughmate/boughmate
 ```
 
-The preview isn't notarized by Apple. The cask removes the quarantine mark macOS puts on downloads, so the app opens without a warning, after updates too.
+Click the panel to open it. Click again or press Esc to collapse it. Open **Settings…** from the menu bar icon, or right-click the panel.
 
-Already using the ZIP? Quit Boughmate and move the old `Boughmate.app` to the Trash first, or Homebrew stops because the app is already there. Your settings are kept.
+<details>
+<summary>Update</summary>
 
-To update, run this, then quit and reopen Boughmate:
+Run this command, then quit and reopen Boughmate:
 
 ```bash
 brew update && brew upgrade --cask chrouos/boughmate/boughmate
 ```
 
-**Download:** get `Boughmate-…-macOS-arm64.zip` from [Releases](https://github.com/Chrouos/boughmate/releases) (Apple Silicon), unzip, and move `Boughmate.app` to Applications. The preview isn't notarized, so macOS blocks it the first time: try to open it once, then go to System Settings → Privacy & Security and click **Open Anyway**. You may need to do this again after an update. [Apple Support](https://support.apple.com/en-us/102445)
+</details>
 
-**From source** (needs the Xcode Command Line Tools):
+<details>
+<summary>Download the ZIP</summary>
+
+1. Get `Boughmate-…-macOS-arm64.zip` from [Releases](https://github.com/Chrouos/boughmate/releases).
+2. Unzip it and move `Boughmate.app` to Applications.
+3. Open the app once. Apple has not notarized the preview, so macOS blocks it.
+4. Go to System Settings → Privacy & Security and click **Open Anyway**. You may need to do this again after an update. [Apple Support](https://support.apple.com/en-us/102445)
+
+To switch to Homebrew later, quit Boughmate and move the old `Boughmate.app` to the Trash before you install. Your settings are kept.
+
+</details>
+
+<details>
+<summary>Run from source</summary>
+
+You need the Xcode Command Line Tools:
 
 ```bash
 git clone https://github.com/Chrouos/boughmate.git
@@ -84,20 +68,75 @@ cd boughmate
 bash run.sh
 ```
 
-Click the panel to open it; click again or press Esc to collapse it. Open **Settings…** from the menu bar icon or by right-clicking the panel.
+</details>
+
+## What it does
+
+The linked guides are in Traditional Chinese.
+
+### AI agents
+
+Boughmate works with Codex and Claude Code. Follow the [setup guide](docs/module/ai.md) to connect them.
+
+| Feature | What you can do |
+| --- | --- |
+| [AI Usage](docs/module/ai.md) | See the limits you have left and when they reset |
+| [Approvals](docs/module/ai.md#在瀏海批准或拒絕) | Allow or deny requests in the notch, and answer Claude Code's questions and plans |
+| [Quest](docs/module/ai.md#冒險) | See each agent as an animal, and click it to go to the agent |
+
+<p align="center">
+  <img src="docs/images/quest.png" width="600" alt="Quest: two animals each fight a monster, a yellow one waits for approval, and a party faces a dragon">
+</p>
+
+| Animal in Quest | What the agent is doing |
+| --- | --- |
+| Fights a monster | Working |
+| Leads a party against a dragon | Working with subagents |
+| Turns yellow under an exclamation mark | Waiting for your approval |
+| Rests at the camp | Done |
+
+### Your Mac and your day
+
+| Feature | What you can do |
+| --- | --- |
+| Home | Drag widgets onto a grid, then move and resize them |
+| Music | Control playback and follow [synced lyrics](docs/module/lyrics.md) |
+| [Status](docs/module/status.md) | Check CPU, memory, disk, network, battery, and heat, and set the fan speed on Macs with fans |
+| [Timer](docs/module/timer.md) | Run countdowns and focus sessions, or keep the Mac awake for a while |
+| [Shelf](docs/module/shelf.md) | Drop files on the notch, then drag them somewhere else |
+| [Mirror](docs/module/mirror.md) | Check how you look before a call |
+| Calendar | Get a reminder for the next event, and join the meeting |
+| [Pixel pet](docs/module/pet.md) | Let it carry your notifications, or draw your own |
+
+You can change the position, size, background, opening gesture, and keyboard shortcut in Settings. External displays work too.
+
+| Home | AI Usage |
+| --- | --- |
+| <img src="docs/images/home.png" alt="Home with playback controls and CPU, memory, and Codex widgets"> | <img src="docs/images/ai-usage.png" alt="AI Usage with example Codex and Claude Code limits"> |
+| **Status** | **Collapsed** |
+| <img src="docs/images/status.png" alt="Status with six system metrics above the fan speed control"> | <img src="docs/images/compact.png" alt="Collapsed status summary with a record on its left"><br><br><img src="docs/images/notification.png" alt="A Codex approval request beneath the collapsed notch"> |
 
 ## Privacy
 
-Everything stays on your Mac, with these exceptions and permissions:
+Your data stays on your Mac. Only these features go online:
 
-- Synced lyrics (off by default) send the track title and artist to LRCLIB.
-- Opening Settings → General asks GitHub for the latest version.
-- Codex limits are read through the Codex CLI on your Mac, which contacts OpenAI.
-- Calendar and Mirror ask for Calendar and Camera access when you first use them. Events are never uploaded, and video is never recorded.
-- Setting the fan speed asks for an administrator password.
-- Recognize Terminal Tabs (off by default) needs Automation permission for your terminal. It only asks which tab is in front and switches to an agent's tab.
-- Esc from another app needs Accessibility permission, unless you opened the panel with the keyboard shortcut.
-- Music info comes from the private MediaRemote interface, which can change with macOS updates.
+| Feature | Where it connects |
+| --- | --- |
+| Synced lyrics (off by default) | Sends the track title and artist to LRCLIB |
+| Settings → General | Asks GitHub for the latest version |
+| Codex limits | The Codex CLI on your Mac contacts OpenAI |
+
+These features need a permission when you use them:
+
+| Feature | Permission | Used for |
+| --- | --- | --- |
+| Calendar | Calendar | Showing your events |
+| Mirror | Camera | Showing the picture while the page is open. It is never recorded |
+| Fan speed | Administrator password | Setting the speed |
+| [Recognize Terminal Tabs](docs/module/ai.md#認得終端機分頁) | Automation | Going to an agent's tab and reading tab titles, never the contents |
+| Esc from another app | Accessibility | Receiving the Esc key. The keyboard shortcut does not need it |
+
+Music info comes from MediaRemote, a private macOS interface that a system update can break.
 
 ## Development
 
