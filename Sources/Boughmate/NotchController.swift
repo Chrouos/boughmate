@@ -1072,6 +1072,39 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         claudeUsage = try? ClaudeUsage.load(from: claudeUsageFile)
     }
 
+    /// Where the agents' logs are; the checks and screenshots point it at samples.
+    var usageHistoryStore = UsageHistoryStore()
+    private static let usageHistoryKey = "ai.usageHistory"
+    @Published var usageHistoryEnabled: Bool {
+        didSet {
+            defaults.set(usageHistoryEnabled, forKey: Self.usageHistoryKey)
+            if !usageHistoryEnabled { usageHistorySummary = nil }
+        }
+    }
+    @Published private(set) var usageHistorySummary: UsageHistorySummary? {
+        didSet {
+            if (oldValue == nil) != (usageHistorySummary == nil), isExpanded, selectedTab == .aiUsage { positionPanel() }
+        }
+    }
+    var readsUsageHistory: Bool { usageHistoryEnabled && isPanelInSight }
+
+    /// Shows the saved days at once, then adds what the logs gained since.
+    func refreshUsageHistory() async {
+        let store = usageHistoryStore
+        if usageHistorySummary == nil, let saved = try? await store.saved() { showUsageHistory(saved) }
+        do {
+            showUsageHistory(try await store.update())
+        } catch {
+            FileHandle.standardError.write(Data("Boughmate could not save the usage history.\n".utf8))
+        }
+    }
+
+    private func showUsageHistory(_ history: UsageHistory) {
+        guard !Task.isCancelled, usageHistoryEnabled else { return }
+        let summary = UsageHistorySummary(days: history.days, weeks: UsageHistoryCard.weeks, now: .now)
+        if summary != usageHistorySummary { usageHistorySummary = summary }
+    }
+
     @objc private func receiveClaudeUsage(_ notification: Notification) {
         reloadClaudeUsage()
     }
@@ -2252,6 +2285,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         backgroundTheme = defaults.string(forKey: "notch.backgroundTheme")
             .flatMap(NotchBackgroundTheme.init(rawValue:)) ?? .classic
         usageGlowEnabled = defaults.object(forKey: Self.usageGlowKey) as? Bool ?? true
+        usageHistoryEnabled = defaults.object(forKey: Self.usageHistoryKey) as? Bool ?? true
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
         codexNoticesEnabled = defaults.bool(forKey: "notifications.codex")
         claudeNoticesEnabled = defaults.bool(forKey: "notifications.claude")
@@ -2883,9 +2917,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             pageHeight = NotchMirrorView.contentHeight
         case .aiUsage:
             pageWidth = 488
+            let paceCards = NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
+                                                       claude: claudeUsage, now: .now)
             pageHeight = NotchAIUsageView.contentHeight(
-                paceCards: NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
-                                                      claude: claudeUsage, now: .now))
+                paceCards: paceCards,
+                shortCards: NotchAIUsageView.shortCards([codexSnapshot?.windows ?? [], claudeUsage?.windows ?? []],
+                                                        paceCards: paceCards),
+                showsHistory: usageHistorySummary != nil)
         case .agents:
             pageWidth = NotchQuestView.width
             let openWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))

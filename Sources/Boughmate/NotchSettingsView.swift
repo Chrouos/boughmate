@@ -336,6 +336,11 @@ struct NotchSettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        Section(tr("用量紀錄")) {
+            captionedToggle(tr("顯示每日用量"),
+                            tr("打開 AI 額度頁時，從 Claude Code 和 Codex 的對話紀錄加總 token 數量。只保存每日總數，不保存對話內容。"),
+                            isOn: $controller.usageHistoryEnabled)
+        }
         Section(tr("首頁的 AI 額度卡片")) {
             // One Home card lists every chosen service, so adding services never adds cards.
             // The last service stays on so the card always has something to show.

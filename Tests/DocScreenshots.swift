@@ -46,6 +46,21 @@ enum DocScreenshots {
         controller.petEnabled = false
         controller.claudeUsageFile = claudeFile
         controller.reloadClaudeUsage()
+        // Eleven weeks of made-up days, busier midweek and quiet at weekends.
+        let historyDays = UsageHistory.dayCalendar()
+        var history = UsageHistory()
+        for back in 0..<76 {
+            let date = historyDays.date(byAdding: .day, value: -back, to: .now)!
+            let isWeekend = historyDays.isDateInWeekend(date)
+            guard back < 9 || back % (isWeekend ? 3 : 11) != 1 else { continue }
+            let wave = 1.2 + sin(Double(back) / 5) + (back % 4 == 0 ? 0.9 : 0)
+            history.days[UsageHistory.key(date, calendar: historyDays)] = .init(
+                claude: Int(wave * (isWeekend ? 400_000 : 1_900_000)), codex: back % 3 == 0 ? Int(wave * 900_000) : 0)
+        }
+        let historyFile = scratch.appendingPathComponent("usage-history.json")
+        try JSONEncoder().encode(history).write(to: historyFile)
+        controller.usageHistoryStore = UsageHistoryStore(file: historyFile, claudeLogs: [], codexLogs: [])
+        await controller.refreshUsageHistory()
         // Earlier samples, so the trend charts have a shape.
         let earlier = (0..<24).map { index in
             let wave = sin(Double(index) / 2.4)
@@ -88,7 +103,8 @@ enum DocScreenshots {
             (.aiUsage, .snow, 488, NotchAIUsageView.contentHeight(
                 paceCards: NotchAIUsageView.paceCards(codex: controller.codexSnapshot?.windows ?? [],
                                                       codexReadAt: controller.codexUsageUpdatedAt,
-                                                      claude: controller.claudeUsage, now: .now)), "ai-usage.png")
+                                                      claude: controller.claudeUsage, now: .now),
+                showsHistory: true), "ai-usage.png")
         ]
         for (tab, theme, width, pageHeight, name) in pages {
             controller.selectedTab = tab

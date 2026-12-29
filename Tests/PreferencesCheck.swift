@@ -24,6 +24,10 @@ enum PreferencesCheck {
         languageSettings.usageGlowEnabled = false
         precondition(!NotchController(defaults: defaults).usageGlowEnabled)
         languageSettings.usageGlowEnabled = true
+        precondition(languageSettings.usageHistoryEnabled, "the usage history starts on")
+        languageSettings.usageHistoryEnabled = false
+        precondition(!NotchController(defaults: defaults).usageHistoryEnabled)
+        languageSettings.usageHistoryEnabled = true
         defaults.set("unsupported", forKey: "notch.backgroundTheme")
         precondition(NotchController(defaults: defaults).backgroundTheme == .classic)
         precondition(languageSettings.settingsLanguage == .traditionalChinese)

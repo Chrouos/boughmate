@@ -595,3 +595,13 @@
 "已收合" = "Collapsed";
 "palette 每個顏色需為一個英文字母對應 #RRGGBB" = "Each palette colour must be one letter with #RRGGBB";
 "%@ 動作的 colors 需和 frames 一樣大，並只用 palette 裡的字母" = "The %@ motion's colors must match frames in size and use only palette letters";
+"用量紀錄" = "Usage History";
+"%@起" = "Since %@";
+"輸入與輸出的 token，不含重複讀取的快取。只在這台 Mac 上計算。" = "Input and output tokens, without cache reads. Counted only on this Mac.";
+"總量" = "Total";
+"連續使用" = "Streak";
+"%d 天" = "%d d";
+"最忙的一天" = "Busiest";
+"沒有使用" = "Not used";
+"顯示每日用量" = "Show Daily Usage";
+"打開 AI 額度頁時，從 Claude Code 和 Codex 的對話紀錄加總 token 數量。只保存每日總數，不保存對話內容。" = "Adds up tokens from the Claude Code and Codex logs when the AI Usage page opens. Only daily totals are kept, never the conversations.";

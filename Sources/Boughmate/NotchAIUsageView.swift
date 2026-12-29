@@ -11,7 +11,19 @@ struct NotchAIUsageView: View {
     static let paceLineHeight: CGFloat = 14
 
     /// The page grows by each service's pace line, so neither card scrolls out of view.
-    static func contentHeight(paceCards: Int) -> CGFloat { contentHeight + CGFloat(paceCards) * paceLineHeight }
+    static func contentHeight(paceCards: Int, shortCards: Int = 0, showsHistory: Bool = false) -> CGFloat {
+        contentHeight + CGFloat(paceCards) * paceLineHeight - CGFloat(shortCards) * shortCardSaving
+            + (showsHistory ? UsageHistoryCard.height + 10 : 0)
+    }
+
+    /// What a card saves when its only reading sits beside the name instead of below it.
+    private static let shortCardSaving: CGFloat = 40
+
+    /// How many cards have a single reading. One with a pace line keeps the full height, since the
+    /// longer line may not fit beside the name.
+    static func shortCards(_ services: [[AIUsageWindow]], paceCards: Int) -> Int {
+        max(0, services.filter { $0.count == 1 }.count - paceCards)
+    }
 
     /// How many service cards show a pace line at `now`: those with a live reading whose pace
     /// runs out before the reset.
@@ -42,6 +54,10 @@ struct NotchAIUsageView: View {
             if controller.visibleCodexRefreshInterval != nil { await controller.monitorCodexUsage() }
         }
         .task { controller.reloadClaudeUsage() }
+        // Once each time the page comes into sight, never on a timer.
+        .task(id: controller.readsUsageHistory) {
+            if controller.readsUsageHistory { await controller.refreshUsageHistory() }
+        }
     }
 
     /// The page's cards without the scroll view, so previews can render them.
@@ -50,6 +66,9 @@ struct NotchAIUsageView: View {
             VStack(alignment: .leading, spacing: 10) {
                 codexRow(now: context.date)
                 claudeRow(now: context.date)
+                if let summary = controller.usageHistorySummary {
+                    UsageHistoryCard(summary: summary, language: language)
+                }
             }
         }
     }
