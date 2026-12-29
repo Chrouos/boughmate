@@ -92,7 +92,7 @@ struct CompactKeepAwakeButton: View {
             .compactCircle(diameter)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(language.format("%@，按一下關閉", status))
         .accessibilityLabel(language.format("%@，按一下關閉", status))
     }
@@ -228,7 +228,7 @@ struct KeepAwakeChip: View {
                 .foregroundStyle(selected ? tint : .white.opacity(0.85))
                 .fixedSize()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }
 

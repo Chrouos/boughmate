@@ -144,8 +144,13 @@ case "press":
     let result = AXUIElementPerformAction(target(), kAXPressAction as CFString)
     guard result == .success else { fail("FAIL AXPress returned \(result.rawValue); try `click`") }
 case "select":
-    // Selects the list row holding the label, as a click on a sidebar entry does.
-    var element: AXUIElement? = target()
+    // Selects the list row holding the label. The window's sidebar is made of buttons, which are pressed.
+    let labelled = target()
+    if text(labelled, kAXRoleAttribute) == kAXButtonRole {
+        guard AXUIElementPerformAction(labelled, kAXPressAction as CFString) == .success else { fail("FAIL pressing the entry failed") }
+        break
+    }
+    var element: AXUIElement? = labelled
     while let current = element, text(current, kAXRoleAttribute) != kAXRowRole {
         element = attr(current, kAXParentAttribute).map { $0 as! AXUIElement }
     }

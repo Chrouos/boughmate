@@ -15,6 +15,17 @@ struct AIUsageWindow: Codable, Equatable {
     /// reset, one busy minute would read as running out within the hour.
     static let paceWarmUp = 0.15
 
+    /// Percent of the quota used per hour, or per day for windows longer than one, on average so far.
+    /// Nil on the same terms as `runsOut`, except that a pace that lasts still counts.
+    func pace(readAt: Date) -> (percent: Double, isDaily: Bool)? {
+        guard let resetsAt, let minutes = windowDurationMins, minutes > 0, usedPercent > 0 else { return nil }
+        let length = Double(minutes) * 60
+        let elapsed = readAt.timeIntervalSince1970 - (resetsAt - length)
+        guard elapsed >= length * Self.paceWarmUp, elapsed < length else { return nil }
+        let isDaily = minutes > 24 * 60
+        return (usedPercent / elapsed * (isDaily ? 86_400 : 3600), isDaily)
+    }
+
     /// When the quota would run out if use went on at the window's average pace so far, as of
     /// the reading taken at `readAt`. Nil when that comes after the reset, or the window is too
     /// young, already spent, or missing its length or reset time. One reading is enough, so

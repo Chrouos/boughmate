@@ -1,12 +1,16 @@
 import SwiftUI
 
 enum NotchBackgroundTheme: String, CaseIterable {
-    case classic, glass, transparent, snow
+    case classic, glass, wallpaper, transparent, snow
+
+    /// Lets the desktop colour the panel, so pages and cards keep to neutral fills and one accent.
+    var isNeutral: Bool { self == .wallpaper }
 
     var title: String {
         switch self {
         case .classic: "經典黑"
         case .glass: "霧面玻璃"
+        case .wallpaper: "桌布玻璃"
         case .transparent: "透明面"
         case .snow: "微雪"
         }
@@ -43,6 +47,14 @@ struct NotchBackground<Outline: InsettableShape>: View {
                 LinearGradient(colors: [.white.opacity(0.14), .clear, .black.opacity(0.20)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                 outline.strokeBorder(.white.opacity(0.26), lineWidth: 0.75)
+            }
+        case .wallpaper:
+            let tint = Color(red: 0.11, green: 0.11, blue: 0.12)
+            if reduceTransparency {
+                tint
+            } else {
+                FrostedGlass(blendingMode: isPreview ? .withinWindow : .behindWindow)
+                    .overlay(tint.opacity(0.5))
             }
         case .transparent:
             Color.black.opacity(reduceTransparency ? 1 : 0.68)

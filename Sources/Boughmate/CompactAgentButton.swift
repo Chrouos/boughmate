@@ -41,7 +41,7 @@ struct CompactAgentButton: View {
             }
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(Self.tooltip(controller))
         .accessibilityLabel(Self.label(controller))
     }

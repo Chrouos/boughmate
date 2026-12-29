@@ -46,6 +46,21 @@ enum DocScreenshots {
         controller.petEnabled = false
         controller.claudeUsageFile = claudeFile
         controller.reloadClaudeUsage()
+        // Eleven weeks of made-up days, busier midweek and quiet at weekends.
+        let historyDays = UsageHistory.dayCalendar()
+        var history = UsageHistory()
+        for back in 0..<76 {
+            let date = historyDays.date(byAdding: .day, value: -back, to: .now)!
+            let isWeekend = historyDays.isDateInWeekend(date)
+            guard back < 9 || back % (isWeekend ? 3 : 11) != 1 else { continue }
+            let wave = 1.2 + sin(Double(back) / 5) + (back % 4 == 0 ? 0.9 : 0)
+            history.days[UsageHistory.key(date, calendar: historyDays)] = .init(
+                claude: Int(wave * (isWeekend ? 400_000 : 1_900_000)), codex: back % 3 == 0 ? Int(wave * 900_000) : 0)
+        }
+        let historyFile = scratch.appendingPathComponent("usage-history.json")
+        try JSONEncoder().encode(history).write(to: historyFile)
+        controller.usageHistoryStore = UsageHistoryStore(file: historyFile, claudeLogs: [], codexLogs: [])
+        await controller.refreshUsageHistory()
         // Earlier samples, so the trend charts have a shape.
         let earlier = (0..<24).map { index in
             let wave = sin(Double(index) / 2.4)
@@ -88,7 +103,8 @@ enum DocScreenshots {
             (.aiUsage, .snow, 488, NotchAIUsageView.contentHeight(
                 paceCards: NotchAIUsageView.paceCards(codex: controller.codexSnapshot?.windows ?? [],
                                                       codexReadAt: controller.codexUsageUpdatedAt,
-                                                      claude: controller.claudeUsage, now: .now)), "ai-usage.png")
+                                                      claude: controller.claudeUsage, now: .now),
+                showsHistory: true), "ai-usage.png")
         ]
         for (tab, theme, width, pageHeight, name) in pages {
             controller.selectedTab = tab
@@ -137,6 +153,18 @@ enum DocScreenshots {
         let size = CGSize(width: controller.agentsPageWidth, height: NotchView.headerHeight + NotchQuestView.contentHeight(controller))
         try await write(NotchView(controller: controller), size: size, to: output.appendingPathComponent("quest.png"))
         print("wrote quest.png")
+        // Close-ups of the same picture for docs/module/quest.md, in its pixels from the top left.
+        guard let scene = NSBitmapImageRep(data: try Data(contentsOf: output.appendingPathComponent("quest.png")))?.cgImage else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        for (name, area) in [("camp", CGRect(x: 0, y: 180, width: 290, height: 200)), ("fight", CGRect(x: 316, y: 306, width: 204, height: 126)),
+                             ("party", CGRect(x: 762, y: 290, width: 398, height: 144)), ("approval", CGRect(x: 946, y: 138, width: 174, height: 154))] {
+            guard let part = scene.cropping(to: area), let png = NSBitmapImageRep(cgImage: part).representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try png.write(to: output.appendingPathComponent("quest-\(name).png"))
+        }
+        print("wrote quest close-ups")
     }
 
     /// The collapsed summary, then an approval card under it. Both need the real panel on a screen
@@ -170,7 +198,7 @@ enum DocScreenshots {
         controller.receiveApproval(ApprovalServer.Incoming(
             connection: 0,
             info: ["kind": "PermissionRequest", "source": "codex", "id": "sample:1", "session": "sample",
-                   "project": "boughmate"],
+                   "project": "boughmate", "folder": "OpenSource/boughmate"],
             request: AgentApproval.Request(tool: "Bash", summary: "bash Tests/run.sh"), wait: 60))
         try await Task.sleep(for: .seconds(1.5))
         guard controller.visiblePendingApproval != nil else {

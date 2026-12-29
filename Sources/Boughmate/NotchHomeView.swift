@@ -601,9 +601,18 @@ struct NotchHomeView: View {
             }
             let fill = pageTint.map { $0.opacity(0.08) } ?? tone.cardFill
             let border = pageTint.map { $0.opacity(0.18) } ?? tone.cardBorder
-            shape.fill(.black)
-                .overlay { shape.fill(fill) }
-                .overlay { shape.strokeBorder(border) }
+            if card.kind == .music, let backdrop = controller.lyrics.backdrop {
+                Color.black
+                    .overlay { Image(decorative: backdrop, scale: 1).resizable().interpolation(.high).scaledToFill() }
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(.white.opacity(0.12)) }
+            } else if controller.backgroundTheme.isNeutral, !isEditing, !tone.isAlert {
+                shape.fill(.white.opacity(0.09))
+            } else {
+                shape.fill(.black)
+                    .overlay { shape.fill(fill) }
+                    .overlay { shape.strokeBorder(border) }
+            }
         }
         // Content that outgrows a small card must not draw over its neighbour.
         .clipShape(shape)

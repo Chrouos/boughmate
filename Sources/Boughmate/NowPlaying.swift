@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import ImageIO
 
@@ -75,6 +76,8 @@ enum MediaPacket: Decodable, @unchecked Sendable {
         let key: String?
         let carriesImage: Bool
         let image: CGImage?
+        /// The cover blurred and darkened, to lie behind text.
+        let backdrop: CGImage?
     }
 
     case connection(MediaConnection)
@@ -94,8 +97,9 @@ enum MediaPacket: Decodable, @unchecked Sendable {
             self = .connection(try fields.decode(MediaConnection.self, forKey: .state))
         case "nowPlaying":
             let bytes = try fields.decodeIfPresent(Data.self, forKey: .artwork)
+            let image = bytes.flatMap(Self.smallImage)
             let cover = Cover(key: try fields.decodeIfPresent(String.self, forKey: .artworkKey),
-                              carriesImage: bytes != nil, image: bytes.flatMap(Self.smallImage))
+                              carriesImage: bytes != nil, image: image, backdrop: image.flatMap(Self.backdrop))
             self = .nowPlaying(try PlayingTrack(from: decoder), cover)
         case let type:
             throw DecodingError.dataCorruptedError(forKey: .type, in: fields, debugDescription: "Unknown packet \(type)")
@@ -119,5 +123,25 @@ enum MediaPacket: Decodable, @unchecked Sendable {
         ]
         return CGImageSourceCreateWithData(bytes as CFData, nil)
             .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+    }
+
+    private static let backdropContext = CIContext(options: [.cacheIntermediates: false])
+
+    /// Made once per cover, so the card draws a small still picture instead of blurring live. The
+    /// factor is in linear light, where a white cover ends dark enough for white text.
+    static func backdrop(of cover: CGImage) -> CGImage? {
+        let side: CGFloat = 96
+        let small = CIImage(cgImage: cover)
+            .transformed(by: CGAffineTransform(scaleX: side / CGFloat(cover.width), y: side / CGFloat(cover.height)))
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        let blurred = small.clampedToExtent()
+            .applyingGaussianBlur(sigma: 9)
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.3])
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 0.13, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: 0.13, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0.13, w: 0)
+            ])
+        return backdropContext.createCGImage(blurred, from: bounds)
     }
 }

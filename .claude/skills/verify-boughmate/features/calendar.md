@@ -27,8 +27,8 @@ Preconditions:
 - 面板會一起列出使用者真實的行程，截圖只留在 `.build/verify-evidence/`，回報時不要轉述。
 - 提醒期間要使用者別動滑鼠：橫幅和展開的面板都會被其他 App 的點擊收起。
 
-- **打開提醒。**`$V ax press "設定⋯" --window menubar`、`$V ax select "行事曆" --window "Boughmate 設定"`。`$V ax press "會議開始前提醒" --role AXCheckBox --window "Boughmate 設定"`；`$V prefs calendar.meetingReminder` 讀到 `1`。
-- **選提醒時間。**`$V ax press "5 分鐘前" --role AXPopUpButton --window "Boughmate 設定"`，等 0.6 秒再 `$V ax press "1 分鐘前" --role AXMenuItem --window "Boughmate 設定"`；`calendar.meetingReminderLead` 讀到 `1`。
+- **打開提醒。**`$V ax press "設定⋯" --window menubar`、`$V ax select "行事曆" --window "Boughmate"`。`$V ax press "會議開始前提醒" --role AXCheckBox --window "Boughmate"`；`$V prefs calendar.meetingReminder` 讀到 `1`。
+- **選提醒時間。**`$V ax press "5 分鐘前" --role AXPopUpButton --window "Boughmate"`，等 0.6 秒再 `$V ax press "1 分鐘前" --role AXMenuItem --window "Boughmate"`；`calendar.meetingReminderLead` 讀到 `1`。
 - **行事曆頁。**`$V ax press "展開 Boughmate"`、`$V ax press "App 總管"`、`$V ax press "行事曆" --role AXButton`。看到 `下一場`、活動標題、`下午1:22 – 下午1:52` 這類時間範圍、`3分鐘後`、`用 Zoom 加入會議`；右側 `AXHeading label="明天"` 底下有 `整天, 驗證整天活動` 和 `上午10:00, 驗證明天的會`。拍 `$V shot panel-calendar`。
 - **提醒橫幅。**收合面板，等到開始前 1 分鐘。`$V ax windows` 的面板變成約 `391x72`，樹裡出現 `<標題> 1 分鐘後開始，展開行事曆` 按鈕和 `AXGroup label="<標題>"` 橫幅（含 `用 Zoom 加入會議`）。剩不到 60 秒時橫幅文字是 `即將開始`。拍 `$V shot meeting-reminder`。
 - **從倒數打開。**`$V ax press "<標題> 1 分鐘後開始，展開行事曆"`，面板展開在行事曆頁。收合後橫幅不再出現，只剩倒數按鈕。

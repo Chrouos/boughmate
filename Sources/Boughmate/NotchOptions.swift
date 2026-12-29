@@ -68,13 +68,21 @@ enum PlaybackTheme: String, CaseIterable {
 
 }
 
+/// The pages of the window: reports to read, then the settings.
 enum SettingsCategory: String, CaseIterable, Identifiable {
+    case overview, usageReport, agentReport
     case general, notch, music, status, aiUsage, calendar, pet, notifications
+
+    static let reports: [Self] = [.overview, .usageReport, .agentReport]
+    static let settings = allCases.filter { !reports.contains($0) }
 
     var id: Self { self }
 
     var title: String {
         switch self {
+        case .overview: "總覽"
+        case .usageReport: "用量報告"
+        case .agentReport: "助理工作"
         case .general: "一般"
         case .notch: "瀏海"
         case .music: "音樂"
@@ -88,6 +96,9 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .overview: "square.grid.2x2"
+        case .usageReport: "chart.line.uptrend.xyaxis"
+        case .agentReport: "person.2"
         case .general: "gearshape"
         case .notch: "rectangle.topthird.inset.filled"
         case .music: "music.note"

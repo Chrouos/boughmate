@@ -43,6 +43,21 @@ enum PagePreview {
         defer { cleanUp() }
         controller.claudeUsageFile = claudeFile
         controller.reloadClaudeUsage()
+        // Eleven weeks of made-up days, busier midweek and quiet at weekends.
+        let historyDays = UsageHistory.dayCalendar()
+        var history = UsageHistory()
+        for back in 0..<76 {
+            let date = historyDays.date(byAdding: .day, value: -back, to: .now)!
+            let isWeekend = historyDays.isDateInWeekend(date)
+            guard back < 9 || back % (isWeekend ? 3 : 11) != 1 else { continue }
+            let wave = 1.2 + sin(Double(back) / 5) + (back % 4 == 0 ? 0.9 : 0)
+            history.days[UsageHistory.key(date, calendar: historyDays)] = .init(
+                claude: Int(wave * (isWeekend ? 400_000 : 1_900_000)), codex: back % 3 == 0 ? Int(wave * 900_000) : 0)
+        }
+        let historyFile = scratch.appendingPathComponent("usage-history.json")
+        try JSONEncoder().encode(history).write(to: historyFile)
+        controller.usageHistoryStore = UsageHistoryStore(file: historyFile, claudeLogs: [], codexLogs: [])
+        await controller.refreshUsageHistory()
         // Twenty-five earlier samples with some movement, so the trend charts have a shape.
         let samples = (0..<25).map { index in
             let wave = sin(Double(index) / 3)
@@ -202,6 +217,16 @@ enum PagePreview {
             .init(kind: .codex, column: 4, row: 2, width: 2, height: 1)
         ])
         try await page(.home, "home.png")
+        // A bright cover, the hardest one to read text on.
+        let cover = NSImage(size: NSSize(width: 200, height: 200), flipped: false) { rect in
+            NSGradient(colors: [.systemYellow, .white, .systemPink])!.draw(in: rect, angle: 40)
+            return true
+        }
+        let coverPNG = NSBitmapImageRep(data: cover.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+        controller.lyrics.consume(try JSONSerialization.data(withJSONObject: [
+            "type": "nowPlaying", "title": "Night Walk", "artist": "Boughmate Sessions", "duration": 211, "elapsed": 74,
+            "playing": false, "artworkKey": "cover", "artwork": coverPNG.base64EncodedString()]))
+        try await page(.home, "home-cover.png")
         controller.homeLayout = HomeLayout(cards: [
             .init(kind: .timer, column: 0, row: 0, width: 3, height: 2),
             .init(kind: .calendar, column: 3, row: 0, width: 3, height: 2),
@@ -269,6 +294,12 @@ enum PagePreview {
         controller.toggle()
 
         controller.calendarModel.showSample(sampleAgenda())
+        for (page, name) in [(SettingsCategory.overview, "overview"), (.usageReport, "usage"), (.agentReport, "agents")] {
+            controller.settingsCategory = page
+            try await write(NotchSettingsView(controller: controller), size: CGSize(width: 860, height: 760),
+                            to: output.appendingPathComponent("report-\(name).png"))
+            print("wrote report-\(name).png")
+        }
         controller.settingsCategory = .calendar
         try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 500),
                         to: output.appendingPathComponent("settings-calendar.png"))
@@ -394,6 +425,9 @@ enum PagePreview {
             let text = CardSample(language), code = language.rawValue
             ask("Bash", ["command": "swift build -c release", "description": text.reason])
             try await shoot("card-command-\(code)")
+            ask("Bash", ["command": "cd app\nswift build -c release > build.log 2>&1 & b=$!\nbash Tests/run.sh; echo \"checks $?\"; wait $b\nrm -f out/*.png\nfor page in home status; do ./shoot.sh $page; done\ncurl -s https://example.com/report -d @build.log",
+                         "description": text.reason])
+            try await shoot("card-script-\(code)")
             ask("AskUserQuestion", ["questions": [text.single]])
             try await shoot("card-single-\(code)")
             ask("AskUserQuestion", ["questions": [text.multiple]])
@@ -672,7 +706,10 @@ enum PagePreview {
         case .keepAwake: NotchKeepAwakeView.contentHeight
         case .shelf: NotchShelfView.contentHeight
         case .mirror: NotchMirrorView.contentHeight
-        case .aiUsage: NotchAIUsageView.contentHeight
+        case .aiUsage: NotchAIUsageView.contentHeight(
+            paceCards: NotchAIUsageView.paceCards(codex: controller.codexSnapshot?.windows ?? [], codexReadAt: controller.codexUsageUpdatedAt,
+                                                  claude: controller.claudeUsage, now: .now),
+            showsHistory: controller.usageHistorySummary != nil)
         case .agents: NotchQuestView.contentHeight(controller)
         case .status: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans)
         case .music: NotchView.playbackHeight(showsLyrics: false)

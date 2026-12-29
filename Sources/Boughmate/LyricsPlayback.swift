@@ -14,6 +14,7 @@ final class LyricsPlayback {
         var receivedAt: Date
         var coverKey: String?
         var cover: NSImage?
+        var backdrop: CGImage?
     }
 
     private static let stoppedClearDelay: Duration = .milliseconds(900)
@@ -37,6 +38,8 @@ final class LyricsPlayback {
 
     var track: PlayingTrack? { current?.track }
     var artwork: NSImage? { current?.cover }
+    /// The cover blurred and darkened, for behind the Home card.
+    var backdrop: CGImage? { current?.backdrop }
 
     var lyrics: TimedLyrics? {
         if case .ready(let lyrics) = status { lyrics } else { nil }
@@ -140,6 +143,7 @@ final class LyricsPlayback {
         }
         if coverChanged {
             next.coverKey = cover.key
+            next.backdrop = cover.backdrop
             next.cover = cover.image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
         }
         current = next

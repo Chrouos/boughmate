@@ -2,7 +2,7 @@ import Foundation
 
 @main
 enum CodexUsageCheck {
-    static func main() throws {
+    static func main() async throws {
         if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--record" {
             recordSessions(CommandLine.arguments[3], at: URL(fileURLWithPath: CommandLine.arguments[2]))
             return
@@ -285,6 +285,10 @@ enum CodexUsageCheck {
         precondition(format.pace(runsOut: readAt.addingTimeInterval(3 * 86_400 + 7200), now: readAt) == "照目前速度約 3 天 2 小時後用完")
         precondition(format.pace(runsOut: readAt.addingTimeInterval(-60), now: readAt) == "照目前速度可能已用完",
                      "a run-out time already past by the time it is shown")
+        precondition(window(used: 80, hoursIn: 2).pace(readAt: readAt).map { abs($0.percent - 40) < 0.01 && !$0.isDaily } == true)
+        precondition(window(used: 20, hoursIn: 48, length: 10_080).pace(readAt: readAt).map { abs($0.percent - 10) < 0.01 && $0.isDaily } == true)
+        precondition(window(used: 10, hoursIn: 0.5).pace(readAt: readAt) == nil)
+        precondition(format.rate((40, false)) == "每小時 40%" && format.rate((0.5, true)) == "每天 0.5%")
         let fastWindow = window(used: 80, hoursIn: 2)
         precondition(NotchAIUsageView.paceCards(codex: [fastWindow], codexReadAt: readAt, claude: nil, now: readAt) == 1)
         precondition(NotchAIUsageView.paceCards(codex: [fastWindow], codexReadAt: nil, claude: nil, now: readAt) == 0)
@@ -294,7 +298,112 @@ enum CodexUsageCheck {
                      "an expired Claude reading shows no pace")
         precondition(NotchAIUsageView.contentHeight(paceCards: 2) ==
                      NotchAIUsageView.contentHeight + 2 * NotchAIUsageView.paceLineHeight)
+        precondition(NotchAIUsageView.shortCards([[fastWindow], [fastWindow, fastWindow]], paceCards: 0) == 1 &&
+                     NotchAIUsageView.shortCards([[fastWindow], []], paceCards: 1) == 0)
+        precondition(NotchAIUsageView.contentHeight(paceCards: 0, shortCards: 2) == NotchAIUsageView.contentHeight - 80)
         print("PASS pace warns when the quota runs out before it resets, from one reading")
+
+        // The glow takes each service's most used window and drops the ones that have reset.
+        let clock = Date(timeIntervalSince1970: 1_000)
+        func quota(_ used: Double, resetsAt: Double? = 2_000) -> AIUsageWindow {
+            AIUsageWindow(usedPercent: used, windowDurationMins: 300, resetsAt: resetsAt)
+        }
+        precondition(UsageGlowModel.tones([[quota(20), quota(85)], [quota(95)]], now: clock) == [.warning, .critical])
+        precondition(UsageGlowModel.tones([[quota(20), quota(95, resetsAt: 900)], []], now: clock) == [.ample])
+        precondition(UsageGlowModel.tones([[quota(95, resetsAt: 900)]], now: clock).isEmpty)
+        print("PASS usage glow colours each service by its most used live window")
+
+        try await checkUsageHistory()
+    }
+
+    /// Counts sample logs in a folder of its own.
+    private static func checkUsageHistory() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Boughmate.history." + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let claude = folder.appending(path: "claude/project"), codex = folder.appending(path: "codex")
+        for logs in [claude, codex] { try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true) }
+        var store = UsageHistoryStore()
+        store.file = folder.appending(path: "saved/usage-history.json")
+        store.claudeLogs = [folder.appending(path: "claude")]
+        store.codexLogs = [codex, folder.appending(path: "archived")]
+        let calendar = UsageHistory.dayCalendar(timeZone: TimeZone(secondsFromGMT: 8 * 3600)!)
+        let now = ISO8601DateFormatter().date(from: "2026-12-29T04:00:00Z")!
+
+        func reply(_ id: String, _ time: String, _ output: Int) -> String {
+            #"{"type":"assistant","timestamp":"\#(time)","message":{"id":"\#(id)","usage":{"input_tokens":1,"cache_creation_input_tokens":9,"cache_read_input_tokens":5000,"output_tokens":\#(output)}}}"# + "\n"
+        }
+        func count(_ total: Int, _ time: String) -> String {
+            #"{"timestamp":"\#(time)","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":\#(total)},"last_token_usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":10}}}}"# + "\n"
+        }
+        func append(_ text: String, to file: URL) throws {
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(text.utf8))
+            try handle.close()
+        }
+
+        let session = claude.appending(path: "a.jsonl"), rollout = codex.appending(path: "rollout.jsonl")
+        // 17:00 UTC is already the next day in UTC+8; each reply spans several lines.
+        try (reply("one", "2026-12-27T15:00:00.123Z", 90) + reply("one", "2026-12-27T15:00:00.456Z", 90) +
+             #"{"type":"user","message":{"content":"\"usage\":{"}}"# + "\n" + reply("two", "2026-12-27T17:00:00.000Z", 190))
+            .write(to: session, atomically: true, encoding: .utf8)
+        try (count(110, "2026-12-28T01:00:00.000Z") + count(110, "2026-12-28T01:00:05.000Z") + count(220, "2026-12-28T01:01:00.000Z"))
+            .write(to: rollout, atomically: true, encoding: .utf8)
+        var history = try await store.update(now: now, calendar: calendar)
+        precondition(history.days == ["2026-12-27": .init(claude: 100, codex: 0), "2026-12-28": .init(claude: 200, codex: 100)],
+                     "\(history.days)")
+
+        // Half a line waits until the rest is written.
+        let late = reply("three", "2026-12-29T01:00:00.000Z", 40)
+        try append(String(late.prefix(60)), to: session)
+        history = try await store.update(now: now, calendar: calendar)
+        precondition(history.days["2026-12-29"] == nil)
+        try append(String(late.dropFirst(60)), to: session)
+        history = try await store.update(now: now, calendar: calendar)
+        precondition(history.days["2026-12-29"]?.claude == 50)
+
+        // A resumed session copies old replies, and an archived log moves; neither counts twice.
+        try reply("one", "2026-12-27T15:00:00.123Z", 90).write(to: claude.appending(path: "b.jsonl"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: store.codexLogs[1], withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: rollout, to: store.codexLogs[1].appending(path: "rollout.jsonl"))
+        let days = history.days
+        history = try await store.update(now: now, calendar: calendar)
+        precondition(history.days == days)
+
+        // Deleted logs leave their days behind, even once their replies are forgotten.
+        try FileManager.default.removeItem(at: session)
+        let later = now.addingTimeInterval(90 * 86_400)
+        history = try await store.update(now: later, calendar: calendar)
+        precondition(history.days == days && history.counted.isEmpty && history.offsets.count == 2)
+        try FileManager.default.moveItem(at: claude.appending(path: "b.jsonl"), to: claude.appending(path: "c.jsonl"))
+        history = try await store.update(now: later, calendar: calendar)
+        precondition(history.days == days, "a forgotten day is final")
+
+        // An unreadable file is set aside instead of being overwritten.
+        try Data("{".utf8).write(to: store.file)
+        _ = try await store.update(now: now, calendar: calendar)
+        let aside = try Data(contentsOf: store.file.appendingPathExtension("unreadable"))
+        precondition(aside == Data("{".utf8))
+
+        let summary = UsageHistorySummary(days: days, weeks: 4, now: now, calendar: calendar)!
+        precondition(summary.total == 450 && summary.codex == 100 && summary.streak == 3 && summary.busiest.day.total == 300)
+        precondition(summary.weeks.count == 4 && summary.weeks.allSatisfy { $0.count == 7 })
+        let cells = summary.weeks.joined().compactMap { $0 }
+        precondition(cells.last?.level == 1 && cells.filter { $0.level == 4 }.map(\.day.total) == [300])
+        precondition(cells.first?.isBeforeRecord == true && cells.last?.isBeforeRecord == false)
+        let nextDay = now.addingTimeInterval(86_400)
+        precondition(UsageHistorySummary(days: days, weeks: 4, now: nextDay, calendar: calendar)?.streak == 3,
+                     "a day not used yet keeps the streak")
+        precondition(UsageHistorySummary(days: days, weeks: 4, now: nextDay + 86_400, calendar: calendar)?.streak == 0)
+        precondition(UsageHistorySummary(days: [:], weeks: 4, now: now, calendar: calendar) == nil)
+        let report = UsageReport(days: days, period: .week, service: .all, now: now, calendar: calendar)
+        precondition(report.total == 450 && report.dayCount == 7 && report.dailyAverage == 64 && !report.isWeekly &&
+                     report.rows.map(\.total) == [50, 300, 100] && report.bars.count == 4)
+        precondition(UsageReport(days: days, period: .week, service: .codex, now: now, calendar: calendar).total == 100)
+        let old = days.merging(["2026-08-01": UsageHistory.Day(claude: 7, codex: 0)]) { $1 }
+        let whole = UsageReport(days: old, period: .all, service: .all, now: now, calendar: calendar)
+        precondition(whole.isWeekly && whole.total == 457 && whole.bars.count == 3, "\(whole.bars)")
+        print("PASS usage history counts each reply once, by local day, and outlives the logs")
     }
 
     private static let sessionsPerWriter = 8

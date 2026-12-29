@@ -11,7 +11,19 @@ struct NotchAIUsageView: View {
     static let paceLineHeight: CGFloat = 14
 
     /// The page grows by each service's pace line, so neither card scrolls out of view.
-    static func contentHeight(paceCards: Int) -> CGFloat { contentHeight + CGFloat(paceCards) * paceLineHeight }
+    static func contentHeight(paceCards: Int, shortCards: Int = 0, showsHistory: Bool = false) -> CGFloat {
+        contentHeight + CGFloat(paceCards) * paceLineHeight - CGFloat(shortCards) * shortCardSaving
+            + (showsHistory ? UsageHistoryCard.height + 10 : 0)
+    }
+
+    /// What a card saves when its only reading sits beside the name instead of below it.
+    private static let shortCardSaving: CGFloat = 40
+
+    /// How many cards have a single reading. One with a pace line keeps the full height, since the
+    /// longer line may not fit beside the name.
+    static func shortCards(_ services: [[AIUsageWindow]], paceCards: Int) -> Int {
+        max(0, services.filter { $0.count == 1 }.count - paceCards)
+    }
 
     /// How many service cards show a pace line at `now`: those with a live reading whose pace
     /// runs out before the reset.
@@ -42,6 +54,10 @@ struct NotchAIUsageView: View {
             if controller.visibleCodexRefreshInterval != nil { await controller.monitorCodexUsage() }
         }
         .task { controller.reloadClaudeUsage() }
+        // Once each time the page comes into sight, never on a timer.
+        .task(id: controller.readsUsageHistory) {
+            if controller.readsUsageHistory { await controller.refreshUsageHistory() }
+        }
     }
 
     /// The page's cards without the scroll view, so previews can render them.
@@ -50,6 +66,9 @@ struct NotchAIUsageView: View {
             VStack(alignment: .leading, spacing: 10) {
                 codexRow(now: context.date)
                 claudeRow(now: context.date)
+                if let summary = controller.usageHistorySummary {
+                    UsageHistoryCard(summary: summary, language: language) { controller.showReport(.usageReport) }
+                }
             }
         }
     }
@@ -174,19 +193,75 @@ struct NotchAIUsageView: View {
         .accessibilityValue(help ?? "")
     }
 
+    /// One quota keeps its ring beside the name. Several line up as rows, so they compare at a glance.
+    @ViewBuilder
     private func gauges(_ windows: [AIUsageWindow], now: Date, readAt: Date?, marksExpiredReadings: Bool) -> some View {
-        HStack(spacing: 14) {
-            ForEach(windows.indices, id: \.self) { index in
-                let window = windows[index]
-                let isExpired = marksExpiredReadings && window.isExpired(at: now)
-                gauge(window, now: now, isExpired: isExpired,
-                      runsOut: isExpired ? nil : readAt.flatMap(window.runsOut(readAt:)))
+        if windows.count > 1 {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(windows.indices, id: \.self) { index in
+                    let window = windows[index]
+                    row(window, now: now, isExpired: marksExpiredReadings && window.isExpired(at: now), readAt: readAt)
+                }
             }
+            .frame(minWidth: Self.rowsWidth, maxWidth: .infinity)
+        } else if let window = windows.first {
+            gauge(window, now: now, isExpired: marksExpiredReadings && window.isExpired(at: now), readAt: readAt)
         }
     }
 
-    private func gauge(_ window: AIUsageWindow, now: Date, isExpired: Bool, runsOut: Date?) -> some View {
-        let pace = runsOut.map { format.pace(runsOut: $0, now: now) }
+    /// Wide enough that the rows always go under the name, whatever the language.
+    private static let rowsWidth: CGFloat = 340
+
+    private func row(_ window: AIUsageWindow, now: Date, isExpired: Bool, readAt: Date?) -> some View {
+        let tone: StatusTone = isExpired ? .unavailable : .codex(window.usedPercent)
+        let remaining = format.remaining(window)
+        let reset = isExpired ? language.text("讀值已過期") : format.reset(window, now: now)
+        let rate = isExpired ? nil : readAt.flatMap(window.pace(readAt:)).map(format.rate)
+        let pace = isExpired ? nil : readAt.flatMap(window.runsOut(readAt:)).map { format.pace(runsOut: $0, now: now) }
+        return VStack(alignment: .leading, spacing: 1) {
+            // Fixed columns, so the rows of both services line up with each other.
+            HStack(spacing: 10) {
+                Text(verbatim: format.shortTitle(window))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .frame(width: 44, alignment: .leading)
+                Capsule()
+                    .fill(.white.opacity(0.12))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { geometry in
+                            Capsule().fill(tone.tint).frame(width: geometry.size.width * remaining / 100)
+                        }
+                    }
+                    .frame(height: 5)
+                Text(verbatim: format.percent(remaining))
+                    .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(tone.valueColor)
+                    .frame(width: 38, alignment: .trailing)
+                Text(verbatim: reset ?? "")
+                    .foregroundStyle(.white.opacity(0.65))
+                    .help(format.resetDate(window) ?? "")
+                    .frame(width: 92, alignment: .leading)
+                Text(verbatim: rate ?? "")
+                    .foregroundStyle(.white.opacity(0.65))
+                    .help(language.text("這段期間到目前為止的平均使用速度"))
+                    .frame(width: 72, alignment: .trailing)
+            }
+            .font(.system(size: 10.5).monospacedDigit())
+            .minimumScaleFactor(0.8)
+            if let pace {
+                Text(verbatim: pace)
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(StatusTone.warning.tint)
+                    .help(language.text("照這段期間到目前為止的平均使用速度估算"))
+                    .padding(.leading, 54)
+            }
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(format.accessibilitySummary(window, detail: [reset, rate, pace].compactMap { $0 }.nilIfEmpty?.joined(separator: ", ")))
+    }
+
+    private func gauge(_ window: AIUsageWindow, now: Date, isExpired: Bool, readAt: Date?) -> some View {
+        let pace = isExpired ? nil : readAt.flatMap(window.runsOut(readAt:)).map { format.pace(runsOut: $0, now: now) }
         let tone: StatusTone = isExpired ? .unavailable : .codex(window.usedPercent)
         let remaining = format.remaining(window)
         let reset = isExpired ? language.text("讀值已過期") : format.reset(window, now: now)
@@ -268,7 +343,7 @@ struct NotchAIUsageView: View {
                 .frame(height: 26)
                 .hoverHighlight(Capsule(), tint: Self.claudeTint, resting: 0.14, hover: 0.12)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .fixedSize()
         .help(language.text("在設定中設定 Claude Code 的狀態列"))
     }
@@ -442,6 +517,12 @@ struct CodexUsageFormat {
             span = language.format("%d 天 %d 小時", minutes / (24 * 60), minutes % (24 * 60) / 60)
         }
         return language.format("照目前速度約 %@後用完", span)
+    }
+
+    /// "每小時 6%" or, for a window longer than a day, "每天 11%".
+    func rate(_ pace: (percent: Double, isDaily: Bool)) -> String {
+        let percent = (pace.percent / 100).formatted(.percent.precision(.fractionLength(pace.percent < 1 ? 1 : 0)).locale(language.locale))
+        return pace.isDaily ? language.format("每天 %@", percent) : language.format("每小時 %@", percent)
     }
 
     func resetDate(_ window: AIUsageWindow) -> String? {

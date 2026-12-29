@@ -16,48 +16,86 @@ struct NotchSettingsView: View {
     var body: some View {
         let category = controller.settingsCategory ?? .general
         HStack(spacing: 0) {
-            List(SettingsCategory.allCases, selection: $controller.settingsCategory) { item in
-                Label(tr(item.title), systemImage: item.icon)
-                    .tag(item)
-            }
-            .listStyle(.sidebar)
-            .frame(width: 162)
-            .accessibilityLabel(tr("設定分類"))
+            WindowSidebar(controller: controller).frame(width: 176)
 
-            Divider()
+            Divider().ignoresSafeArea()
             VStack(spacing: 0) {
-                ScrollViewReader { scroll in
-                    Form {
-                        switch category {
-                        case .general: generalSettings
-                        case .notch: notchSettings
-                        case .music: musicSettings
-                        case .status: statusSettings
-                        case .aiUsage: aiUsageSettings
-                        case .calendar: CalendarSettings(controller: controller, calendar: controller.calendarModel)
-                        case .pet: petSettings
-                        case .notifications: notificationSettings
-                        }
-                    }
-                    .formStyle(.grouped)
-                    .id(category)
-                    .task(id: category) {
-                        guard category == .notch, controller.shouldRevealStatusSizeInSettings else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        scroll.scrollTo(SettingsAnchor.statusSize, anchor: .top)
-                        controller.shouldRevealStatusSizeInSettings = false
-                    }
-                }
-
-                if category == .notch {
-                    Divider()
-                    notchFooter
+                pageHeader(category)
+                switch category {
+                case .overview: OverviewReport(controller: controller)
+                case .usageReport: UsageReportView(controller: controller)
+                case .agentReport: AgentReportView(controller: controller)
+                default: settingsPage(category)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(PageEntrance(moves: controller.animatesWindow))
+            .id(category)
+            .ignoresSafeArea(edges: .top)
         }
         .environment(\.locale, controller.settingsLanguage.locale)
+        .environment(\.allowsPanelMotion, controller.motion != .off)
+        // Read once each time a report opens, never on a timer.
+        .task(id: category) {
+            guard [.overview, .usageReport].contains(category) else { return }
+            controller.reloadClaudeUsage()
+            async let quota: Void = category == .overview ? controller.refreshStaleCodexUsage() : ()
+            if controller.usageHistoryEnabled { await controller.refreshUsageHistory() }
+            await quota
+        }
+    }
+
+    /// Every page's title, level with the window's buttons. What can be pressed stays below the title
+    /// bar's own strip, which takes clicks to move the window.
+    private func pageHeader(_ category: SettingsCategory) -> some View {
+        HStack {
+            Text(tr(category.title)).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Spacer()
+            if category == .usageReport, controller.usageHistoryEnabled {
+                RefreshButton { await controller.refreshUsageHistory() }
+                    .help(tr("重新讀取用量"))
+                    .accessibilityLabel(tr("重新讀取用量"))
+            }
+        }
+        .frame(height: 28)
+        .padding(.top, 28)
+        .padding(.bottom, 6)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: 860)
+    }
+
+    private func settingsPage(_ category: SettingsCategory) -> some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { scroll in
+                Form {
+                    switch category {
+                    case .general: generalSettings
+                    case .notch: notchSettings
+                    case .music: musicSettings
+                    case .status: statusSettings
+                    case .aiUsage: aiUsageSettings
+                    case .calendar: CalendarSettings(controller: controller, calendar: controller.calendarModel)
+                    case .pet: petSettings
+                    case .notifications: notificationSettings
+                    case .overview, .usageReport, .agentReport: EmptyView()
+                    }
+                }
+                .formStyle(.grouped)
+                .id(category)
+                .task(id: category) {
+                    guard category == .notch, controller.shouldRevealStatusSizeInSettings else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    scroll.scrollTo(SettingsAnchor.statusSize, anchor: .top)
+                    controller.shouldRevealStatusSizeInSettings = false
+                }
+            }
+
+            if category == .notch {
+                Divider()
+                notchFooter
+            }
+        }
     }
 
     @ViewBuilder
@@ -336,6 +374,11 @@ struct NotchSettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        Section(tr("用量紀錄")) {
+            captionedToggle(tr("顯示每日用量"),
+                            tr("打開 AI 額度頁時，從 Claude Code 和 Codex 的對話紀錄加總 token 數量。只保存每日總數，不保存對話內容。"),
+                            isOn: $controller.usageHistoryEnabled)
+        }
         Section(tr("首頁的 AI 額度卡片")) {
             // One Home card lists every chosen service, so adding services never adds cards.
             // The last service stays on so the card always has something to show.
@@ -435,6 +478,9 @@ struct NotchSettingsView: View {
                     Text(tr(theme.title)).tag(theme)
                 }
             }
+            captionedToggle(tr("用量光暈"),
+                            tr("收合時，瀏海邊緣依 AI 額度用量發光：80% 起轉黃，90% 起轉紅。助理等你批准時會閃一下。"),
+                            isOn: $controller.usageGlowEnabled)
             Picker(tr("收合時顯示"), selection: $controller.compactContent) {
                 ForEach(CompactContent.allCases, id: \.self) { option in
                     Text(tr(option.title)).tag(option)

@@ -5,7 +5,7 @@ description: 在真實的 macOS 桌面上啟動隔離的 Boughmate（瀏海面�
 
 # 驗證 Boughmate
 
-Boughmate 是 macOS 選單列 App：瀏海位置的 `NSPanel`、選單列圖示、獨立的「Boughmate 設定」視窗。這個 skill 建置一份偏好設定與使用者自己那份分開的實例，用 `bin/verify-boughmate` 操作它。所有指令都在 repo 根目錄執行：
+Boughmate 是 macOS 選單列 App：瀏海位置的 `NSPanel`、選單列圖示、獨立的「Boughmate」視窗。這個 skill 建置一份偏好設定與使用者自己那份分開的實例，用 `bin/verify-boughmate` 操作它。所有指令都在 repo 根目錄執行：
 
 ```bash
 V=.claude/skills/verify-boughmate/bin/verify-boughmate
@@ -46,11 +46,11 @@ $V doctor
 | 指令 | 用途 |
 | --- | --- |
 | `ax tree [--window <標題>] [--depth N]` | 印出輔助使用樹：角色、`label`、`title`、`value`、`@x,y 寬x高`（左上原點的螢幕座標） |
-| `ax windows` | 列出視窗。第一個無標題的 `AXWindow` 就是瀏海面板，設定視窗標題是 `Boughmate 設定` |
+| `ax windows` | 列出視窗。第一個無標題的 `AXWindow` 就是瀏海面板，設定視窗標題是 `Boughmate` |
 | `ax find <標籤> [--role R] [--window W]` | 找元素並印出位置 |
 | `ax press <標籤>` | 觸發 `AXPress`，按鈕、選單項目、勾選框都能用，不會移動游標 |
 | `ax press <目前的值> --role AXPopUpButton` | 打開彈出選單（標籤是目前的值，例如 `繁體中文`），再用 `ax press <項目> --role AXMenuItem` 選擇 |
-| `ax select <標籤> --window "Boughmate 設定"` | 選取設定側欄的分類，例如 `瀏海`、`系統狀態` |
+| `ax select <標籤> --window "Boughmate"` | 選取設定側欄的分類，例如 `瀏海`、`系統狀態` |
 | `ax increment\|decrement <標籤> --role AXSlider [--times N]` | 一次移動滑桿一格，印出新值。拉到底就給大一點的 N |
 | `ax set <標籤> <數字>` | 直接設定滑桿的值 |
 | `ax click\|hover <標籤>` | 送出真的滑鼠事件，**會移動使用者的游標**。只在 `press` 無效時使用 |

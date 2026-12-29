@@ -39,7 +39,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             guard settingsLanguage != oldValue else { return }
             defaults.set(settingsLanguage.rawValue, forKey: "notch.settingsLanguage")
-            settingsWindow?.title = settingsLanguage.text("Boughmate 設定")
+            if NSApp?.mainMenu != nil { NSApp.mainMenu = AppMenu.make(for: self) }
             updateDisplayOptions()
         }
     }
@@ -482,7 +482,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         } else if case .plan(let plan) = visiblePendingApproval?.request.form {
             PlanText.height(plan, width: width).clamped(to: 28...300) + PlanText.noteHeight
         } else if let request = visiblePendingApproval?.request {
-            ApprovalRequestText.height(request, width: width).clamped(to: 28...(request.diff == nil ? 170 : 230))
+            ApprovalRequestText.height(request, width: width, language: settingsLanguage).clamped(to: 28...(request.diff == nil ? 170 : 230))
         } else {
             28
         }
@@ -797,6 +797,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             if isExpanded, selectedTab == .aiUsage { positionPanel() }
             scheduleQuotaResets()
+            updateUsageGlow()
         }
     }
     /// The latest refresh failed while an earlier reading is still shown; the reading stays so a
@@ -899,6 +900,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lastCodexUsageAttempt = .now
     }
 
+    /// One query for a page that opened, unless the last is still recent.
+    func refreshStaleCodexUsage() async {
+        if let lastCodexUsageAttempt, lastCodexUsageAttempt + .seconds(codexRefreshMinutes * 60) > .now { return }
+        await refreshCodexUsage()
+    }
+
     func monitorCodexUsage() async {
         let interval = Duration.seconds(codexRefreshMinutes * 60)
         while !Task.isCancelled {
@@ -924,16 +931,17 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func receiveNotice(id: String, kind: NotchNotice.Kind, source: NotchNotice.Source, project: String? = nil,
-                               appID: String? = nil, tty: String? = nil) {
+                               folder: String? = nil, appID: String? = nil, tty: String? = nil) {
         var updated = notices
         let staysQuiet = quietInMeetings && isInMeeting()
         // The person may be looking at the agent's tab, which only the terminal can tell.
         let tab = !staysQuiet && knowsTerminalTabs && frontAppID() == appID && idleTime() < Self.awayTime
             ? TerminalTab(appID: appID, tty: tty) : nil
-        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, appID: appID, tty: tty,
+        let notice = NotchNotice(id: id, source: source, date: .now, kind: kind, project: project, folder: folder, appID: appID, tty: tty,
                                  isQuiet: staysQuiet || tab != nil)
         guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
         if !notice.isQuiet { playAlert(kind == .approval ? .approval : .reply) }
+        if !notice.isQuiet, kind == .approval, motion != .off { usageGlow.noteRequest() }
         // One on its way out leaves its room at once, too.
         let changesBanner = notices.visible != updated.visible || closingNotice != nil
         cancelNoticeExit()
@@ -971,7 +979,49 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             if isExpanded, selectedTab == .aiUsage { positionPanel() }
             scheduleQuotaResets()
+            updateUsageGlow()
         }
+    }
+
+    // MARK: Usage glow
+
+    let usageGlow = UsageGlowModel()
+    private var usageGlowPanel: NSPanel?
+    /// Lights the collapsed bar's edge by the readings already at hand; it asks for none itself.
+    @Published var usageGlowEnabled: Bool {
+        didSet {
+            guard usageGlowEnabled != oldValue else { return }
+            defaults.set(usageGlowEnabled, forKey: Self.usageGlowKey)
+            updateUsageGlow()
+        }
+    }
+    private static let usageGlowKey = "notch.usageGlow"
+
+    private func updateUsageGlow() {
+        let had = showsUsageGlow
+        usageGlow.show(usageGlowEnabled ? [codexSnapshot?.windows ?? [], claudeUsage?.windows ?? []] : [])
+        if showsUsageGlow != had, !isExpanded { positionPanel() }
+    }
+
+    private var showsUsageGlow: Bool { usageGlow.services.contains { !$0.isEmpty } }
+
+    /// The glow has a window of its own under the panel, so the panel's size and clicks stay as they are.
+    private func prepareUsageGlow(around bar: NSRect, below panel: NSPanel) -> (panel: NSPanel, frame: NSRect)? {
+        guard showsUsageGlow else {
+            usageGlowPanel?.orderOut(nil)
+            return nil
+        }
+        let margin = UsageGlowView.margin
+        let frame = NSRect(x: bar.minX - margin, y: bar.minY - margin, width: bar.width + 2 * margin, height: bar.height + margin)
+        let glow = usageGlowPanel ?? makeClickThroughPanel(frame: frame, level: panel.level,
+                                                          content: UsageGlowView(model: usageGlow))
+        usageGlowPanel = glow
+        if !glow.isVisible {
+            glow.alphaValue = 0
+            glow.setFrame(frame, display: true)
+        }
+        glow.order(.below, relativeTo: panel.windowNumber)
+        return (glow, frame)
     }
 
     // MARK: Quota resets
@@ -1026,6 +1076,44 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func reloadClaudeUsage() {
         claudeUsage = try? ClaudeUsage.load(from: claudeUsageFile)
+    }
+
+    /// Where the agents' logs are; the checks and screenshots point it at samples.
+    var usageHistoryStore = UsageHistoryStore()
+    private static let usageHistoryKey = "ai.usageHistory"
+    @Published var usageHistoryEnabled: Bool {
+        didSet {
+            defaults.set(usageHistoryEnabled, forKey: Self.usageHistoryKey)
+            if !usageHistoryEnabled {
+                usageHistorySummary = nil
+                usageHistoryDays = [:]
+            }
+        }
+    }
+    @Published private(set) var usageHistorySummary: UsageHistorySummary? {
+        didSet {
+            if (oldValue == nil) != (usageHistorySummary == nil), isExpanded, selectedTab == .aiUsage { positionPanel() }
+        }
+    }
+    @Published private(set) var usageHistoryDays: [String: UsageHistory.Day] = [:]
+    var readsUsageHistory: Bool { usageHistoryEnabled && isPanelInSight }
+
+    /// Shows the saved days at once, then adds what the logs gained since.
+    func refreshUsageHistory() async {
+        let store = usageHistoryStore
+        if usageHistorySummary == nil, let saved = try? await store.saved() { showUsageHistory(saved) }
+        do {
+            showUsageHistory(try await store.update())
+        } catch {
+            FileHandle.standardError.write(Data("Boughmate could not save the usage history.\n".utf8))
+        }
+    }
+
+    private func showUsageHistory(_ history: UsageHistory) {
+        guard !Task.isCancelled, usageHistoryEnabled else { return }
+        let summary = UsageHistorySummary(days: history.days, weeks: UsageHistoryCard.weeks, now: .now)
+        if summary != usageHistorySummary { usageHistorySummary = summary }
+        if history.days != usageHistoryDays { usageHistoryDays = history.days }
     }
 
     @objc private func receiveClaudeUsage(_ notification: Notification) {
@@ -1198,7 +1286,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
               let kind = NotchNotice.Kind(hookEvent: rawKind), noticesEnabled(for: source) else { return }
         // The reply, or another agent's request, would take the approval's place. The agent replies again once its subagents are back.
         guard !keepsApproval else { return }
-        receiveNotice(id: id, kind: kind, source: source, project: project, appID: appID, tty: tty)
+        let folder = info["folder"].flatMap { $0.isEmpty || $0.count > 2 * NotchNotice.projectNameLimit + 1 ? nil : $0 }
+        receiveNotice(id: id, kind: kind, source: source, project: project, folder: folder, appID: appID, tty: tty)
     }
 
     private func refreshNotice() {
@@ -1733,6 +1822,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @Published private(set) var showsSupplementalStatus = false
+    var animatesWindow: Bool { motion != .off && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// Whether the sidebar's highlight slides to the current page, or is simply there.
+    private(set) var slidesToPage = false
+    func turnPage(to page: SettingsCategory, slides: Bool = true) {
+        guard page != settingsCategory else { return }
+        slidesToPage = slides && animatesWindow
+        settingsCategory = page
+    }
     private var supplementalStatusMotion: TimeInterval {
         motion == .off || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
     }
@@ -2207,6 +2304,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lyricTransition = LyricTransition(rawValue: defaults.string(forKey: "notch.lyricTransition") ?? "") ?? .rise
         backgroundTheme = defaults.string(forKey: "notch.backgroundTheme")
             .flatMap(NotchBackgroundTheme.init(rawValue:)) ?? .classic
+        usageGlowEnabled = defaults.object(forKey: Self.usageGlowKey) as? Bool ?? true
+        usageHistoryEnabled = defaults.object(forKey: Self.usageHistoryKey) as? Bool ?? true
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
         codexNoticesEnabled = defaults.bool(forKey: "notifications.codex")
         claudeNoticesEnabled = defaults.bool(forKey: "notifications.claude")
@@ -2585,18 +2684,32 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func showSettings() {
+        if settingsCategory.map(SettingsCategory.reports.contains) == true { settingsCategory = .general }
+        showWindow()
+    }
+
+    func showReport(_ report: SettingsCategory = .overview) {
+        settingsCategory = report
+        showWindow()
+    }
+
+    private func showWindow() {
         hoverTask?.cancel()
         if settingsWindow == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 660, height: 500),
-                styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                contentRect: NSRect(x: 0, y: 0, width: 880, height: 640),
+                styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
-            window.title = settingsLanguage.text("Boughmate 設定")
+            window.title = "Boughmate"
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 540, height: 360)
+            window.contentMinSize = NSSize(width: 680, height: 440)
             window.center()
+            // The checks have no bundle, and would leave a preferences file of their own behind.
+            if Bundle.main.bundleIdentifier != nil { window.setFrameAutosaveName("Boughmate.window") }
             // While settings is active, pointer movement reaches the app only through its key window.
             window.acceptsMouseMovedEvents = true
             NotificationCenter.default.addObserver(self, selector: #selector(settingsWillClose(_:)),
@@ -2608,6 +2721,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             content.sizingOptions = []
             window.contentView = content
         }
+        // With its window open Boughmate is an ordinary app, in the Dock and the app switcher.
+        NSApp.mainMenu = AppMenu.make(for: self)
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
@@ -2616,6 +2732,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// and draws them again when it opens. The window itself stays, with its size and place.
     @objc private func settingsWillClose(_ notification: Notification) {
         settingsWindow?.contentView = NSView()
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    /// A click on the Dock icon brings back a minimised or covered window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        settingsWindow?.deminiaturize(nil)
+        showWindow()
+        return false
     }
 
     private var keepsRevealed: Bool {
@@ -2838,9 +2962,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             pageHeight = NotchMirrorView.contentHeight
         case .aiUsage:
             pageWidth = 488
+            let paceCards = NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
+                                                       claude: claudeUsage, now: .now)
             pageHeight = NotchAIUsageView.contentHeight(
-                paceCards: NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
-                                                      claude: claudeUsage, now: .now))
+                paceCards: paceCards,
+                shortCards: NotchAIUsageView.shortCards([codexSnapshot?.windows ?? [], claudeUsage?.windows ?? []],
+                                                        paceCards: paceCards),
+                showsHistory: usageHistorySummary != nil)
         case .agents:
             pageWidth = NotchQuestView.width
             let openWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))
@@ -2943,12 +3071,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if shapeSize != targetFrame.size { shapeSize = targetFrame.size }
         let caption = prepareLyricsPanel(below: targetFrame.minY + bottomSpace, centerX: centerX,
                                          mainWidth: mainWidth, availableWidth: availableWidth, level: panel.level)
+        let bar = NSRect(x: centerX - mainWidth / 2, y: targetFrame.maxY - compactHeight, width: mainWidth, height: compactHeight)
+        let glow = prepareUsageGlow(around: bar, below: panel)
         // Use the same animator for immediate updates so they supersede any in-flight resize.
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             context.timingFunction = CAMediaTimingFunction(name: timing)
             panel.animator().setFrame(targetFrame, display: true)
             panel.animator().alphaValue = tucked ? 0 : 1
+            if let glow {
+                // Expanded, the panel shows the readings itself; the glow waits around the collapsed bar.
+                if !isExpanded { glow.panel.animator().setFrame(glow.frame, display: true) }
+                glow.panel.animator().alphaValue = tucked || isExpanded ? 0 : 1
+            }
             if let caption {
                 caption.panel.animator().setFrame(caption.frame, display: true)
             }
@@ -2968,19 +3103,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if let existing = belowNotchLyricsPanel {
             caption = existing
         } else {
-            caption = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
-                              backing: .buffered, defer: false)
-            caption.isOpaque = false
-            caption.backgroundColor = .clear
-            caption.hasShadow = false
-            caption.ignoresMouseEvents = true
-            caption.appearance = NSAppearance(named: .darkAqua)
-            caption.hidesOnDeactivate = false
-            caption.level = level
-            caption.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            let content = NSHostingView(rootView: BelowNotchLyricsView(controller: self))
-            content.sizingOptions = []
-            caption.contentView = content
+            caption = makeClickThroughPanel(frame: frame, level: level, content: BelowNotchLyricsView(controller: self))
             belowNotchLyricsPanel = caption
         }
         if !caption.isVisible {
@@ -2988,6 +3111,26 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             caption.orderFrontRegardless()
         }
         return (caption, frame)
+    }
+
+    /// A clear window beside the panel that only shows something; clicks go to what is under it.
+    private func makeClickThroughPanel(frame: NSRect, level: NSWindow.Level, content: some View) -> NSPanel {
+        // Unconstrained like the panel, so one that follows it can slide above the top edge.
+        let window = NotchPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.hidesOnDeactivate = false
+        window.level = level
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let hosting = NSHostingView(rootView: content)
+        hosting.sizingOptions = []
+        hosting.safeAreaRegions = []
+        window.contentView = hosting
+        return window
     }
 }
 

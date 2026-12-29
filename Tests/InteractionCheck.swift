@@ -23,6 +23,9 @@ enum InteractionCheck {
         // Agents at work on this Mac must not reach the checks, nor the checks' notices a running app.
         NotchNotice.agentEvent = Notification.Name("Boughmate.check." + UUID().uuidString)
         let controller = NotchController(defaults: defaults)
+        // The AI usage page opens below; it must not read this Mac's own logs.
+        let noHistory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        controller.usageHistoryStore = UsageHistoryStore(file: noHistory, claudeLogs: [], codexLogs: [])
         controller.petEnabled = false
         controller.autoHide = false
         controller.motion = .off
@@ -49,7 +52,7 @@ enum InteractionCheck {
         }
         check(statusItem?.button?.image != nil &&
               openMenu().filter { !$0.isSeparatorItem }.map(\.title) ==
-                ["展開面板", "計時器", "保持喚醒", "設定⋯", "同步歌詞（LRCLIB）", "提示音", "結束 Boughmate"] &&
+                ["展開面板", "計時器", "保持喚醒", "打開 Boughmate", "設定⋯", "同步歌詞（LRCLIB）", "提示音", "結束 Boughmate"] &&
               menuItem("設定⋯")?.action != nil, "status item has quick actions, Settings and Quit")
         func timerItems() -> [NSMenuItem] { menuItem("計時器")?.submenu?.items ?? [] }
         check(timerItems().filter { !$0.isSeparatorItem }.map(\.title)
@@ -206,7 +209,7 @@ enum InteractionCheck {
               NotchView.appManagerHeight > 2 * 84, "app manager grows to fit every row of tiles")
         let managerFrame = panel.frame
         controller.selectedTab = .aiUsage
-        check(panel.frame.height > managerFrame.height && panel.frame.maxY == managerFrame.maxY,
+        check(panel.frame.height != managerFrame.height && panel.frame.maxY == managerFrame.maxY,
               "AI Usage opens as a separate page and preserves the top edge")
         controller.selectedTab = .music
         app.sendEvent(mouseDown(in: panel))
@@ -248,21 +251,27 @@ enum InteractionCheck {
         check(!controller.isExpanded, "outside click collapses")
         if !controller.isExpanded { controller.toggle() }
         choose(menuItem("設定⋯"))
-        if let settings = app.windows.first(where: { $0.title == "Boughmate 設定" }) {
+        if let settings = app.windows.first(where: { $0.title == "Boughmate" }) {
             check(settings.isVisible, "menu action opens settings")
             controller.settingsLanguage = .english
-            check(settings.title == "Boughmate Settings" && settings.isVisible,
-                  "switching to English updates the open settings window")
+            check(NSApp.mainMenu?.items.map(\.title) == ["Boughmate", "Edit", "Window"] && settings.isVisible,
+                  "switching to English updates the app's menus while the window is open")
+            check(NSApp.activationPolicy() == .regular, "the open window makes Boughmate an ordinary app")
             check(openMenu().first?.title == "Collapse Panel" && menuItem("Settings…") != nil &&
                   openMenu().last?.title == "Quit Boughmate",
                   "switching to English updates the menu bar")
             controller.settingsLanguage = .traditionalChinese
-            check(settings.title == "Boughmate 設定", "switching back restores the Traditional Chinese title")
+            check(NSApp.mainMenu?.items.last?.title == "視窗", "switching back restores the Traditional Chinese menus")
+            controller.showReport()
+            check(controller.settingsCategory == .overview, "a report opens in the same window")
+            controller.showSettings()
+            check(controller.settingsCategory == .general, "Settings leaves the reports for a settings page")
             check(menuItem("設定⋯") != nil,
                   "switching back restores the Traditional Chinese menu bar")
             app.sendEvent(mouseDown(in: settings))
             check(controller.isExpanded, "settings click preserves expansion")
-            settings.orderOut(nil)
+            settings.close()
+            check(NSApp.activationPolicy() == .accessory, "closing the window takes Boughmate out of the Dock")
         } else {
             check(false, "menu action opens settings")
         }
@@ -418,7 +427,7 @@ enum InteractionCheck {
                 controller.widthAdjustment = previousWidth
             }
         }
-        app.windows.filter { $0.title == "Boughmate 設定" }.forEach { $0.orderOut(nil) }
+        app.windows.filter { $0.title == "Boughmate" }.forEach { $0.orderOut(nil) }
         let revealedFrame = panel.frame
         controller.autoHide = true
         controller.updateAutoHide(pointer: NSPoint(x: -10_000, y: -10_000), immediate: true)

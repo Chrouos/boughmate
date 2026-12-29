@@ -22,7 +22,7 @@ Preconditions:
 - Codex 讀值來自實際的 Codex CLI；Claude Code 讀值來自 `~/Library/Application Support/Boughmate/claude-usage.json`（使用者自己的狀態列寫的，唯讀）。兩者都要有讀值才看得出差別。
 
 - **預設。**`$V ax press "展開 Boughmate"`，等 3 秒讓 Codex 讀值到。卡片顯示 `Claude · 每週` 和剩餘百分比（驗證實例沒有 hook 事件，但 Claude 的額度檔有寫入時間）。拍 `$V shot home-ai-recent`。
-- **改成剩最少。**`$V ax press "設定⋯" --window menubar`、`$V ax select "AI 額度" --window "Boughmate 設定"`、`$V ax press "最近使用的服務" --role AXPopUpButton --window "Boughmate 設定"`，等 0.7 秒，`$V ax press "剩最少的額度" --role AXMenuItem --window "Boughmate 設定"`。`$V prefs home.ai.focus` 讀到 `tightest`；首頁卡片變成用量較高的那個服務。
+- **改成剩最少。**`$V ax press "設定⋯" --window menubar`、`$V ax select "AI 額度" --window "Boughmate"`、`$V ax press "最近使用的服務" --role AXPopUpButton --window "Boughmate"`，等 0.7 秒，`$V ax press "剩最少的額度" --role AXMenuItem --window "Boughmate"`。`$V prefs home.ai.focus` 讀到 `tightest`；首頁卡片變成用量較高的那個服務。
 - **Proof.**兩張首頁截圖、`home.ai.focus` 的值、卡片按鈕的 `label`（列出所有服務）。
 
 ## Gotchas

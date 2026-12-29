@@ -1,34 +1,48 @@
 import SwiftUI
 
-/// Everything a request says, for the approval card: the tool, the agent's reason, the whole
-/// command and every line a file change would touch.
+/// Everything a request says, for the approval card. What someone can judge comes first: what kind of
+/// thing it is, the agent's own words for it, and what stands out in the command. The whole command
+/// and every line a file change would touch follow.
 struct ApprovalRequestText: View, Equatable {
     let request: AgentApproval.Request
     let tint: Color
     let scale: CGFloat
+    let language: SettingsLanguage
     let onSeenAll: () -> Void
 
-    private static let spacing: CGFloat = 3
+    private static let spacing: CGFloat = 4
 
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.request == b.request && a.tint == b.tint && a.scale == b.scale }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.request == b.request && a.tint == b.tint && a.scale == b.scale && a.language == b.language }
 
     var body: some View {
         ReadThrough(onSeenAll: onSeenAll) {
             VStack(alignment: .leading, spacing: Self.spacing * scale) {
                 HStack(spacing: 6 * scale) {
-                    Text(verbatim: request.tool).foregroundStyle(tint)
+                    Text(verbatim: request.title(in: language)).foregroundStyle(tint)
                     if let diff = request.diff { DiffCounts(diff: diff) }
                 }
                 .font(.system(size: 11 * scale, weight: .bold))
                 if let detail = request.detail {
                     Text(verbatim: detail)
-                        .font(.system(size: 11 * scale))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .font(.system(size: 13 * scale, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                if let effects = RequestEffect.sentence(for: request, in: language) {
+                    Text(verbatim: effects)
+                        .font(.system(size: 11 * scale, weight: .semibold))
+                        .foregroundStyle(StatusTone.warning.tint)
+                }
+                if let heading = request.commandHeading(in: language) {
+                    Text(verbatim: heading)
+                        .font(.system(size: 10 * scale, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .padding(.top, Self.headingInset * scale)
                 }
                 if !request.summary.isEmpty {
+                    let isBelow = request.detail != nil
                     Text(verbatim: request.summary)
                         .font(.system(size: 11 * scale, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(.white.opacity(isBelow ? 0.7 : 0.9))
                 }
                 if let diff = request.diff { changes(diff) }
             }
@@ -64,22 +78,35 @@ struct ApprovalRequestText: View, Equatable {
     }
 
     /// The height the text takes at this width and normal size, so the card can make room first.
-    static func height(_ request: AgentApproval.Request, width: CGFloat) -> CGFloat {
-        lastHeight.value(for: Measured(content: request, width: width)) { measuredHeight(request, width: width) }
+    static func height(_ request: AgentApproval.Request, width: CGFloat, language: SettingsLanguage) -> CGFloat {
+        lastHeight.value(for: Measured(content: Wording(request: request, language: language), width: width)) {
+            measuredHeight(request, width: width, language: language)
+        }
     }
 
-    private static var lastHeight = LastResult<Measured<AgentApproval.Request>, CGFloat>()
+    private static var lastHeight = LastResult<Measured<Wording>, CGFloat>()
 
-    private static func measuredHeight(_ request: AgentApproval.Request, width: CGFloat) -> CGFloat {
+    private struct Wording: Equatable {
+        let request: AgentApproval.Request
+        let language: SettingsLanguage
+    }
+
+    private static let headingInset: CGFloat = 4
+
+    private static func measuredHeight(_ request: AgentApproval.Request, width: CGFloat, language: SettingsLanguage) -> CGFloat {
         let code = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
         let parts: [(String, NSFont, CGFloat)] = [
-            (request.tool, .systemFont(ofSize: 11, weight: .bold), width), (request.detail ?? "", .systemFont(ofSize: 11), width),
+            (request.title(in: language), .systemFont(ofSize: 11, weight: .bold), width),
+            (request.detail ?? "", .systemFont(ofSize: 13, weight: .semibold), width),
+            (RequestEffect.sentence(for: request, in: language) ?? "", .systemFont(ofSize: 11, weight: .semibold), width),
+            (request.commandHeading(in: language) ?? "", .systemFont(ofSize: 10, weight: .medium), width),
             (request.summary, code, width)
         ].filter { !$0.0.isEmpty }
         func measure(_ text: String, _ font: NSFont, _ width: CGFloat) -> CGFloat {
             CardText.height(NSAttributedString(string: text, attributes: [.font: font]), width: width)
         }
         var height = parts.map(measure).reduce(0, +) + spacing * CGFloat(max(0, parts.count - 1))
+        if request.commandHeading(in: language) != nil { height += headingInset }
         if let diff = request.diff {
             // Measured block by block, as they are drawn, since each rounds up on its own.
             height += spacing + blocks(diff).map { measure($0.text, code, width - changeInset * 2) }.reduce(0, +)

@@ -285,7 +285,7 @@ struct NotchQuestView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .onHover { hover($0, session.id) }
             .modifier(AgentDescription(controller: controller, session: session, win: win))
             .allowsHitTesting(isHere)
@@ -433,7 +433,7 @@ struct NotchQuestView: View {
             Button { controller.switchToAgent(appID: last?.appID, tty: last?.tty) } label: {
                 QuestSprite(controller: controller, animal: animal, pose: .sleep, size: QuestLayout.bedSize).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .allowsHitTesting(last != nil)
             .help(title)
             .accessibilityLabel(title)
@@ -473,7 +473,7 @@ struct NotchQuestView: View {
                     .frame(width: QuestLayout.restRoom(width: width) - 8)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .allowsHitTesting(agent.appID != nil)
                 .help(title)
                 .accessibilityLabel(title)
@@ -609,7 +609,7 @@ struct NotchQuestView: View {
                             .frame(height: Self.cellHeight - 6)
                             .hoverHighlight(RoundedRectangle(cornerRadius: 10), resting: 0.05, hover: 0.08)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .modifier(AgentDescription(controller: controller, session: session))
                         .frame(height: Self.cellHeight)
                     }
@@ -685,7 +685,7 @@ struct NotchQuestView: View {
             .background(.black.opacity(0.45), in: Capsule())
             .hoverHighlight(Capsule(), tint: Self.tint, resting: 0.14, hover: 0.12)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     /// Nobody at work: what the week came to, and any hooks that need a hand. Hooks count rather than
@@ -981,13 +981,17 @@ private struct AgentRequest: View {
     private var text: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
-                (Text(verbatim: project).fontWeight(.bold) + Text(verbatim: " · " + (request.form.map { language.text($0.title) } ?? request.tool)).fontWeight(.semibold))
+                (Text(verbatim: project).fontWeight(.bold) + Text(verbatim: " · " + (request.form.map { language.text($0.title) } ?? request.title(in: language))).fontWeight(.semibold))
                     .foregroundStyle(StatusTone.warning.tint)
                 if let diff = request.diff { DiffCounts(diff: diff).fontWeight(.semibold) }
             }
-            if let detail = request.detail { Text(verbatim: detail).foregroundStyle(.white.opacity(0.7)) }
+            if let detail = request.detail { Text(verbatim: detail).fontWeight(.semibold) }
+            if let effects = RequestEffect.sentence(for: request, in: language) {
+                Text(verbatim: effects).fontWeight(.semibold).foregroundStyle(StatusTone.warning.tint)
+            }
             if !request.summary.isEmpty {
                 Text(verbatim: request.summary).font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(request.detail == nil ? 1 : 0.7))
             }
         }
         .font(.system(size: 11))
@@ -1008,7 +1012,7 @@ private struct AgentRequest: View {
                 .frame(height: 28)
                 .hoverHighlight(Capsule(), tint: tint, resting: resting, hover: 0.15)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }
 

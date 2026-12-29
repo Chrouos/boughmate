@@ -47,6 +47,8 @@ struct NotchNotice: Equatable {
     var kind: Kind = .reply
     /// The name of the folder the agent works in, so notices from several projects can be told apart.
     var project: String?
+    /// The same folder with the one it is in, such as "Documents/website", or "~" for the home folder.
+    var folder: String?
     /// The bundle identifier of the app the agent runs in, when the hook found one.
     var appID: String?
     /// The terminal it runs in there, such as "/dev/ttys002", which tells the app's tabs apart.
@@ -85,6 +87,18 @@ struct NotchNotice: Equatable {
         else { return nil }
         let name = folder.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? nil : String(name.prefix(projectNameLimit))
+    }
+
+    /// The working folder as the banner shows it: with its parent, so a plain name still says where it is.
+    static func folderName(fromWorkingDirectory path: String?, home: String = NSHomeDirectory()) -> String? {
+        guard let path, path.hasPrefix("/") else { return nil }
+        let folder = URL(fileURLWithPath: path).standardizedFileURL
+        let home = URL(fileURLWithPath: home).standardizedFileURL.path
+        if folder.path == home { return "~" }
+        guard let name = projectName(fromWorkingDirectory: path) else { return nil }
+        let parent = folder.deletingLastPathComponent()
+        if parent.path == "/" { return "/" + name }
+        return (parent.path == home ? "~" : String(parent.lastPathComponent.prefix(projectNameLimit))) + "/" + name
     }
 
     static func postEvent(from source: Source, input: Data) {
@@ -137,6 +151,7 @@ struct NotchNotice: Equatable {
         if event.hook_event_name == "UserPromptSubmit", event.agent_id != nil { return nil }
         var info = ["kind": event.hook_event_name, "source": source.rawValue, "session": event.session_id]
         if let project = projectName(fromWorkingDirectory: event.cwd) { info["project"] = project }
+        if let folder = folderName(fromWorkingDirectory: event.cwd) { info["folder"] = folder }
         if let app { info["app"] = app }
         if let tty, TerminalTab.isValid(tty) { info["tty"] = tty }
         if kind == .approval, let agent = event.agent_id, agent.utf8.count <= 256 { info["agent"] = agent }

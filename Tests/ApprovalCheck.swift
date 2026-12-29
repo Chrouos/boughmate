@@ -229,6 +229,23 @@ enum ApprovalCheck {
         precondition(issue?.summary == "draft: true\npath: a\ntitle: Bug", "every argument of an unknown tool is shown")
         let long = AgentApproval.request(from: input("Bash", ["command": String(repeating: "a", count: 5000)]))
         precondition(long?.summary.count == 5000, "a long command is never cut")
+        for (command, effects) in [
+            ("ls -la", []), ("echo 'platform' && grep -rn rm Sources", []), ("git status && git log -3", []), ("swift build", []),
+            ("rm -f $U/*.png", [.deletes]), ("cd x && /bin/rm -rf build", [.deletes]), ("ls\nrm a", [.deletes]),
+            ("find . -name '*.o' -delete", [.deletes]), ("ls | xargs -0 rm -f", [.deletes]), ("sudo rm x", [.admin, .deletes]),
+            ("git -C app push origin main", [.publishes, .network]), ("git push --force", [.rewritesGit, .publishes, .network]),
+            ("git reset --hard HEAD~1", [.rewritesGit]), ("FOO=1 curl -s https://example.com", [.network]),
+            ("npm install left-pad", [.installs]), ("pkill -f server", [.stopsPrograms])
+        ] as [(String, [RequestEffect])] {
+            let found = RequestEffect.found(in: AgentApproval.Request(tool: "Bash", summary: command))
+            precondition(found == effects, "\(command): \(found)")
+        }
+        precondition(RequestEffect.found(in: AgentApproval.Request(tool: "Bash", summary: "echo $(curl https://x)")) == [.network])
+        precondition(RequestEffect.found(in: AgentApproval.Request(tool: "Bash", summary: "ls\ndangerouslyDisableSandbox: true")) == [.unsandboxed])
+        precondition(RequestEffect.found(in: AgentApproval.Request(tool: "WebSearch", summary: "rm x")).isEmpty)
+        let told = AgentApproval.Request(tool: "Bash", summary: "rm a\ncurl b", detail: "Clean up")
+        precondition(RequestEffect.sentence(for: told, in: .traditionalChinese) == "⚠︎ 可能會：刪除檔案、連線到網路" &&
+                     told.title(in: .traditionalChinese) == "執行指令" && told.commandHeading(in: .traditionalChinese) == "完整指令，共 2 行")
         precondition(AgentApproval.request(from: input("Bash", ["command": String(repeating: "a", count: 20_000)])) == nil,
                      "one too long to show stays in the agent")
     }

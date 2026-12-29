@@ -81,7 +81,7 @@ struct QuestionForm: View {
                 if isChosen { shape.strokeBorder(ApprovalCard.allowTint.opacity(0.8), lineWidth: 1.2 * scale).allowsHitTesting(false) }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(Text(verbatim: option.label))
         .accessibilityValue(Text(verbatim: option.detail))
         .accessibilityAddTraits(isChosen ? .isSelected : [])

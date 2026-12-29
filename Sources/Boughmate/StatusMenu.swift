@@ -29,6 +29,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         keepAwake.submenu = keepAwakeMenu(controller.keepAwake, language: language)
         keepAwake.state = controller.keepAwake.isOn ? .on : .off
         menu.addItem(.separator())
+        menu.addItem(ActionItem(language.text("打開 Boughmate")) { [unowned controller] in controller.showReport() })
         menu.addItem(ActionItem(language.text("設定⋯"), key: ",") { [unowned controller] in controller.showSettings() })
         menu.addItem(ActionItem(language.text("同步歌詞（LRCLIB）"), isOn: controller.lyricsEnabled) { [unowned controller] in
             controller.lyricsEnabled.toggle()

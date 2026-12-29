@@ -212,7 +212,7 @@ struct NotchCalendarView: View {
             Spacer(minLength: 0)
             HStack(spacing: 10) {
                 Text(CalendarText.headline(event, now: now, language: language))
-                    .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                    .font(.system(size: 25, weight: .light).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: 4)
@@ -242,9 +242,9 @@ struct NotchCalendarView: View {
                         Button { calendar.show(event) } label: {
                             CalendarRow(event: event, now: now, language: language, showsDay: false)
                                 .frame(maxWidth: .infinity, minHeight: Self.lineHeight, alignment: .leading)
-                                .modifier(OpensInCalendar(language: language, inset: 2))
+                                .modifier(OpensInCalendar(language: language, inset: 2, tint: event.color, hover: 0.45))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 }
             }
@@ -267,13 +267,16 @@ struct NotchCalendarView: View {
 private struct OpensInCalendar: ViewModifier {
     let language: SettingsLanguage
     var inset: CGFloat = 6
+    /// A row in a list fills with its calendar's colour, so the one under the pointer stands out.
+    var tint = Color.white
+    var hover = 0.07
     var action: (() -> Void)?
 
     func body(content: Content) -> some View {
         let label = language.text("在行事曆中打開")
         content
             .padding(inset)
-            .hoverHighlight(RoundedRectangle(cornerRadius: 8), hover: 0.07)
+            .hoverHighlight(RoundedRectangle(cornerRadius: tint == .white ? 8 : 5), tint: tint, hover: hover)
             .padding(-inset)
             .gesture(TapGesture().onEnded { action?() }, including: action == nil ? .subviews : .all)
             .help(label)
@@ -340,7 +343,7 @@ struct CalendarJoinButton: View {
             }
             .foregroundStyle(NotchCalendarView.tint)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(label)
         .accessibilityLabel(label)
     }
@@ -695,7 +698,7 @@ struct CompactMeetingButton: View {
                 badge(minutes: minutes)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .help("\(CalendarText.title(event, language: language)) · \(CalendarText.time(event.start, language: language))")
             .accessibilityLabel(minutes.map {
                 language.format("%@ %@ 分鐘後開始，展開行事曆", CalendarText.title(event, language: language), "\($0)")
