@@ -435,6 +435,9 @@ struct NotchSettingsView: View {
                     Text(tr(theme.title)).tag(theme)
                 }
             }
+            captionedToggle(tr("用量光暈"),
+                            tr("收合時，瀏海邊緣依 AI 額度用量發光：80% 起轉黃，90% 起轉紅。助理等你批准時會閃一下。"),
+                            isOn: $controller.usageGlowEnabled)
             Picker(tr("收合時顯示"), selection: $controller.compactContent) {
                 ForEach(CompactContent.allCases, id: \.self) { option in
                     Text(tr(option.title)).tag(option)

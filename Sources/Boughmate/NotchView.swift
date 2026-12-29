@@ -173,7 +173,8 @@ struct NotchView: View {
     private var accent: Color { controller.playbackTheme.accent }
 
     private func pageTint(_ tab: NotchTab) -> Color {
-        switch tab {
+        if controller.backgroundTheme.isNeutral { return accent }
+        return switch tab {
         case .music: accent
         case .aiUsage: NotchAIUsageView.tint
         case .agents: NotchQuestView.tint
@@ -221,7 +222,8 @@ struct NotchView: View {
                         ForEach(NotchTab.apps, id: \.self) { app in
                             outline.fill(LinearGradient(colors: [pageTint(app).opacity(0.05), pageTint(app).opacity(0.2)],
                                                         startPoint: .top, endPoint: .bottom))
-                                .opacity(controller.isExpanded && controller.selectedTab == app ? 1 : 0)
+                                .opacity(controller.isExpanded && controller.selectedTab == app
+                                         && !controller.backgroundTheme.isNeutral ? 1 : 0)
                         }
                     }
                     .animation(tabMotion, value: controller.selectedTab)

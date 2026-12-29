@@ -295,6 +295,16 @@ enum CodexUsageCheck {
         precondition(NotchAIUsageView.contentHeight(paceCards: 2) ==
                      NotchAIUsageView.contentHeight + 2 * NotchAIUsageView.paceLineHeight)
         print("PASS pace warns when the quota runs out before it resets, from one reading")
+
+        // The glow takes each service's most used window and drops the ones that have reset.
+        let clock = Date(timeIntervalSince1970: 1_000)
+        func quota(_ used: Double, resetsAt: Double? = 2_000) -> AIUsageWindow {
+            AIUsageWindow(usedPercent: used, windowDurationMins: 300, resetsAt: resetsAt)
+        }
+        precondition(UsageGlowModel.tones([[quota(20), quota(85)], [quota(95)]], now: clock) == [.warning, .critical])
+        precondition(UsageGlowModel.tones([[quota(20), quota(95, resetsAt: 900)], []], now: clock) == [.ample])
+        precondition(UsageGlowModel.tones([[quota(95, resetsAt: 900)]], now: clock).isEmpty)
+        print("PASS usage glow colours each service by its most used live window")
     }
 
     private static let sessionsPerWriter = 8

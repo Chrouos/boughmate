@@ -16,10 +16,14 @@ enum PreferencesCheck {
 
         let languageSettings = NotchController(defaults: defaults)
         precondition(languageSettings.backgroundTheme == .classic)
-        for theme in [NotchBackgroundTheme.glass, .transparent, .snow, .classic] {
+        for theme in [NotchBackgroundTheme.glass, .wallpaper, .transparent, .snow, .classic] {
             languageSettings.backgroundTheme = theme
             precondition(NotchController(defaults: defaults).backgroundTheme == theme)
         }
+        precondition(languageSettings.usageGlowEnabled, "the usage glow starts on")
+        languageSettings.usageGlowEnabled = false
+        precondition(!NotchController(defaults: defaults).usageGlowEnabled)
+        languageSettings.usageGlowEnabled = true
         defaults.set("unsupported", forKey: "notch.backgroundTheme")
         precondition(NotchController(defaults: defaults).backgroundTheme == .classic)
         precondition(languageSettings.settingsLanguage == .traditionalChinese)

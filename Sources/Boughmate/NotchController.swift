@@ -797,6 +797,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             if isExpanded, selectedTab == .aiUsage { positionPanel() }
             scheduleQuotaResets()
+            updateUsageGlow()
         }
     }
     /// The latest refresh failed while an earlier reading is still shown; the reading stays so a
@@ -934,6 +935,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                  isQuiet: staysQuiet || tab != nil)
         guard updated.receive(notice, answerable: Set(pendingApprovals.keys), begun: begunSessions) else { return }
         if !notice.isQuiet { playAlert(kind == .approval ? .approval : .reply) }
+        if !notice.isQuiet, kind == .approval, motion != .off { usageGlow.noteRequest() }
         // One on its way out leaves its room at once, too.
         let changesBanner = notices.visible != updated.visible || closingNotice != nil
         cancelNoticeExit()
@@ -971,7 +973,49 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         didSet {
             if isExpanded, selectedTab == .aiUsage { positionPanel() }
             scheduleQuotaResets()
+            updateUsageGlow()
         }
+    }
+
+    // MARK: Usage glow
+
+    let usageGlow = UsageGlowModel()
+    private var usageGlowPanel: NSPanel?
+    /// Lights the collapsed bar's edge by the readings already at hand; it asks for none itself.
+    @Published var usageGlowEnabled: Bool {
+        didSet {
+            guard usageGlowEnabled != oldValue else { return }
+            defaults.set(usageGlowEnabled, forKey: Self.usageGlowKey)
+            updateUsageGlow()
+        }
+    }
+    private static let usageGlowKey = "notch.usageGlow"
+
+    private func updateUsageGlow() {
+        let had = showsUsageGlow
+        usageGlow.show(usageGlowEnabled ? [codexSnapshot?.windows ?? [], claudeUsage?.windows ?? []] : [])
+        if showsUsageGlow != had, !isExpanded { positionPanel() }
+    }
+
+    private var showsUsageGlow: Bool { usageGlow.services.contains { !$0.isEmpty } }
+
+    /// The glow has a window of its own under the panel, so the panel's size and clicks stay as they are.
+    private func prepareUsageGlow(around bar: NSRect, below panel: NSPanel) -> (panel: NSPanel, frame: NSRect)? {
+        guard showsUsageGlow else {
+            usageGlowPanel?.orderOut(nil)
+            return nil
+        }
+        let margin = UsageGlowView.margin
+        let frame = NSRect(x: bar.minX - margin, y: bar.minY - margin, width: bar.width + 2 * margin, height: bar.height + margin)
+        let glow = usageGlowPanel ?? makeClickThroughPanel(frame: frame, level: panel.level,
+                                                          content: UsageGlowView(model: usageGlow))
+        usageGlowPanel = glow
+        if !glow.isVisible {
+            glow.alphaValue = 0
+            glow.setFrame(frame, display: true)
+        }
+        glow.order(.below, relativeTo: panel.windowNumber)
+        return (glow, frame)
     }
 
     // MARK: Quota resets
@@ -2207,6 +2251,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         lyricTransition = LyricTransition(rawValue: defaults.string(forKey: "notch.lyricTransition") ?? "") ?? .rise
         backgroundTheme = defaults.string(forKey: "notch.backgroundTheme")
             .flatMap(NotchBackgroundTheme.init(rawValue:)) ?? .classic
+        usageGlowEnabled = defaults.object(forKey: Self.usageGlowKey) as? Bool ?? true
         playbackTheme = PlaybackTheme(rawValue: defaults.string(forKey: "notch.playbackTheme") ?? "") ?? .mint
         codexNoticesEnabled = defaults.bool(forKey: "notifications.codex")
         claudeNoticesEnabled = defaults.bool(forKey: "notifications.claude")
@@ -2943,12 +2988,19 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if shapeSize != targetFrame.size { shapeSize = targetFrame.size }
         let caption = prepareLyricsPanel(below: targetFrame.minY + bottomSpace, centerX: centerX,
                                          mainWidth: mainWidth, availableWidth: availableWidth, level: panel.level)
+        let bar = NSRect(x: centerX - mainWidth / 2, y: targetFrame.maxY - compactHeight, width: mainWidth, height: compactHeight)
+        let glow = prepareUsageGlow(around: bar, below: panel)
         // Use the same animator for immediate updates so they supersede any in-flight resize.
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             context.timingFunction = CAMediaTimingFunction(name: timing)
             panel.animator().setFrame(targetFrame, display: true)
             panel.animator().alphaValue = tucked ? 0 : 1
+            if let glow {
+                // Expanded, the panel shows the readings itself; the glow waits around the collapsed bar.
+                if !isExpanded { glow.panel.animator().setFrame(glow.frame, display: true) }
+                glow.panel.animator().alphaValue = tucked || isExpanded ? 0 : 1
+            }
             if let caption {
                 caption.panel.animator().setFrame(caption.frame, display: true)
             }
@@ -2968,19 +3020,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if let existing = belowNotchLyricsPanel {
             caption = existing
         } else {
-            caption = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
-                              backing: .buffered, defer: false)
-            caption.isOpaque = false
-            caption.backgroundColor = .clear
-            caption.hasShadow = false
-            caption.ignoresMouseEvents = true
-            caption.appearance = NSAppearance(named: .darkAqua)
-            caption.hidesOnDeactivate = false
-            caption.level = level
-            caption.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            let content = NSHostingView(rootView: BelowNotchLyricsView(controller: self))
-            content.sizingOptions = []
-            caption.contentView = content
+            caption = makeClickThroughPanel(frame: frame, level: level, content: BelowNotchLyricsView(controller: self))
             belowNotchLyricsPanel = caption
         }
         if !caption.isVisible {
@@ -2988,6 +3028,26 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             caption.orderFrontRegardless()
         }
         return (caption, frame)
+    }
+
+    /// A clear window beside the panel that only shows something; clicks go to what is under it.
+    private func makeClickThroughPanel(frame: NSRect, level: NSWindow.Level, content: some View) -> NSPanel {
+        // Unconstrained like the panel, so one that follows it can slide above the top edge.
+        let window = NotchPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.hidesOnDeactivate = false
+        window.level = level
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let hosting = NSHostingView(rootView: content)
+        hosting.sizingOptions = []
+        hosting.safeAreaRegions = []
+        window.contentView = hosting
+        return window
     }
 }
 

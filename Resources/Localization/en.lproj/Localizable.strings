@@ -10,6 +10,9 @@
 "背景主題" = "Background Theme";
 "經典黑" = "Classic Black";
 "霧面玻璃" = "Frosted Glass";
+"桌布玻璃" = "Wallpaper Glass";
+"用量光暈" = "Usage Glow";
+"收合時，瀏海邊緣依 AI 額度用量發光：80% 起轉黃，90% 起轉紅。助理等你批准時會閃一下。" = "While collapsed, the notch's edge glows by how much of your AI quota is used: yellow from 80%, red from 90%. It flashes when an agent waits for your approval.";
 "透明面" = "Transparent";
 "微雪" = "Light Snow";
 "音樂" = "Music";
