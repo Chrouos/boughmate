@@ -71,7 +71,7 @@ struct TintedCapsuleButton: View {
                 .overlay { Capsule().strokeBorder(tint.opacity(0.35)) }
                 .foregroundStyle(tint)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }
 

@@ -162,6 +162,7 @@ struct NotchView: View {
     // Spelled out for the CI toolchain, like the other views with private state.
     init(controller: NotchController) { self.controller = controller }
 
+    @Namespace private var tabHighlight
     private var tabMotion: Animation? {
         guard !reduceMotion else { return nil }
         let duration = controller.tabTransitionDuration
@@ -270,7 +271,7 @@ struct NotchView: View {
                                 .frame(width: 28, height: 28)
                                 .hoverHighlight(Circle(), resting: 0.07)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .help(language.text("設定"))
                         .accessibilityLabel(language.text("設定"))
                     }
@@ -320,7 +321,7 @@ struct NotchView: View {
                         .accessibilityLabel(controller.lyrics.track?.playing == true ? language.text("播放中，展開 Boughmate") : language.text("已暫停，展開 Boughmate"))
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .padding(.top, controller.usesStatusRow
                          ? (controller.compactStatusBaseHeight - diameter) / 2
                          : 0)
@@ -434,7 +435,7 @@ struct NotchView: View {
                 .frame(height: rowHeight)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(language.text("查看通知"))
         .accessibilityHint(language.text("查看摘要並標記已讀"))
         .accessibilityLabel(controller.notices.visible == nil
@@ -537,7 +538,7 @@ struct NotchView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .help(language.text("收回通知"))
             .accessibilityLabel(notice.fullTitle(in: language, form: controller.pendingApprovals[notice.sessionID]?.request.form))
             .accessibilityValue(waitingDescription ?? "")
@@ -605,7 +606,7 @@ struct NotchView: View {
                             .frame(width: 22 * scale, height: 22 * scale)
                             .background(tint.gradient, in: Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .help(language.format("用 %@ 加入會議", meeting.provider))
                     .accessibilityLabel(language.format("用 %@ 加入會議", meeting.provider))
                     .layoutPriority(3)
@@ -650,7 +651,7 @@ struct NotchView: View {
                     .frame(width: 22 * scale, height: 22 * scale)
                     .background(tint.gradient, in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .help(next)
             .accessibilityLabel(next)
             .layoutPriority(3)
@@ -741,14 +742,22 @@ struct NotchView: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, padding)
                         .frame(height: 28)
-                        .hoverHighlight(Capsule(), resting: selected ? 0.15 : 0, hover: 0.08, isActive: !selected)
+                        .background {
+                            if selected {
+                                // Each width of the selector keeps its own highlight.
+                                Capsule().fill(.white.opacity(0.15))
+                                    .matchedGeometryEffect(id: "\(labelsSelected) \(padding)", in: tabHighlight)
+                            }
+                        }
+                        .hoverHighlight(Capsule(), hover: 0.08, isActive: !selected)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .help(language.text(tab.title))
                 .accessibilityLabel(language.text(tab.title))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .animation(tabMotion == nil ? nil : SelectionMotion.slide, value: controller.selectedTab)
         .padding(3)
         .background(.white.opacity(0.07), in: Capsule())
     }
@@ -803,7 +812,7 @@ struct NotchView: View {
                     .help(pinLabel)
                     .accessibilityLabel(pinLabel)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
             }
         }
         .padding(.horizontal, 12)
@@ -819,7 +828,7 @@ struct NotchView: View {
             Spacer()
             if controller.lyrics.connection.canReconnect {
                 Button(language.text("重新偵測"), action: controller.reconnectPlayback)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .foregroundStyle(accent)
             }
             Button(action: controller.showMusicSettings) {
@@ -827,7 +836,7 @@ struct NotchView: View {
                     .frame(width: 32, height: 32)
                     .hoverHighlight(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .help(language.text("設定"))
             .accessibilityLabel(language.text("設定"))
         }
@@ -1049,7 +1058,7 @@ struct PlaybackControls: View {
                 .frame(width: isPrimary ? buttonHeight + 12 : buttonHeight + 6, height: buttonHeight)
                 .hoverHighlight(Capsule(), tint: isPrimary ? accent : .white, resting: isPrimary ? 0.16 : 0, hover: 0.1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(language.text(label))
         .help(language.text(label))
     }

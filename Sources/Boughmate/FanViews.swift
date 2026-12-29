@@ -241,7 +241,7 @@ private struct FanAutomaticButton: View {
                 .foregroundStyle(selected ? tint : .white.opacity(0.85))
                 .fixedSize()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(language.text("讓系統決定風扇轉速"))
         .accessibilityHint(language.text("讓系統決定風扇轉速"))
         .accessibilityAddTraits(selected ? .isSelected : [])

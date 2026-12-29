@@ -226,7 +226,7 @@ struct ApprovalCard: View {
             .background(filled ? AnyShapeStyle(Self.allowTint.gradient) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .hoverHighlight(Capsule())
         .help(language.text(help ?? title))
         .accessibilityLabel(language.text(title))
@@ -253,7 +253,7 @@ struct AgentAppButton: View {
             .frame(width: size, height: size)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(language.format("切換到 %@", name))
         .accessibilityLabel(language.format("切換到 %@", name))
     }

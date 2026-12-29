@@ -80,7 +80,7 @@ bash run.sh
 | --- | --- |
 | [AI 額度](docs/module/ai.md) | 用圓環顯示剩餘額度和重設時間 |
 | [批准](docs/module/ai.md#在瀏海批准或拒絕) | 在瀏海允許或拒絕請求，回答 Claude Code 的提問和計畫 |
-| [冒險](docs/module/ai.md#冒險) | 把每個助理畫成動物，點一下就切到牠那裡 |
+| [冒險](docs/module/quest.md) | 把每個助理畫成動物，點一下就切到牠那裡 |
 
 <p align="center">
   <img src="docs/images/quest.png" width="600" alt="冒險頁：兩隻動物各自打怪，一隻變黃等待批准，一隊動物面對巨龍">

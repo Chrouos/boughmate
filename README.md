@@ -82,7 +82,7 @@ Boughmate works with Codex and Claude Code. Follow the [setup guide](docs/module
 | --- | --- |
 | [AI Usage](docs/module/ai.md) | See the limits you have left and when they reset |
 | [Approvals](docs/module/ai.md#在瀏海批准或拒絕) | Allow or deny requests in the notch, and answer Claude Code's questions and plans |
-| [Quest](docs/module/ai.md#冒險) | See each agent as an animal, and click it to go to the agent |
+| [Quest](docs/module/quest.md) | See each agent as an animal, and click it to go to the agent |
 
 <p align="center">
   <img src="docs/images/quest.png" width="600" alt="Quest: two animals each fight a monster, a yellow one waits for approval, and a party faces a dragon">

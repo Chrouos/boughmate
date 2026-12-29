@@ -343,7 +343,7 @@ struct NotchAIUsageView: View {
                 .frame(height: 26)
                 .hoverHighlight(Capsule(), tint: Self.claudeTint, resting: 0.14, hover: 0.12)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .fixedSize()
         .help(language.text("在設定中設定 Claude Code 的狀態列"))
     }

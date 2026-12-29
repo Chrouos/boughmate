@@ -129,12 +129,24 @@ private struct ReportFigure: View {
     let value: String
     var detail: String?
     var icon: String?
-    var tint = Color.accentColor
+    let tint: Color
     var action: (() -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.allowsPanelMotion) private var allowsMotion
+
+    init(title: String, value: String, detail: String? = nil, icon: String? = nil, tint: Color = .accentColor,
+         action: (() -> Void)? = nil) {
+        self.title = title
+        self.value = value
+        self.detail = detail
+        self.icon = icon
+        self.tint = tint
+        self.action = action
+    }
 
     var body: some View {
         if let action {
-            Button(action: action) { card }.buttonStyle(.plain)
+            Button(action: action) { card }.buttonStyle(.pressCard)
         } else {
             card
         }
@@ -156,6 +168,8 @@ private struct ReportFigure: View {
             Text(verbatim: value)
                 .font(.system(size: 26, weight: .light).monospacedDigit())
                 .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+                .animation(allowsMotion && !reduceMotion ? .easeOut(duration: 0.25) : nil, value: value)
                 .frame(height: 32)
             Text(verbatim: detail ?? " ").font(.caption).foregroundStyle(.secondary)
         }
@@ -247,7 +261,7 @@ struct OverviewReport: View {
         ReportPage {
             LazyVGrid(columns: figureColumns, spacing: 12) {
                 if controller.usageHistoryEnabled {
-                    let usage = { controller.settingsCategory = .usageReport }
+                    let usage = { controller.turnPage(to: .usageReport) }
                     let tint = NotchNotice.Source.codex.reportColor
                     ReportFigure(title: language.text("今天"), value: format.tokens(today?.total ?? 0), detail: "token",
                                  icon: "sun.max.fill", tint: .orange, action: usage)
@@ -260,7 +274,7 @@ struct OverviewReport: View {
                 ReportFigure(title: language.text(log?.isLast == true ? "上週助理工作" : "本週助理工作"),
                              value: log?.week.time?.workText(in: language) ?? "—",
                              detail: log.map { language.format("完成 %d 輪", $0.week.wins) } ?? language.text("沒有紀錄"),
-                             icon: "person.2.fill", tint: .blue) { controller.settingsCategory = .agentReport }
+                             icon: "person.2.fill", tint: .blue) { controller.turnPage(to: .agentReport) }
             }
             quotas(now: now)
             if !controller.usageHistoryEnabled {
@@ -381,8 +395,6 @@ struct UsageReportView: View {
                     HStack(spacing: 12) { filters }
                     VStack(alignment: .leading, spacing: 8) { filters }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
                 LazyVGrid(columns: figureColumns, spacing: 12) {
                     ReportFigure(title: language.text("總量"), value: format.tokens(report.total), detail: "token")
                     ReportFigure(title: language.text("每天平均"), value: format.tokens(report.dailyAverage), detail: "token")
@@ -402,16 +414,10 @@ struct UsageReportView: View {
 
     @ViewBuilder
     private var filters: some View {
-        Picker(language.text("期間"), selection: period.projectedValue) {
-            ForEach(UsageReport.Period.allCases) { Text(verbatim: language.text($0.title)).tag($0) }
-        }
-        .fixedSize()
-        Picker(language.text("服務"), selection: service.projectedValue) {
-            Text(verbatim: language.text("全部")).tag(UsageReport.Service.all)
-            Text(verbatim: "Claude Code").tag(UsageReport.Service.claude)
-            Text(verbatim: "Codex").tag(UsageReport.Service.codex)
-        }
-        .fixedSize()
+        SlidingPicker(language.text("期間"), options: UsageReport.Period.allCases.map { ($0, language.text($0.title)) },
+                      selection: period.projectedValue)
+        SlidingPicker(language.text("服務"), options: [(.all, language.text("全部")), (.claude, "Claude Code"), (.codex, "Codex")],
+                      selection: service.projectedValue)
     }
 
     private func chart(_ report: UsageReport) -> some View {
@@ -509,7 +515,7 @@ struct AgentReportView: View {
                 let isConnected = controller.codexNoticesEnabled || controller.claudeNoticesEnabled
                 ReportEmpty(icon: "person.2", title: language.text("這兩週還沒有紀錄"),
                             message: language.text("助理做完一輪工作後，這裡會列出工作時間和專案。"),
-                            button: isConnected ? nil : (language.text("連接助理"), { controller.settingsCategory = .aiUsage }))
+                            button: isConnected ? nil : (language.text("連接助理"), { controller.turnPage(to: .aiUsage) }))
             }
         }
     }
@@ -571,4 +577,27 @@ struct AgentReportView: View {
 
 private extension Array {
     var nilIfNone: Self? { isEmpty ? nil : self }
+}
+
+/// Turns once for each press, so a read that finishes at once still shows it was heard.
+struct RefreshButton: View {
+    let action: () async -> Void
+    private var turns = State<Double>(initialValue: 0)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.allowsPanelMotion) private var allowsMotion
+
+    init(action: @escaping () async -> Void) { self.action = action }
+
+    var body: some View {
+        Button {
+            withAnimation(allowsMotion && !reduceMotion ? .easeInOut(duration: 0.6) : nil) { turns.wrappedValue += 1 }
+            Task { await action() }
+        } label: {
+            Image(systemName: "arrow.clockwise")
+                .rotationEffect(.degrees(turns.wrappedValue * 360))
+                .frame(width: 28, height: 24)
+                .hoverHighlight(Capsule(), tint: .primary, resting: 0.08, hover: 0.08)
+        }
+        .buttonStyle(.press)
+    }
 }

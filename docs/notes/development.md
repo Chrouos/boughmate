@@ -48,6 +48,12 @@
 
 執行 `bash Tests/run.sh DocScreenshots`。它用範例資料產生 `docs/images/` 的首頁、系統狀態、AI 額度、冒險、收合預覽和通知截圖。後兩張要用真實面板，會在有瀏海的螢幕上出現幾秒；沒有這種螢幕時會略過。
 
+冒險截圖會另外裁出 `quest-*.png` 四張小圖，用在[冒險](../module/quest.md)頁。
+
+改了內建角色後，執行 `bash Tests/run.sh PetImages`，重新產生 `docs/images/pets/` 的動圖和彩色畫格圖解。
+
+`docs/images/approval-card.png` 是 `BOUGHMATE_PREVIEW_ONLY=approval bash Tests/run.sh PagePreview` 產生的 `card-script-zh-TW.png`。
+
 ## 不開視窗看畫面
 
 改了版面或動畫時，先用這兩支程式產生圖片。它們在背景繪製，只有 `PagePreview` 最後會短暫顯示真正的收合面板，加上 `BOUGHMATE_PREVIEW_ONLY=agents` 或 `stats` 就不會。用 `BOUGHMATE_PREVIEW_DIR` 指定輸出資料夾。

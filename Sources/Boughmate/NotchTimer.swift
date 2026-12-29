@@ -203,7 +203,7 @@ struct NotchTimerView: View {
             .frame(height: 30)
             .hoverHighlight(Capsule(), resting: 0.1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }
 
@@ -235,7 +235,7 @@ struct TimerModePicker: View {
                                 resting: selected ? 0.22 : 0, hover: 0.1, isActive: !selected)
                 .foregroundStyle(selected ? NotchTimerView.tint : .white.opacity(0.7))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -871,7 +871,7 @@ struct TimerPresetChips: View {
                                         resting: selected ? 0.24 : 0.08, hover: 0.1, isActive: !selected)
                         .foregroundStyle(selected ? NotchTimerView.tint : .white.opacity(0.8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -891,7 +891,7 @@ struct TimerIconButton: View {
         Button(action: action) {
             Self.face(icon: icon, size: size, primary: primary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(label)
         .accessibilityLabel(label)
     }

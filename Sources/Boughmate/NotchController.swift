@@ -1822,6 +1822,14 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @Published private(set) var showsSupplementalStatus = false
+    var animatesWindow: Bool { motion != .off && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// Whether the sidebar's highlight slides to the current page, or is simply there.
+    private(set) var slidesToPage = false
+    func turnPage(to page: SettingsCategory, slides: Bool = true) {
+        guard page != settingsCategory else { return }
+        slidesToPage = slides && animatesWindow
+        settingsCategory = page
+    }
     private var supplementalStatusMotion: TimeInterval {
         motion == .off || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
     }

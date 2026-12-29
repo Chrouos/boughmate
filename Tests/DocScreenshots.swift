@@ -153,6 +153,18 @@ enum DocScreenshots {
         let size = CGSize(width: controller.agentsPageWidth, height: NotchView.headerHeight + NotchQuestView.contentHeight(controller))
         try await write(NotchView(controller: controller), size: size, to: output.appendingPathComponent("quest.png"))
         print("wrote quest.png")
+        // Close-ups of the same picture for docs/module/quest.md, in its pixels from the top left.
+        guard let scene = NSBitmapImageRep(data: try Data(contentsOf: output.appendingPathComponent("quest.png")))?.cgImage else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        for (name, area) in [("camp", CGRect(x: 0, y: 180, width: 290, height: 200)), ("fight", CGRect(x: 316, y: 306, width: 204, height: 126)),
+                             ("party", CGRect(x: 762, y: 290, width: 398, height: 144)), ("approval", CGRect(x: 946, y: 138, width: 174, height: 154))] {
+            guard let part = scene.cropping(to: area), let png = NSBitmapImageRep(cgImage: part).representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try png.write(to: output.appendingPathComponent("quest-\(name).png"))
+        }
+        print("wrote quest close-ups")
     }
 
     /// The collapsed summary, then an approval card under it. Both need the real panel on a screen

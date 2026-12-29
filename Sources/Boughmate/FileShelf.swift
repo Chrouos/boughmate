@@ -255,7 +255,7 @@ struct NotchShelfView: View {
                 .hoverHighlight(Capsule(), resting: 0.07)
                 .foregroundStyle(.white.opacity(0.82))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(title)
     }
 }
@@ -308,7 +308,7 @@ private struct ShelfTile: View {
                         .overlay { Circle().strokeBorder(.white.opacity(0.25)) }
                         .foregroundStyle(.white.opacity(0.85))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .padding(3)
                 .help(language.text("從暫存區移除"))
             }

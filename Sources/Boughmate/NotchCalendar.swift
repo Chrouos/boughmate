@@ -244,7 +244,7 @@ struct NotchCalendarView: View {
                                 .frame(maxWidth: .infinity, minHeight: Self.lineHeight, alignment: .leading)
                                 .modifier(OpensInCalendar(language: language, inset: 2, tint: event.color, hover: 0.45))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 }
             }
@@ -343,7 +343,7 @@ struct CalendarJoinButton: View {
             }
             .foregroundStyle(NotchCalendarView.tint)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(label)
         .accessibilityLabel(label)
     }
@@ -698,7 +698,7 @@ struct CompactMeetingButton: View {
                 badge(minutes: minutes)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .help("\(CalendarText.title(event, language: language)) · \(CalendarText.time(event.start, language: language))")
             .accessibilityLabel(minutes.map {
                 language.format("%@ %@ 分鐘後開始，展開行事曆", CalendarText.title(event, language: language), "\($0)")

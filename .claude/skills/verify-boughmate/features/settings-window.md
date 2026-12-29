@@ -23,7 +23,7 @@ Preconditions:
 
 - 以 `$V launch --display <使用者實例以外的螢幕>` 啟動，`$V doctor` 沒有 `FAIL`。
 
-- **從選單列開啟。**執行 `$V ax press "設定⋯" --window menubar`。`$V ax windows` 出現 `title="Boughmate"` 的視窗，側欄是 `AXOutline label="設定分類"`，停在 `一般`。
+- **從選單列開啟。**執行 `$V ax press "設定⋯" --window menubar`。`$V ax windows` 出現 `title="Boughmate"` 的視窗，側欄是 `label="設定分類"` 的群組，停在 `一般`。
 - **切換分類。**執行 `$V ax select "系統狀態" --window "Boughmate"`。右側出現 `AXHeading label="收合預覽"`、`AXHeading label="顯示項目"` 和 `AXButton label="調整摘要尺寸"`。拍視窗用 `$V shot settings-status "Boughmate" --window "Boughmate" --role AXWindow`。
 - **調整摘要尺寸連結。**執行 `$V ax press "調整摘要尺寸" --window "Boughmate"`。`AXHeading label="狀態摘要尺寸"` 捲到內容頂端（y 與內容區頂端相同），`AXSlider label="摘要寬度"` 可見。
 - **切換語言。**執行 `$V ax select "一般" --window "Boughmate"`、`$V ax press "繁體中文" --role AXPopUpButton --window "Boughmate"`，選單出現 `English`、`繁體中文`、`日本語`，再執行 `$V ax press "English" --role AXMenuItem`。選單列項目變成 `Expand Panel`、`Timer`、`1 min`，面板按鈕變成 `Expand Boughmate`，`$V prefs notch.settingsLanguage` 為 `en`。切回：`$V ax press "English" --role AXPopUpButton --window "Boughmate"`，再 `$V ax press "繁體中文" --role AXMenuItem`。

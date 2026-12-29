@@ -16,13 +16,7 @@ struct NotchSettingsView: View {
     var body: some View {
         let category = controller.settingsCategory ?? .general
         HStack(spacing: 0) {
-            List(selection: $controller.settingsCategory) {
-                Section(tr("報告")) { ForEach(SettingsCategory.reports, content: sidebarRow) }
-                Section(tr("設定")) { ForEach(SettingsCategory.settings, content: sidebarRow) }
-            }
-            .listStyle(.sidebar)
-            .frame(width: 176)
-            .accessibilityLabel(tr("設定分類"))
+            WindowSidebar(controller: controller).frame(width: 176)
 
             Divider().ignoresSafeArea()
             VStack(spacing: 0) {
@@ -35,9 +29,12 @@ struct NotchSettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(PageEntrance(moves: controller.animatesWindow))
+            .id(category)
             .ignoresSafeArea(edges: .top)
         }
         .environment(\.locale, controller.settingsLanguage.locale)
+        .environment(\.allowsPanelMotion, controller.motion != .off)
         // Read once each time a report opens, never on a timer.
         .task(id: category) {
             guard [.overview, .usageReport].contains(category) else { return }
@@ -55,7 +52,7 @@ struct NotchSettingsView: View {
             Text(tr(category.title)).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
             Spacer()
             if category == .usageReport, controller.usageHistoryEnabled {
-                Button { Task { await controller.refreshUsageHistory() } } label: { Image(systemName: "arrow.clockwise") }
+                RefreshButton { await controller.refreshUsageHistory() }
                     .help(tr("重新讀取用量"))
                     .accessibilityLabel(tr("重新讀取用量"))
             }
@@ -65,10 +62,6 @@ struct NotchSettingsView: View {
         .padding(.bottom, 6)
         .padding(.horizontal, 20)
         .frame(maxWidth: 860)
-    }
-
-    private func sidebarRow(_ item: SettingsCategory) -> some View {
-        Label(tr(item.title), systemImage: item.icon).tag(item)
     }
 
     private func settingsPage(_ category: SettingsCategory) -> some View {
