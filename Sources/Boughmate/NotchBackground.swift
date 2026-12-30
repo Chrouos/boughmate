@@ -17,6 +17,7 @@ enum NotchBackgroundTheme: String, CaseIterable {
     }
 }
 
+/// Fills the panel's outline with the chosen theme, open or collapsed.
 struct NotchBackground<Outline: InsettableShape>: View {
     let theme: NotchBackgroundTheme
     let outline: Outline

@@ -4,6 +4,8 @@ import SwiftUI
 /// Renders every expanded page and the collapsed bar's left circles with sample data, for reviewing
 /// layout changes: text fit, clipping and overlap. Not part of the default checks.
 /// Run with `bash Tests/run.sh PagePreview`; set BOUGHMATE_PREVIEW_DIR to choose the output folder.
+/// docs/images/approval-card.png and approval-card-en.png are copies of its card-script-zh-TW.png and
+/// card-script-en.png, which `BOUGHMATE_PREVIEW_ONLY=approval` draws alone.
 @main
 enum PagePreview {
     @MainActor

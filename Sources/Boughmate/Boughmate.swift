@@ -1,5 +1,7 @@
 import AppKit
 
+/// One executable for everything: the app, and the commands Codex and Claude Code run as their hooks
+/// and status line. With the fan flag it is the helper that sets the fans as root.
 @main
 enum Boughmate {
     @MainActor

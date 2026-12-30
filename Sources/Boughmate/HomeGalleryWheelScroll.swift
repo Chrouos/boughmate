@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 
+/// Lets a mouse wheel, which only turns up and down, scroll the gallery of widgets sideways.
 struct HomeGalleryWheelScroll: NSViewRepresentable {
     func makeNSView(context: Context) -> WheelView { WheelView() }
     func updateNSView(_ view: WheelView, context: Context) {}

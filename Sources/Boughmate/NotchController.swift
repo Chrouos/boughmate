@@ -2,6 +2,8 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
+/// Owns the panel: where it sits, how big it is, when it opens and closes, and the settings. Each
+/// feature keeps its data in a model of its own, which this starts and stops.
 @MainActor
 final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     static let widthRange = -20.0...220.0
