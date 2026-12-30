@@ -234,7 +234,7 @@ enum StatusCheck {
     @MainActor
     private static func checkPetGround() {
         let pets = NotchPetCatalog.load(userDirectory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)).pets
-        precondition(pets.count == 12)
+        precondition(pets.count == 15)
         for pet in pets {
             for side in [24, 60, 96] as [CGFloat] {
                 /// The top and the bottom of the pixels in a frame.
@@ -258,7 +258,7 @@ enum StatusCheck {
                 }
             }
         }
-        print("PASS all twelve pets cheer from the ground they stand on, inside the badge")
+        print("PASS all fifteen pets cheer from the ground they stand on, inside the badge")
     }
 
     /// The pet sits awake for a while after the last thing that happened to it, then sleeps.

@@ -179,7 +179,8 @@ struct QuestWalk: Equatable {
 /// Which animal stands for whom.
 enum QuestAnimal {
     static let all = ["chubbyCat", "campFox", "napBear", "waddlePenguin", "pondFrog", "nightOwl", "meadowRabbit",
-                      "roundHedgehog", "snowSparrow", "floppyDog", "borderCollie", "samoyed"]
+                      "roundHedgehog", "snowSparrow", "floppyDog", "borderCollie", "samoyed",
+                      "calicoCat", "tabbyCat", "tuxedoCat"]
 
     /// The same name gives the same animal, today and after a restart, unless someone at work has
     /// it already; then the next free one.

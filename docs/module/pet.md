@@ -4,7 +4,7 @@
 
 像素寵物待在瀏海右側。助理工作時牠跟著走，做完一輪時歡呼，有通知時叼信給你。
 
-在 **設定 → 寵物** 選一隻，或[加入自己畫的角色](#自製像素寵物)。這十二隻是內建的，也會出現在[冒險](quest.md)頁：
+在 **設定 → 寵物** 選一隻，或[加入自己畫的角色](#自製像素寵物)。這十五隻是內建的，也會出現在[冒險](quest.md)頁：
 
 | | | |
 | :---: | :---: | :---: |
@@ -12,6 +12,7 @@
 | <img src="../images/pets/campFox-idle.gif" width="72" alt="營火狐狸"><br>營火狐狸 | <img src="../images/pets/napBear-idle.gif" width="72" alt="愛睏熊"><br>愛睏熊 | <img src="../images/pets/roundHedgehog-idle.gif" width="72" alt="圓刺蝟"><br>圓刺蝟 |
 | <img src="../images/pets/pondFrog-idle.gif" width="72" alt="池塘青蛙"><br>池塘青蛙 | <img src="../images/pets/nightOwl-idle.gif" width="72" alt="貓頭鷹"><br>貓頭鷹 | <img src="../images/pets/meadowRabbit-idle.gif" width="72" alt="長耳兔"><br>長耳兔 |
 | <img src="../images/pets/floppyDog-idle.gif" width="72" alt="垂耳狗狗"><br>垂耳狗狗 | <img src="../images/pets/borderCollie-idle.gif" width="72" alt="機靈邊牧"><br>機靈邊牧 | <img src="../images/pets/samoyed-idle.gif" width="72" alt="微笑薩摩耶"><br>微笑薩摩耶 |
+| <img src="../images/pets/calicoCat-idle.gif" width="72" alt="三花貓"><br>三花貓 | <img src="../images/pets/tabbyCat-idle.gif" width="72" alt="虎斑貓"><br>虎斑貓 | <img src="../images/pets/tuxedoCat-idle.gif" width="72" alt="賓士貓"><br>賓士貓 |
 
 寵物的底色跟著 **設定 → 瀏海** 選的背景，看起來和瀏海是同一塊面板。
 
@@ -27,7 +28,7 @@
 | `idle` | <img src="../images/pets/snowSparrow-idle.gif" width="72" alt="雪雀東張西望"><br>東張西望 | <img src="../images/pets/waddlePenguin-idle.gif" width="72" alt="小企鵝站著張望"><br>站著張望 | <img src="../images/pets/chubbyCat-idle.gif" width="72" alt="胖胖貓坐著搖尾巴"><br>坐著搖尾巴 |
 | `sleep` | <img src="../images/pets/snowSparrow-sleep.gif" width="72" alt="雪雀閉眼縮身睡覺"><br>閉眼縮身睡覺 | <img src="../images/pets/waddlePenguin-sleep.gif" width="72" alt="小企鵝縮身呼吸"><br>縮身呼吸 | <img src="../images/pets/chubbyCat-sleep.gif" width="72" alt="胖胖貓蜷縮睡覺"><br>蜷縮睡覺 |
 
-圖片下方是設定頁顯示的動作名稱。其他九種角色大多使用「睡覺」「走路」這類預設名稱。例外是貓頭鷹的 `run` 叫「飛行」，三隻狗的部分動作也有自己的名稱，例如垂耳狗狗的 `idle` 叫「歪頭搖尾巴」。
+圖片下方是設定頁顯示的動作名稱。三花貓、虎斑貓和賓士貓的動作與名稱都和胖胖貓相同。其他九種角色大多使用「睡覺」「走路」這類預設名稱。例外是貓頭鷹的 `run` 叫「飛行」，三隻狗的部分動作也有自己的名稱，例如垂耳狗狗的 `idle` 叫「歪頭搖尾巴」。
 
 ## 什麼時候出現哪個動作
 
