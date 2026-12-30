@@ -932,6 +932,9 @@ struct QuestSprite: View {
         case "nightOwl": Color(red: 0.84, green: 0.74, blue: 0.98)
         case "meadowRabbit": Color(red: 0.98, green: 0.82, blue: 0.86)
         case "roundHedgehog": Color(red: 0.9, green: 0.77, blue: 0.58)
+        case "floppyDog": Color(red: 0.89, green: 0.64, blue: 0.4)
+        case "borderCollie": Color(red: 0.66, green: 0.72, blue: 0.88)
+        case "samoyed": Color(red: 0.93, green: 0.95, blue: 1)
         default: .white
         }
     }

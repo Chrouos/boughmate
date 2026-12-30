@@ -41,6 +41,7 @@
 | `SystemMediaCheck` | 媒體橋接（Objective-C） |
 | `InteractionCheck` | 面板互動，需要桌面 |
 | `MotionCheck` | 動畫，需要桌面 |
+| `HomeDragCheck` | 首頁編輯時放開卡片的移動路徑，需要桌面 |
 
 每個檢查的偏好放在暫時的 `Boughmate.check.<UUID>` 網域。`Tests/run.sh` 結束時刪掉這些檔案，10 秒後在背景再刪一次，因為 `cfprefsd` 會在檢查結束後 1 到 3 秒才把清空的檔案寫回磁碟。
 

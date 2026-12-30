@@ -2013,6 +2013,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var isEditingHome = false {
         didSet {
             guard isEditingHome != oldValue else { return }
+            // Done shows this key, so it has to work without the Accessibility permission too.
+            if isEditingHome {
+                registerEscape()
+            } else if !holdsPanelKeys {
+                hotKeys?.unregister(id: Self.escapeHotKeyID)
+            }
             if !isEditingHome {
                 isShowingCardGallery = false
                 homeLayout.removeLeadingEmptyRows()
@@ -2222,7 +2228,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hoverTask?.cancel()
         setExpanded(true)
         guard let hotKeys else { return }
-        hotKeys.register(id: Self.escapeHotKeyID, code: kVK_Escape, modifiers: 0) { [weak self] in self?.handleEscape() }
+        holdsPanelKeys = true
+        registerEscape()
         for (index, id) in Self.tabHotKeyIDs.enumerated() {
             hotKeys.register(id: id, code: Self.tabKeyCodes[index], modifiers: cmdKey) { [weak self] in
                 guard let self else { return }
@@ -2236,7 +2243,15 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// Whether the panel was opened from the keyboard and keeps its keys until it closes.
+    private var holdsPanelKeys = false
+
+    private func registerEscape() {
+        hotKeys?.register(id: Self.escapeHotKeyID, code: kVK_Escape, modifiers: 0) { [weak self] in self?.handleEscape() }
+    }
+
     private func releasePanelKeys() {
+        holdsPanelKeys = false
         hotKeys?.unregister(id: Self.escapeHotKeyID)
         Self.tabHotKeyIDs.forEach { hotKeys?.unregister(id: $0) }
     }

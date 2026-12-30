@@ -4,13 +4,14 @@
 
 The pixel pet lives on the right side of the notch. It walks while an agent works, cheers when a turn finishes, and carries a letter when you have a notification.
 
-Choose a pet in **Settings → Pet**, or [add one you drew](#make-your-own-pet). These nine are built in, and they also appear in [Quest](quest.md):
+Choose a pet in **Settings → Pet**, or [add one you drew](#make-your-own-pet). These twelve are built in, and they also appear in [Quest](quest.md):
 
 | | | |
 | :---: | :---: | :---: |
 | <img src="../../images/pets/snowSparrow-idle.gif" width="72" alt="Snow Sparrow"><br>Snow Sparrow | <img src="../../images/pets/waddlePenguin-idle.gif" width="72" alt="Little Penguin"><br>Little Penguin | <img src="../../images/pets/chubbyCat-idle.gif" width="72" alt="Chubby Cat"><br>Chubby Cat |
 | <img src="../../images/pets/campFox-idle.gif" width="72" alt="Campfire Fox"><br>Campfire Fox | <img src="../../images/pets/napBear-idle.gif" width="72" alt="Sleepy Bear"><br>Sleepy Bear | <img src="../../images/pets/roundHedgehog-idle.gif" width="72" alt="Round Hedgehog"><br>Round Hedgehog |
 | <img src="../../images/pets/pondFrog-idle.gif" width="72" alt="Pond Frog"><br>Pond Frog | <img src="../../images/pets/nightOwl-idle.gif" width="72" alt="Night Owl"><br>Night Owl | <img src="../../images/pets/meadowRabbit-idle.gif" width="72" alt="Long-Eared Rabbit"><br>Long-Eared Rabbit |
+| <img src="../../images/pets/floppyDog-idle.gif" width="72" alt="Floppy-Eared Dog"><br>Floppy-Eared Dog | <img src="../../images/pets/borderCollie-idle.gif" width="72" alt="Clever Collie"><br>Clever Collie | <img src="../../images/pets/samoyed-idle.gif" width="72" alt="Smiling Samoyed"><br>Smiling Samoyed |
 
 The pet's background follows the theme you choose in **Settings → Notch**, so the pet and the notch look like one panel.
 
@@ -26,7 +27,7 @@ The pet's background follows the theme you choose in **Settings → Notch**, so 
 | `idle` | <img src="../../images/pets/snowSparrow-idle.gif" width="72" alt="Snow Sparrow: Look Around"><br>Look Around | <img src="../../images/pets/waddlePenguin-idle.gif" width="72" alt="Little Penguin: Stand and Look"><br>Stand and Look | <img src="../../images/pets/chubbyCat-idle.gif" width="72" alt="Chubby Cat: Sit and Swish"><br>Sit and Swish |
 | `sleep` | <img src="../../images/pets/snowSparrow-sleep.gif" width="72" alt="Snow Sparrow: Curled Up Asleep"><br>Curled Up Asleep | <img src="../../images/pets/waddlePenguin-sleep.gif" width="72" alt="Little Penguin: Huddled Breathing"><br>Huddled Breathing | <img src="../../images/pets/chubbyCat-sleep.gif" width="72" alt="Chubby Cat: Curled Up Asleep"><br>Curled Up Asleep |
 
-The text below each picture is the action's name in Settings. The other six pets use default names such as "Sleep" and "Walk". The one exception is the Night Owl's `run`, which is called "Fly".
+The text below each picture is the action's name in Settings. The other nine pets mostly use default names such as "Sleep" and "Walk". The exceptions are the Night Owl's `run`, called "Fly", and some actions of the three dogs, such as the Floppy-Eared Dog's `idle`, called "Tilt and Wag".
 
 ## When each action appears
 
