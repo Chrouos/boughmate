@@ -166,6 +166,9 @@ enum StatusCheck {
         precondition(status.snapshot?.disk == nil && status.snapshot?.network == nil)
         precondition(status.snapshot?.temperature == nil, "the sensors are left alone until something shows them")
         status.setActive(true, includesTemperature: true)
+        // The sensors answer after the sample, off the main thread.
+        let asked = ContinuousClock.now
+        while status.snapshot?.temperature == nil, asked.duration(to: .now) < .seconds(1) { try await Task.sleep(for: .milliseconds(20)) }
         // A Mac whose sensors have other names has no reading, which is fine; a wrong one is not.
         if let temperature = status.snapshot?.temperature {
             precondition((10...130).contains(temperature) && temperature == temperature.rounded())

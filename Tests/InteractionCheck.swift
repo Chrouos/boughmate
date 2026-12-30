@@ -199,6 +199,8 @@ enum InteractionCheck {
         check(controller.systemStatus.snapshot == nil, "removing the last status card stops sampling")
         if controller.fanControl.hasFans {
             controller.homeLayout.add(.fans)
+            // The fans answer after the sample, off the main thread.
+            for _ in 0..<50 where controller.systemStatus.snapshot?.fans.isEmpty != false { try? await Task.sleep(for: .milliseconds(20)) }
             check(controller.systemStatus.snapshot?.fans.isEmpty == false, "the fans card reads the fans")
             controller.homeLayout.remove(.fans)
             check(controller.systemStatus.snapshot == nil, "removing the fans card stops reading them")
