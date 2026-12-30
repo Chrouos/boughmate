@@ -220,6 +220,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             updatePetMood()
         }
     }
+    /// How much room each Claude Code session has before it is compacted, in percent, by the same keys. Only
+    /// the status line says it, so a Codex session has none. It is never saved.
+    @Published private(set) var contextLeft: [String: Int] = [:]
     /// Turns that just finished, the latest last, while their monsters fall and their animals go
     /// home. Several can finish close together; all stay until the last is over, since one leaving
     /// early would pull the others out of place.
@@ -1120,6 +1123,25 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         reloadClaudeUsage()
     }
 
+    @objc private func receiveClaudeContext(_ notification: Notification) {
+        var info: [String: String] = [:]
+        for case let (key as String, value as String) in notification.userInfo ?? [:] { info[key] = value }
+        noteContext(info)
+    }
+
+    func noteContext(_ info: [String: String]) {
+        guard let session = info["session"], !session.isEmpty, session.utf8.count <= 256 else { return }
+        let key = NotchNotice.Source.claude.rawValue + ":" + session
+        let left = info["left"].flatMap(Int.init).flatMap { (0...100).contains($0) ? $0 : nil }
+        guard contextLeft[key] != left else { return }
+        contextLeft[key] = left
+        // Sessions that closed without saying so do not pile up.
+        if contextLeft.count > 64 {
+            let known = Set(agentSessions.keys).union(restingAgents.map(\.id)).union([key])
+            contextLeft = contextLeft.filter { known.contains($0.key) }
+        }
+    }
+
     /// Which services the Home AI usage card lists; one card covers every service so the gallery does not grow.
     @Published var homeShowsCodex: Bool {
         didSet { defaults.set(homeShowsCodex, forKey: "home.ai.codex") }
@@ -1266,6 +1288,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             keepingStep { takeTurnEvent(info, kind: rawKind, source: source, key: key, project: project, appID: appID, tty: tty, now: now) }
             if rawKind == "UserPromptSubmit" || rawKind == "Stop" { readTopic(key) }
             if rawKind == "SessionEnd", topics[key] != nil { topics[key] = nil }
+            if rawKind == "SessionEnd", contextLeft[key] != nil { contextLeft[key] = nil }
             // Any later event from the session means the approval was answered or is no longer needed,
             // unless a subagent still at work asked, whether the notch or the agent's own window has the question.
             if rawKind == "PermissionRequest" {
@@ -2426,6 +2449,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         refreshHookStates()
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(receiveClaudeUsage(_:)), name: ClaudeUsage.updated, object: nil
+        )
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(receiveClaudeContext(_:)), name: ClaudeUsage.contextReported, object: nil
         )
         for name in [Self.screenLocked, Self.screenUnlocked] {
             DistributedNotificationCenter.default().addObserver(

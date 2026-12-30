@@ -47,9 +47,21 @@ Below each animal are the project's name, an icon for the current action, and a 
 | Staff | Running a program |
 | Paper plane | Sending a message to another agent with `SendMessage`. The hook gives only the conversation's name, so the picture does not show where the message goes. |
 
-Hold the pointer over an animal to see the details: the action, how long it has taken, and the turns left to the next level.
+A Claude Code animal has a **stamina bar** at its feet. It shows how much conversation space is left.
 
-The monster changes every turn and is sometimes a golden slime. A treasure chest, a shooting star, or a merchant may also appear when a turn starts. These are only decoration. There is no health bar, because hooks do not say how far along a task is.
+| Stamina bar | Meaning |
+| --- | --- |
+| Green | There is enough space |
+| Yellow | 20% or less is left |
+| Red | 10% or less is left, and Claude Code is about to compact the conversation. The agent may forget earlier details after that. |
+| Full again | The conversation was compacted |
+| No bar | Claude Code has not reported yet, or the agent is Codex, which does not provide this. |
+
+The bar needs the [status line](ai.md#see-your-claude-code-quota). If automatic compaction is off, it is based on the limit of the conversation instead. It shows how much the agent can still remember, not how far along the task is.
+
+Hold the pointer over an animal to see the details: the action, how long it has taken, the conversation space left, and the turns left to the next level.
+
+The monster changes every turn and is sometimes a golden slime. A treasure chest, a shooting star, or a merchant may also appear when a turn starts. These are only decoration. The monster has no health bar, because hooks do not say how far along a task is.
 
 ## Details for each situation
 
@@ -182,6 +194,7 @@ Quest changes only when a hook sends an event. It reads nothing in the backgroun
 | Data | What happens to it |
 | --- | --- |
 | File names, program names and subcommands, search text, site names, tool names, message recipients, and subagent types or task titles | Sent to Boughmate over a local connection that only your account can use. Not written to a file and not sent over the network. |
+| The Claude Code session identifier and the share of conversation space left | Sent to Boughmate by the status line. Kept only in memory, not written to a file and not sent over the network. |
 | File contents, full paths, command arguments, conversations, and the text sent with `SendMessage` | Not used by Quest. The [approval card](ai.md#approve-or-deny-from-the-notch) shows the full request. |
 | Win counts | Kept on this Mac under a hash of the project's name. |
 | Project names and times for the latest week | Kept in Boughmate's preferences on this Mac. |
