@@ -460,7 +460,8 @@ struct HomeCalendarCard: View {
         // In the gallery and while editing, clicks and drags belong to the grid, not the card.
         // Home opens the Calendar page on a click outside the join button.
         .allowsHitTesting(interactive)
-        .onAppear(perform: calendar.activate)
+        // Home is also laid out once out of sight after launch, which must not read the calendar.
+        .onAppear { if controller.isExpanded { calendar.activate() } }
     }
 
     // MARK: Layouts

@@ -2498,6 +2498,22 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             settingsCategory = .general
             showSettings()
         }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.homeWarmUpDelay)
+            self?.warmUpHome()
+        }
+    }
+
+    /// Long enough after launch for the collapsed bar to be up.
+    private static let homeWarmUpDelay: Duration = .seconds(1)
+
+    /// Lays Home out once out of sight. The first layout in a process also resolves the view types,
+    /// which would otherwise hold up the first click that opens the panel.
+    private func warmUpHome() {
+        guard !isExpanded else { return }
+        let page = NSHostingView(rootView: NotchHomeView(controller: self, status: systemStatus))
+        page.frame = CGRect(x: 0, y: 0, width: 488, height: NotchHomeView.contentHeight(homeLayout, editing: false, gallery: false))
+        page.layoutSubtreeIfNeeded()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
