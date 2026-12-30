@@ -30,6 +30,10 @@ final class LyricsPlayback {
     private var bridge: MediaBridge?
     private var reader: Task<Void, Never>?
     private var lookup: Task<Void, Never>?
+    /// Where the user just moved to, shown until the player reports back, which takes a moment.
+    private var pendingSeek: (position: Double, at: Date)?
+    private var seekExpiry: Task<Void, Never>?
+    private static let seekReplyLimit: TimeInterval = 1.5
     private var pendingClear: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
 
     init(fetchLyrics: @escaping (PlayingTrack.Song) async throws -> TimedLyrics? = LyricsLookup.fetch) {
@@ -59,6 +63,10 @@ final class LyricsPlayback {
 
     func position(at date: Date) -> Double {
         guard let current else { return 0 }
+        if let pendingSeek, let duration = current.track.duration {
+            let passed = current.track.playing == true ? max(0, date.timeIntervalSince(pendingSeek.at)) * max(0, current.track.rate ?? 1) : 0
+            return min(duration, pendingSeek.position + passed)
+        }
         return current.track.position(at: date, fallbackTimestamp: current.receivedAt.timeIntervalSince1970)
     }
 
@@ -100,7 +108,18 @@ final class LyricsPlayback {
 
     func seek(to position: Double) {
         guard position.isFinite, let duration = track?.duration, duration.isFinite, duration > 0 else { return }
-        send(.seek(min(duration, max(0, position))))
+        let position = min(duration, max(0, position))
+        send(.seek(position))
+        pendingSeek = (position, .now)
+        seekExpiry?.cancel()
+        // A player that ignores the move never answers; go back to what it last said.
+        seekExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.seekReplyLimit))
+            guard !Task.isCancelled, let self else { return }
+            self.pendingSeek = nil
+            self.didChange?()
+        }
+        didChange?()
     }
 
     func consume(_ line: Data, receivedAt: Date = Date()) {
@@ -138,6 +157,7 @@ final class LyricsPlayback {
 
         var next = previous ?? Current(track: track, receivedAt: receivedAt)
         if trackChanged {
+            endPendingSeek()
             next.track = track
             next.receivedAt = receivedAt
         }
@@ -161,8 +181,15 @@ final class LyricsPlayback {
         cancelPendingClear()
         lookup?.cancel()
         lookup = nil
+        endPendingSeek()
         current = nil
         status = .waiting
+    }
+
+    private func endPendingSeek() {
+        seekExpiry?.cancel()
+        seekExpiry = nil
+        pendingSeek = nil
     }
 
     /// Clears the track after `delay`, or sooner if a clear is already due earlier.

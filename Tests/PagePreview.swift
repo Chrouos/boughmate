@@ -235,6 +235,14 @@ enum PagePreview {
             .init(kind: .disk, column: 3, row: 2, width: 3, height: 1)
         ])
         try await page(.home, "home-timer-calendar.png")
+        for language in SettingsLanguage.allCases {
+            controller.settingsLanguage = language
+            controller.selectedTab = .home
+            controller.isEditingHome = true
+            try await page(.home, "home-editing-\(language.rawValue).png")
+            controller.isEditingHome = false
+        }
+        controller.settingsLanguage = .traditionalChinese
         try await page(.status, "status.png")
         try await page(.aiUsage, "ai-usage.png")
         try await page(.timer, "timer-idle.png")
@@ -702,7 +710,7 @@ enum PagePreview {
     @MainActor
     private static func pageHeight(_ tab: NotchTab, _ controller: NotchController) -> CGFloat {
         switch tab {
-        case .home: NotchHomeView.contentHeight(controller.homeLayout, editing: false)
+        case .home: NotchHomeView.contentHeight(controller.homeLayout, editing: controller.isEditingHome)
         case .appManager: NotchView.appManagerHeight
         case .timer: NotchTimerView.contentHeight
         case .calendar: NotchCalendarView.contentHeight

@@ -6,13 +6,22 @@ struct NotchHomeView: View {
     private var language: SettingsLanguage { controller.settingsLanguage }
     @ObservedObject var status: SystemStatus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var drag: CardDrag?
+    /// Cleared together with the layout change on a drop, so the card moves straight to its new cell.
+    /// A gesture state clears by itself first, which sends the card back toward its old one.
+    private var cardDrag = State<CardDrag?>(initialValue: nil)
+    private var drag: CardDrag? { cardDrag.wrappedValue }
+    @GestureState private var isDraggingCard = false
     @GestureState private var galleryDrag: GalleryDrag?
     // Use the property wrapper with the Command Line Tools SDK.
     private typealias WidthState = State<CGFloat>
     private typealias GalleryNavigationState = State<GalleryNavigation>
     @WidthState private var contentWidth: CGFloat = 0
     @GalleryNavigationState private var galleryNavigation = GalleryNavigation()
+    /// The card being edited is outlined: the one under the pointer, or else the one just added.
+    private var hoveredCard = State<HomeLayout.Kind?>(initialValue: nil)
+    private var addedCard = State<HomeLayout.Kind?>(initialValue: nil)
+    /// The card last dropped from the gallery. It is already under the pointer, so it does not fade in.
+    private var droppedCard = State<HomeLayout.Kind?>(initialValue: nil)
 
     // Spelled out: before Swift 6.4, a private property with a default value makes the
     // memberwise initializer private, and the Xcode 26 toolchain in CI rejects the call.
@@ -73,6 +82,13 @@ struct NotchHomeView: View {
                         HStack(spacing: 6) {
                             if !availableCards.isEmpty { openGalleryButton }
                             Spacer(minLength: 0)
+                            if !controller.homeLayout.cards.isEmpty {
+                                Text(language.text("拖曳卡片移動，拉右下角縮放"))
+                                    .font(.system(size: 10, weight: .regular))
+                                    .foregroundStyle(.white.opacity(0.5))
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
                             undoButton
                         }
                     }
@@ -127,6 +143,17 @@ struct NotchHomeView: View {
         .padding(.horizontal, 16)
         .padding(.bottom, Self.bottomInset)
         .foregroundStyle(.white)
+        .onChange(of: isEditing) {
+            hoveredCard.wrappedValue = nil
+            addedCard.wrappedValue = nil
+            cardDrag.wrappedValue = nil
+        }
+        // A drag that is cancelled never ends; the card goes back.
+        .onChange(of: isDraggingCard) { _, dragging in
+            if !dragging, drag != nil {
+                withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) { cardDrag.wrappedValue = nil }
+            }
+        }
         .task(id: codexRefreshInterval) {
             if codexRefreshInterval != nil { await controller.monitorCodexUsage() }
         }
@@ -150,21 +177,23 @@ struct NotchHomeView: View {
             .frame(height: Self.headerHeight)
             .hoverHighlight(Capsule(), resting: 0.09, hover: 0.14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityValue(language.format("可新增 %@", "\(availableCards.count)"))
     }
 
     /// Steps back through the changes made in this editing session.
     private var undoButton: some View {
         let unavailable = controller.homeLayoutUndoStack.isEmpty
-        return Button(action: controller.undoHomeLayoutChange) {
+        return Button {
+            withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) { controller.undoHomeLayoutChange() }
+        } label: {
             Label(language.text("復原"), systemImage: "arrow.uturn.backward")
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .padding(.horizontal, 9)
                 .frame(height: 24)
                 .hoverHighlight(Capsule(), resting: 0.09, hover: 0.14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .disabled(unavailable)
         .opacity(unavailable ? 0.4 : 1)
         .help(language.text("復原上一個變更"))
@@ -224,7 +253,7 @@ struct NotchHomeView: View {
                         .frame(width: 22, height: 22)
                         .hoverHighlight(Capsule(), resting: 0.09, hover: 0.14)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .help(language.text("收起小工具"))
                 .accessibilityLabel(language.text("收起小工具"))
             }
@@ -280,7 +309,7 @@ struct NotchHomeView: View {
                 .frame(width: 22, height: 22)
                 .hoverHighlight(Capsule(), resting: 0.09, hover: 0.14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .disabled(target == nil)
         .opacity(target == nil ? 0.35 : 1)
         .help(language.text(title))
@@ -327,6 +356,9 @@ struct NotchHomeView: View {
                 guard let target = dropTarget(kind, at: value.location) else { return }
                 withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) {
                     _ = controller.homeLayout.insert(kind, column: target.column, row: target.row)
+                    droppedCard.wrappedValue = kind
+                    addedCard.wrappedValue = kind
+                    hoveredCard.wrappedValue = nil
                 }
             }
     }
@@ -339,12 +371,18 @@ struct NotchHomeView: View {
         var card = HomeLayout.Card(kind: kind)
         card.column = min(max(0, Int((location.x / pitch - CGFloat(card.width) / 2).rounded())), HomeLayout.columns - card.width)
         card.row = min(max(0, Int(y / rowPitch)), HomeLayout.rows - card.height)
-        return card
+        // Tried on a copy: where the cards cannot make room, the outline shows the free cell it goes to instead.
+        var layout = controller.homeLayout
+        layout.insert(kind, column: card.column, row: card.row)
+        return layout.cards.first { $0.kind == kind }
     }
 
     private func add(_ kind: HomeLayout.Kind) {
         withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) {
             controller.homeLayout.add(kind)
+            droppedCard.wrappedValue = nil
+            addedCard.wrappedValue = kind
+            hoveredCard.wrappedValue = nil
         }
     }
 
@@ -435,7 +473,8 @@ struct NotchHomeView: View {
                 }
                 .frame(width: rect.width, height: rect.height)
                 .offset(x: rect.minX, y: rect.minY)
-                .zIndex(activeDrag == nil ? 0 : 1)
+                .transition(.asymmetric(insertion: droppedCard.wrappedValue == card.kind ? .identity : .opacity, removal: .opacity))
+                .zIndex(activeDrag != nil || hoveredCard.wrappedValue == card.kind ? 1 : 0)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -448,12 +487,23 @@ struct NotchHomeView: View {
     }
 
     private func editableCard(_ card: HomeLayout.Card, pitch: CGFloat) -> some View {
-        cardContent(card)
+        let isActive = (drag?.target.kind ?? hoveredCard.wrappedValue ?? addedCard.wrappedValue) == card.kind
+        return cardContent(card)
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(.white.opacity(0.38), lineWidth: 1)
+                    .opacity(isActive ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
             .gesture(cardGesture(card, pitch: pitch, resizes: false))
             .overlay(alignment: .topTrailing) {
                 editButton("minus.circle.fill", label: language.format("移除%@", language.text(card.kind.title))) {
-                    controller.homeLayout.remove(card.kind)
+                    withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) {
+                        controller.homeLayout.remove(card.kind)
+                        hoveredCard.wrappedValue = nil
+                    }
                 }
+                .opacity(isActive ? 1 : 0.45)
                 .padding(2)
             }
             .overlay(alignment: .bottomTrailing) {
@@ -463,10 +513,20 @@ struct NotchHomeView: View {
                     .frame(width: 25, height: 25)
                     .hoverHighlight(Capsule(), resting: 0.06, hover: 0.14)
                     .gesture(cardGesture(card, pitch: pitch, resizes: true))
+                    .opacity(isActive ? 1 : 0.45)
                     .padding(2)
                     .help(language.text("拖曳調整大小"))
                     .accessibilityHidden(true)
             }
+            .onHover { inside in
+                if inside {
+                    hoveredCard.wrappedValue = card.kind
+                    addedCard.wrappedValue = nil
+                } else if hoveredCard.wrappedValue == card.kind {
+                    hoveredCard.wrappedValue = nil
+                }
+            }
+            .animation(animatesHover ? .easeOut(duration: 0.12) : nil, value: isActive)
             .contextMenu {
                 // Each move is offered only when the other cards can make room for it.
                 menuButton("往左移", shifted(card, columns: -1))
@@ -482,8 +542,9 @@ struct NotchHomeView: View {
 
     private func cardGesture(_ card: HomeLayout.Card, pitch: CGFloat, resizes: Bool) -> some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named("homeGrid"))
-            .updating($drag) { value, state, _ in
-                state = dragPreview(card, pitch: pitch, translation: value.translation, resizes: resizes)
+            .updating($isDraggingCard) { _, state, _ in state = true }
+            .onChanged { value in
+                cardDrag.wrappedValue = dragPreview(card, pitch: pitch, translation: value.translation, resizes: resizes)
             }
             .onEnded { value in
                 let target = dragPreview(card, pitch: pitch, translation: value.translation, resizes: resizes).target
@@ -542,6 +603,7 @@ struct NotchHomeView: View {
         var placed = false
         withAnimation(animatesHover ? .easeOut(duration: 0.16) : nil) {
             placed = controller.homeLayout.place(target)
+            cardDrag.wrappedValue = nil
         }
         // The card returns to its place; a tap on a Force Touch trackpad says the drop was refused.
         if !placed { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
@@ -554,7 +616,7 @@ struct NotchHomeView: View {
                 .frame(width: 25, height: 25)
                 .hoverHighlight(Capsule(), resting: 0.06, hover: 0.14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .help(label)
         .accessibilityLabel(label)
     }
@@ -1101,13 +1163,34 @@ struct HomeEditToggle: View {
         Button {
             controller.isEditingHome.toggle()
         } label: {
-            Label(editing ? language.text("完成") : language.text("編輯"), systemImage: editing ? "checkmark" : "slider.horizontal.3")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .padding(.horizontal, 9)
-                .frame(height: 28)
-                .foregroundStyle(accent)
-                .hoverHighlight(Capsule(), tint: accent, resting: 0.09, hover: 0.14)
+            Group {
+                if editing {
+                    // A stronger fill than Edit, with its key beside it: the one way out.
+                    HStack(spacing: 5) {
+                        Text(language.text("完成"))
+                        Text(verbatim: "esc")
+                            .font(.system(size: 9, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 4)
+                            .frame(height: 15)
+                            .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 9)
+                    .frame(height: 28)
+                    .hoverHighlight(Capsule(), tint: accent, resting: 0.2, hover: 0.14)
+                } else {
+                    Label(language.text("編輯"), systemImage: "slider.horizontal.3")
+                        .padding(.horizontal, 9)
+                        .frame(height: 28)
+                        .foregroundStyle(accent)
+                        .hoverHighlight(Capsule(), tint: accent, resting: 0.09, hover: 0.14)
+                }
+            }
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .fixedSize()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
+        .accessibilityLabel(editing ? language.text("完成") : language.text("編輯"))
     }
 }

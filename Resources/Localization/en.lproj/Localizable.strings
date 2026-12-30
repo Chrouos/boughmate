@@ -215,6 +215,7 @@
 "未播放" = "Nothing Playing";
 "新增首頁卡片" = "Add Home Cards";
 "首頁沒有足夠空間" = "There is no room for another card on Home.";
+"拖曳卡片移動，拉右下角縮放" = "Drag to move, pull the corner to resize";
 "拖曳調整大小" = "Drag to Resize";
 "往左移" = "Move Left";
 "往右移" = "Move Right";

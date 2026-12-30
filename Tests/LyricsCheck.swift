@@ -56,6 +56,7 @@ enum LyricsCheck {
         precondition(playback.track == nil && playback.lyrics == nil)
         checkPlaybackClock()
         checkLinesFromPieces()
+        try await checkSeekHoldsPosition()
         try await checkSlowMediaKeepsTrack()
         checkArtworkIsDownscaled()
         try await checkLookupLifecycle()
@@ -114,6 +115,19 @@ enum LyricsCheck {
         let playback = LyricsPlayback()
         playback.consume(line)
         precondition(playback.track?.title == "Cover" && playback.artwork != nil)
+    }
+
+    /// After a seek the position stays where it was dropped until the player answers, or until it plainly will not.
+    @MainActor private static func checkSeekHoldsPosition() async throws {
+        let playback = LyricsPlayback()
+        playback.consume(Data(#"{"type":"nowPlaying","title":"Example","artist":"Artist","duration":200,"elapsed":10,"playing":false}"#.utf8))
+        playback.seek(to: 120)
+        precondition(playback.position(at: .now) == 120, "The bar must not jump back while the player answers")
+        playback.consume(Data(#"{"type":"nowPlaying","title":"Example","artist":"Artist","duration":200,"elapsed":121,"playing":false}"#.utf8))
+        precondition(playback.position(at: .now) == 121, "The player's own answer wins")
+        playback.seek(to: 50)
+        try await Task.sleep(for: .milliseconds(1_800))
+        precondition(playback.position(at: .now) == 121, "A player that ignores the seek keeps its position")
     }
 
     /// A slow MediaRemote reply keeps the song; stopping playback still clears it soon after.

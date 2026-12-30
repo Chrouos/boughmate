@@ -176,6 +176,16 @@ enum InteractionCheck {
         controller.isEditingHome = true
         check(panel.frame.height > homeFrame.height && panel.frame.maxY == homeFrame.maxY,
               "editing shows the entire grid and keeps the panel anchored")
+        // An empty cell, and the space beside Undo.
+        for point in [NSPoint(x: panel.frame.width - 60, y: 40), NSPoint(x: panel.frame.width / 2 - 60, y: panel.frame.height - controller.cameraInset - NotchView.headerHeight - 14)] {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                panel.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                                                   context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!)
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            check(controller.isExpanded && controller.isEditingHome, "a click beside the cards while editing keeps the panel open")
+        }
         controller.isEditingHome = false
         check(panel.frame == homeFrame, "leaving edit mode fits the visible rows again")
         var musicCard = controller.homeLayout.cards.first { $0.kind == .music }!

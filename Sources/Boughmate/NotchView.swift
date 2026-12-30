@@ -212,6 +212,8 @@ struct NotchView: View {
         let radius: CGFloat = 18
         let outline = UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius)
         Button {
+            // While Home is edited, a click between the cards is a near miss, not a wish to close.
+            if controller.isExpanded, controller.isEditingHome { return }
             // A click on the fight opens the quest it belongs to.
             if controller.showsCompactBattle, !controller.isExpanded { controller.open(.agents) } else { controller.toggle() }
         } label: {
