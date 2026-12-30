@@ -680,16 +680,16 @@ enum InteractionCheck {
                 request: AgentApproval.Request(tool: "", summary: ""), wait: 1))
         }
         check(controller.levelUp?.level == 2 && controller.compactDiscSpace == agentSpace, "a new level shows in the same circle")
-        // These two names pick the same animal when nobody has it.
-        for project in ["boughmate", "lingtype"] {
+        // Two names that pick the same animal when nobody has it, however many animals there are.
+        let twin = (1...).lazy.map { "project-\($0)" }.first { QuestAnimal.pick(for: $0) == QuestAnimal.pick(for: "boughmate") }!
+        for project in ["boughmate", twin] {
             for kind in ["UserPromptSubmit", "Stop"] {
                 controller.receiveApproval(ApprovalServer.Incoming(
                     connection: -1, info: ["kind": kind, "source": "codex", "session": project, "project": project],
                     request: AgentApproval.Request(tool: "", summary: ""), wait: 1))
             }
         }
-        check(QuestAnimal.pick(for: "boughmate") == QuestAnimal.pick(for: "lingtype") &&
-              Set(controller.restingAgents.suffix(2).map(\.animal)).count == 2, "projects that never work together still get their own animals")
+        check(Set(controller.restingAgents.suffix(2).map(\.animal)).count == 2, "projects that never work together still get their own animals")
         for _ in 0..<240 where controller.levelUp != nil { try? await Task.sleep(for: .milliseconds(25)) }
         check(controller.levelUp == nil && controller.compactDiscSpace == agentSpace, "and leaves the circle to whoever still works")
         controller.expireAgentSessions(now: .now.addingTimeInterval(60))

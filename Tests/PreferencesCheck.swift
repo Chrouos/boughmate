@@ -286,7 +286,9 @@ enum PreferencesCheck {
         precondition(fallback.selectedPet?.motion(.poke)?.interval(for: .poke) == 0.12)
         // Every built-in pet has every motion. Its drawn area sets its scale, so a motion reaching
         // further would shrink the pet in all of them; these are the areas from before idle and cheer.
-        let areas = ["campFox": CGRect(x: 0, y: 3, width: 20, height: 16), "chubbyCat": CGRect(x: 0, y: 0, width: 20, height: 20),
+        let areas = ["borderCollie": CGRect(x: 0, y: 0, width: 20, height: 19), "samoyed": CGRect(x: 0, y: 0, width: 20, height: 19),
+                     "campFox": CGRect(x: 0, y: 3, width: 20, height: 16), "chubbyCat": CGRect(x: 0, y: 0, width: 20, height: 20),
+                     "floppyDog": CGRect(x: 0, y: 0, width: 20, height: 19),
                      "meadowRabbit": CGRect(x: 1, y: 0, width: 19, height: 19), "napBear": CGRect(x: 1, y: 0, width: 19, height: 19),
                      "nightOwl": CGRect(x: 1, y: 0, width: 19, height: 19), "pondFrog": CGRect(x: 0, y: 3, width: 20, height: 16),
                      "roundHedgehog": CGRect(x: 2, y: 1, width: 18, height: 18), "snowSparrow": CGRect(x: 0, y: 0, width: 20, height: 19),

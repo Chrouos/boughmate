@@ -98,7 +98,7 @@ enum PagePreview {
         let heroes = HStack(spacing: 14) {
             ForEach(QuestAnimal.all, id: \.self) { QuestSprite(controller: controller, animal: $0, pose: .walk, size: 42) }
         }
-        try await write(heroes.padding(9).background(.black), size: CGSize(width: 540, height: 60), to: output.appendingPathComponent("animals.png"))
+        try await write(heroes.padding(9).background(.black), size: CGSize(width: 676, height: 60), to: output.appendingPathComponent("animals.png"))
         try await page(.agents, "agents-empty.png")
         controller.approvalHookWaits = { _ in true }
         controller.claudeNoticesEnabled = true
