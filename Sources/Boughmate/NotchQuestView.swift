@@ -935,6 +935,9 @@ struct QuestSprite: View {
         case "floppyDog": Color(red: 0.89, green: 0.64, blue: 0.4)
         case "borderCollie": Color(red: 0.66, green: 0.72, blue: 0.88)
         case "samoyed": Color(red: 0.93, green: 0.95, blue: 1)
+        case "calicoCat": Color(red: 1, green: 0.8, blue: 0.56)
+        case "tabbyCat": Color(red: 0.82, green: 0.73, blue: 0.6)
+        case "tuxedoCat": Color(red: 0.68, green: 0.73, blue: 0.86)
         default: .white
         }
     }
