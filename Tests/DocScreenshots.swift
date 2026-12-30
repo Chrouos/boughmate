@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Renders the expanded panel pages used in the README with sample data, so the screenshots can be
 /// refreshed without showing anyone's real account, readings or music.
-/// Run with `bash Tests/run.sh DocScreenshots`; set BOUGHMATE_DOC_IMAGES to choose the output folder.
+/// Run with `bash Tests/run.sh DocScreenshots`; set BOUGHMATE_DOC_IMAGES to choose the output folder, and
+/// BOUGHMATE_DOC_ONLY=guides to draw only the pictures of the Chinese guides in docs/module.
 @main
 enum DocScreenshots {
     @MainActor
@@ -97,6 +98,10 @@ enum DocScreenshots {
         ])
         controller.toggle()
 
+        if ProcessInfo.processInfo.environment["BOUGHMATE_DOC_ONLY"] == "guides" {
+            try await guides(controller, scratch: scratch, to: output)
+            exit(0)
+        }
         let pages: [(NotchTab, NotchBackgroundTheme, CGFloat, CGFloat, String)] = [
             (.home, .classic, 488, NotchHomeView.contentHeight(controller.homeLayout, editing: false), "home.png"),
             (.status, .classic, 520, NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans), "status.png"),
@@ -116,6 +121,9 @@ enum DocScreenshots {
         try await quest(to: output)
         controller.toggle()
         controller.backgroundTheme = .classic
+        // Before the approval card, which stays under the bar once it is shown.
+        controller.toggle()
+        try await guides(controller, scratch: scratch, to: output)
         try await collapsed(controller, to: output)
         exit(0)
     }
@@ -179,7 +187,7 @@ enum DocScreenshots {
         controller.approvalHookWaits = { _ in true }
         // In place of this Mac's own calendar, whose next meeting would show in the pictures.
         controller.calendarModel.showSample(CalendarAgenda(events: []))
-        controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        showPanel(controller)
         for display in controller.displayOptions where controller.cameraWidth == 0 {
             controller.preferredDisplayID = display.id
         }
@@ -207,6 +215,92 @@ enum DocScreenshots {
         }
         try draw(content, to: output.appendingPathComponent("notification.png"))
         print("wrote notification.png")
+    }
+
+    /// The pages in the guides that exist only in Chinese, then the circles beside the collapsed bar.
+    @MainActor
+    private static func guides(_ controller: NotchController, scratch: URL, to output: URL) async throws {
+        controller.settingsLanguage = .traditionalChinese
+        controller.backgroundTheme = .classic
+        func page(_ tab: NotchTab, width: CGFloat, height: CGFloat, _ name: String) async throws {
+            controller.selectedTab = tab
+            try await write(NotchView(controller: controller), size: CGSize(width: width, height: NotchView.headerHeight + height),
+                            to: output.appendingPathComponent(name))
+            print("wrote \(name)")
+        }
+        try await page(.status, width: 520, height: NotchStatusView.contentHeight(showsFans: controller.fanControl.hasFans), "status-zh-TW.png")
+        try await page(.appManager, width: NotchView.appManagerWidth, height: NotchView.appManagerHeight, "app-manager.png")
+
+        try await page(.timer, width: 440, height: NotchTimerView.contentHeight, "timer.png")
+        controller.countdown.setMode(.focus)
+        controller.countdown.start(at: .now - 400)
+        try await page(.timer, width: 440, height: NotchTimerView.contentHeight, "timer-focus.png")
+        controller.countdown.reset()
+        controller.countdown.setMode(.timer)
+
+        let folder = scratch.appendingPathComponent("shelf", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("素材"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "Resources/AppIcon-transparent.png"), to: folder.appendingPathComponent("圖示.png"))
+        for name in ["季度報告.pdf", "照片.zip"] { try Data(name.utf8).write(to: folder.appendingPathComponent(name)) }
+        controller.shelf.add(["圖示.png", "季度報告.pdf", "素材", "照片.zip"].map { folder.appendingPathComponent($0) })
+        try await page(.shelf, width: NotchShelfView.width, height: NotchShelfView.contentHeight, "shelf.png")
+
+        // Made-up words, handed over in place of an answer from LRCLIB.
+        URLProtocol.registerClass(SampleLyrics.self)
+        // The other pages let go of the player, so the track is handed over again.
+        controller.lyrics.consume(Data(#"""
+        {"type":"nowPlaying","title":"Night Walk","artist":"Boughmate Sessions","duration":211,"elapsed":74,"playing":false}
+        """#.utf8))
+        controller.lyricsEnabled = true
+        for _ in 0..<50 where controller.lyrics.lyrics == nil { try await Task.sleep(for: .milliseconds(100)) }
+        guard controller.lyrics.lyrics != nil else { print("FAIL sample lyrics did not load"); exit(1) }
+        try await page(.music, width: 440, height: NotchView.playbackHeight(showsLyrics: true), "lyrics.png")
+
+        controller.keepAwake.turnOn(for: 3600)
+        defer {
+            controller.keepAwake.turnOff()
+            controller.countdown.reset()
+            controller.shelf.removeAll()
+            controller.lyricsEnabled = false
+            controller.settingsLanguage = .english
+        }
+        try await page(.keepAwake, width: 440, height: NotchKeepAwakeView.contentHeight, "keep-awake.png")
+
+        controller.toggle()
+        controller.countdown.start()
+        try await circles(controller, to: output)
+    }
+
+    /// The timer, the cup, the tray and the record beside the bar. Like the collapsed summary, this needs
+    /// the real panel, which shows for a few seconds.
+    @MainActor
+    private static func circles(_ controller: NotchController, to output: URL) async throws {
+        controller.compactContent = .none
+        controller.autoHide = false
+        controller.claudeNoticesEnabled = false
+        controller.codexNoticesEnabled = false
+        controller.calendarModel.showSample(CalendarAgenda(events: []))
+        showPanel(controller)
+        guard let content = NSApp.windows.first(where: { $0 is NotchPanel })?.contentView else {
+            print("FAIL panel missing")
+            exit(1)
+        }
+        controller.lyrics.consume(Data(#"""
+        {"type":"nowPlaying","title":"Night Walk","artist":"Boughmate Sessions","duration":211,"elapsed":74,"playing":true}
+        """#.utf8))
+        try await Task.sleep(for: .seconds(1.5))
+        guard controller.showsCompactTimer, controller.showsCompactKeepAwake, controller.showsCompactShelf, controller.showsCompactDisc else {
+            print("FAIL a circle is missing")
+            exit(1)
+        }
+        try draw(content, to: output.appendingPathComponent("compact-circles.png"))
+        print("wrote compact-circles.png")
+    }
+
+    @MainActor
+    private static func showPanel(_ controller: NotchController) {
+        guard !NSApp.windows.contains(where: { $0 is NotchPanel }) else { return }
+        controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     }
 
     /// Draws the view in an off-screen window at twice its size, as on a Retina display.
@@ -237,5 +331,21 @@ enum DocScreenshots {
         view.cacheDisplay(in: view.bounds, to: bitmap)
         guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
         try png.write(to: file)
+    }
+}
+
+/// Answers the lyrics search with sample words, so the pictures need no connection and quote no song.
+private final class SampleLyrics: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == "lrclib.net" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let entry: [String: Any] = ["trackName": "Night Walk", "artistName": "Boughmate Sessions", "duration": 211,
+                                    "syncedLyrics": "[01:10.00]樹枝上的燈，一盞一盞亮起來"]
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: [entry]))
+        client?.urlProtocolDidFinishLoading(self)
     }
 }

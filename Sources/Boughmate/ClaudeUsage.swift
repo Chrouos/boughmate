@@ -42,6 +42,8 @@ struct AIUsageWindow: Codable, Equatable {
     }
 }
 
+/// Claude Code's limits, as it reports them to its status line command. That command saves them to a
+/// file and tells the running app to read it.
 enum ClaudeUsage {
     static let flag = "--claude-usage"
     /// Followed by the person's own status line command, which runs after the limits are recorded.

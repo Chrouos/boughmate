@@ -37,6 +37,22 @@ other_instances() {
     done
 }
 
+hook_files=("$HOME/.claude/settings.json" "$HOME/.codex/hooks.json")
+
+hook_sums() { for file in "${hook_files[@]}"; do [[ -f "$file" ]] && shasum "$file"; done; return 0; }
+
+missing_hook_targets() {
+    # On launch the app points hooks at itself when the copy they name is gone. The verification copy
+    # must never take over the user's hooks, so list the named copies that no longer exist.
+    local file
+    for file in "${hook_files[@]}"; do
+        [[ -f "$file" ]] || continue
+        grep -oE "/[^'\"]*/Boughmate['\"\\\\ ]+--(claude|codex)-(notify|usage)" "$file" | sed -E "s/['\"\\\\ ]+--.*//" | sort -u |
+            while read -r target; do [[ -e "$target" ]] || echo "$target ($file)"; done
+    done
+    return 0
+}
+
 display_uuid() {
     local want="$1"
     case "$want" in
@@ -69,7 +85,10 @@ cmd_launch() {
     done
     [[ -x "$build/Boughmate" && -x "$build/ax" ]] || die "run \`verify-boughmate build\` first"
     if our_pid >/dev/null; then die "a verification instance is already running (pid $(our_pid)); run \`verify-boughmate stop\`"; fi
+    local missing; missing="$(missing_hook_targets)"
+    [[ -z "$missing" ]] || die "the user's hooks name a Boughmate that no longer exists, and launching would point them at this copy: $missing"
     rm -rf "$run_dir"; mkdir -p "$run_dir"
+    hook_sums > "$run_dir/hook-sums"
     local run_id; run_id="$(date +%Y%m%d-%H%M%S)-$$"
     echo "$run_id" > "$run_dir/run-id"
     # Start from an empty preferences domain, then fix what would otherwise make runs differ.
@@ -172,7 +191,25 @@ cmd_shot() {
     echo "$dir/$name.ax.txt"
 }
 
-cmd_prefs() { defaults read "$domain" "$@"; }
+cmd_prefs() {
+    # A value stored as data, such as notch.homeLayout, is JSON; print it readable instead of as bytes.
+    if [[ $# == 1 && "$(defaults read-type "$domain" "$1" 2>/dev/null)" == "Type is data" ]]; then
+        defaults export "$domain" - | plutil -extract "${1//./\\.}" raw -o - - | base64 -d; echo
+    else
+        defaults read "$domain" "$@"
+    fi
+}
+
+cmd_wait_idle() {
+    # wait-idle [ms] [timeout seconds]: an expanded panel closes on any click elsewhere, so wait for a quiet moment.
+    local want="${1:-3000}" limit="${2:-20}" idle
+    for _ in $(seq 1 $((limit * 2))); do
+        idle="$(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ && !n {n=1; print int($NF/1000000)}')"
+        if [[ "$idle" -ge "$want" ]]; then echo "idle ${idle}ms"; return 0; fi
+        sleep 0.5
+    done
+    die "the user was not idle for ${want}ms within ${limit}s; ask them to pause"
+}
 
 cmd_notify() {
     # notify codex|claude: pipes a hook event JSON from stdin through the app's own hook entry point.
@@ -195,6 +232,9 @@ cmd_stop() {
     # Deleting a domain leaves an empty file behind; remove it too.
     defaults delete "$domain" >/dev/null 2>&1 || true
     rm -f "$HOME/Library/Preferences/$domain.plist"
+    if [[ -f "$run_dir/hook-sums" && "$(hook_sums)" != "$(cat "$run_dir/hook-sums")" ]]; then
+        echo "WARN the user's hook settings changed during this run; check ${hook_files[*]}"
+    fi
     local run_id=""; [[ -f "$run_dir/run-id" ]] && run_id="$(cat "$run_dir/run-id")"
     rm -rf "$run_dir"
     [[ -n "$run_id" && -d "$evidence_root/$run_id" ]] && echo "evidence kept at $evidence_root/$run_id"
@@ -209,6 +249,7 @@ case "${1:-help}" in
     ax) shift; cmd_ax "$@" ;;
     shot) shift; cmd_shot "$@" ;;
     prefs) shift; cmd_prefs "$@" ;;
+    wait-idle) shift; cmd_wait_idle "$@" ;;
     notify) shift; cmd_notify "$@" ;;
     stop) shift; cmd_stop "$@" ;;
     pid) require_pid ;;

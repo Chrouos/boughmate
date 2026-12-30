@@ -27,9 +27,9 @@ mkdir -p .build
 cp -R Resources/Pets Resources/Localization "$build_dir/"
 
 if [[ $# -eq 0 ]]; then
-    set -- PreferencesCheck LocalizationCheck LyricsCheck StatusCheck FanCheck CalendarCheck NotificationCheck TerminalTabCheck QuestCheck ApprovalCheck FullScreenCheck ShelfCheck MirrorCheck CodexUsageCheck UpdateCheck SystemMediaCheck InteractionCheck MotionCheck HomeDragCheck
+    set -- PreferencesCheck LocalizationCheck DocsCheck LyricsCheck StatusCheck FanCheck CalendarCheck NotificationCheck TerminalTabCheck QuestCheck ApprovalCheck FullScreenCheck ShelfCheck MirrorCheck CodexUsageCheck UpdateCheck SystemMediaCheck InteractionCheck MotionCheck HomeDragCheck
 elif [[ $# -eq 1 && "$1" == "--headless" ]]; then
-    set -- PreferencesCheck LocalizationCheck LyricsCheck StatusCheck FanCheck CalendarCheck NotificationCheck TerminalTabCheck QuestCheck ApprovalCheck FullScreenCheck ShelfCheck MirrorCheck CodexUsageCheck UpdateCheck SystemMediaCheck
+    set -- PreferencesCheck LocalizationCheck DocsCheck LyricsCheck StatusCheck FanCheck CalendarCheck NotificationCheck TerminalTabCheck QuestCheck ApprovalCheck FullScreenCheck ShelfCheck MirrorCheck CodexUsageCheck UpdateCheck SystemMediaCheck
 fi
 
 target="$(uname -m)-apple-macosx14.0"

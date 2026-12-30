@@ -23,7 +23,7 @@
 Preconditions:
 
 - 以 `$V launch --display <使用者實例以外的螢幕>` 啟動，`$V doctor` 沒有 `FAIL`。
-- 使用者沒有在操作滑鼠：`ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1000000); exit}'` 大於 5000。否則先請使用者暫停。
+- 使用者沒有在操作滑鼠：`$V wait-idle 5000` 成功。等不到就先請使用者暫停。
 
 - **展開。**執行 `$V ax press "展開 Boughmate" --role AXButton`，等 0.8 秒後執行 `$V ax windows`。內建螢幕的面板從 `460x34` 長到 `488x222`，`$V ax find "收合 Boughmate"` 找得到按鈕，分頁列有 `首頁`、`音樂`、`系統狀態`、`App 總管` 和 `設定`。拍 `$V shot expanded-home`。
 - **切換分頁。**執行 `$V ax press "App 總管"`，面板變成 `480x188`，出現 `釘選 AI 額度`、`取消釘選音樂` 這類按鈕。再執行 `$V ax press "系統狀態"`，面板變成 `520x322`，截圖有 CPU、記憶體、磁碟、網路、電池、散熱六張卡片。

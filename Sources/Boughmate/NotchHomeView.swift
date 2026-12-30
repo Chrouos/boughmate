@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 
+/// The Home page: the cards on their grid, and moving, resizing, adding and removing them.
 struct NotchHomeView: View {
     @ObservedObject var controller: NotchController
     private var language: SettingsLanguage { controller.settingsLanguage }

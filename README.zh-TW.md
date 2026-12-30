@@ -143,7 +143,7 @@ bash run.sh --build-only
 bash Tests/run.sh --headless
 ```
 
-參考[架構](docs/architecture.md)、[開發進度](docs/handoff.md)、[發行打包](docs/release.md)和 [Commit 規範](docs/commit-conventions.md)（英文）。
+參考[架構](docs/architecture.md)、[開發進度](docs/handoff.md)、[發行打包](docs/release.md)和 [Commit 規範](Tests/check-commits.sh)（英文）。
 
 感謝 [Dynamic Ledge](https://github.com/shandilyaswagat/dynamic_ledge) 啟發了瀏海互動。
 

@@ -1,5 +1,6 @@
 import Foundation
 
+/// Where each card sits on Home's grid and how big it is. Cards never overlap or leave the grid.
 struct HomeLayout: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
         case music, cpu, memory, battery, thermal, disk, network, fans, codex, timer, calendar, keepAwake
