@@ -567,6 +567,9 @@ struct HomeCalendarCard: View {
         .lineLimit(1)
     }
 
+    private static let laterRowHeight: CGFloat = 13
+    private static let laterRowSpacing: CGFloat = 4
+
     /// Three columns or more, two rows or more: the event's title over its time and reading, then
     /// as many of the events after it as the height holds.
     private func large(_ focus: CalendarEvent?, now: Date, size: CGSize) -> some View {
@@ -601,13 +604,13 @@ struct HomeCalendarCard: View {
             }
             if focus != nil {
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-                let events = calendar.agenda.later(at: now, limit: 8)
-                ViewThatFits(in: .vertical) {
-                    ForEach(Array((0...events.count).reversed()), id: \.self) { count in
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(events.prefix(count)) { event in
-                                CalendarRow(event: event, now: now, language: language, fontSize: 10)
-                            }
+                // Counted from the height: trying every number of rows would build dozens to show a few.
+                GeometryReader { geometry in
+                    let rows = Int((geometry.size.height + Self.laterRowSpacing) / (Self.laterRowHeight + Self.laterRowSpacing))
+                    VStack(alignment: .leading, spacing: Self.laterRowSpacing) {
+                        ForEach(calendar.agenda.later(at: now, limit: min(8, max(0, rows)))) { event in
+                            CalendarRow(event: event, now: now, language: language, fontSize: 10)
+                                .frame(height: Self.laterRowHeight)
                         }
                     }
                 }
