@@ -19,6 +19,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The commit check reads every new commit, not only the last.
+          fetch-depth: 0
+      - name: Check commits
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -o pipefail
+          bash Tests/check-commits.sh "$BEFORE..$AFTER" 2>&1 | tee commits.log
       - name: Show toolchain
         run: |
           swiftc --version
@@ -36,6 +46,6 @@ jobs:
         # Annotations are readable without signing in, unlike the raw logs.
         if: failure()
         run: |
-          cat build.log checks.log 2>/dev/null |
+          cat commits.log build.log checks.log 2>/dev/null |
             grep -E '^[^ ]+:[0-9]+:[0-9]+: error: |^FAIL|Fatal error|failed' | head -20 |
             sed -E 's/^([^ :]+):([0-9]+):([0-9]+): error: (.*)$/::error file=\1,line=\2,col=\3::\4/; /^::error/!s/^(.*)$/::error::\1/'

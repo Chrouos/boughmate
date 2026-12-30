@@ -145,7 +145,7 @@ bash run.sh --build-only
 bash Tests/run.sh --headless
 ```
 
-See [Architecture](docs/architecture.md), [Roadmap](docs/handoff.md), [Releasing](docs/release.md), and [Commit conventions](docs/commit-conventions.md).
+See [Architecture](docs/architecture.md), [Roadmap](docs/handoff.md), [Releasing](docs/release.md), and [Commit conventions](Tests/check-commits.sh).
 
 Thanks to [Dynamic Ledge](https://github.com/shandilyaswagat/dynamic_ledge) for inspiring the notch interactions.
 
