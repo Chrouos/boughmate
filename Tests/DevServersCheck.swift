@@ -1,12 +1,21 @@
-import Foundation
+import AppKit
 
-/// Dev servers: which processes count as one, and who is said to have started them.
+/// The dev servers page: which processes it lists and who it says started them, when it scans, and how
+/// it stops a server. The last part runs servers of its own and never signals any other process.
 @main
 enum DevServersCheck {
-    static func main() {
+    @MainActor
+    static func main() async throws {
+        if let index = CommandLine.arguments.firstIndex(of: "--serve") {
+            serve(ports: Int(CommandLine.arguments[index + 1])!, ignoresStop: CommandLine.arguments.contains("--stubborn"))
+        }
         marks()
         owners()
         listing()
+        sizes()
+        try await scanning()
+        await pageAndPanel()
+        try await realServers()
         print("Dev server checks passed")
     }
 
@@ -128,5 +137,308 @@ enum DevServersCheck {
         }
         precondition(projects(workerPorts: [8000]) == [20], "the worker is not listed beside its reloader")
         precondition(projects(workerPorts: [8000, 9229]) == [21, 20], "a child with a port of its own is")
+    }
+
+    private static func server(_ pid: pid_t, ports: [UInt16] = [3000], owner: DevServer.Owner = .person) -> DevServer {
+        // No process has a pid this high, so nothing the checks do to a sample can reach one.
+        DevServer(id: .init(pid: 10_000_000 + pid, started: noon), project: "site-\(pid)", folder: "/Users/me/site-\(pid)",
+                  program: "node", ports: ports, owner: owner)
+    }
+
+    private static func sizes() {
+        let width = NotchDevServersView.width
+        func height(_ servers: [DevServer]?, _ width: CGFloat = NotchDevServersView.width) -> CGFloat {
+            NotchDevServersView.contentHeight(servers, width: width)
+        }
+        let one = height([server(1)]), two = height([server(1), server(2)])
+        precondition(one == height([server(1, ports: [3000, 5173])]) && two > one, "the page grows with its rows")
+        precondition(height([server(1), server(2, owner: .unknown)]) > two, "and with a second heading")
+        let crowd = height((0..<20).map { server($0) })
+        precondition(crowd == height((0..<40).map { server($0) }) && crowd > height((0..<3).map { server($0) }),
+                     "up to a limit, then it scrolls")
+        precondition(height(nil) == height([]), "the page does not jump when the first scan finds nothing")
+        // Every port stays whole: a row's ports fit beside its text, or it gets lines for all of them.
+        for width in [320, 360, width, 900] as [CGFloat] {
+            for count in 1...24 {
+                let layout = DevServerRowLayout(ports: count, pageWidth: width)
+                let perLine = layout.isBeside ? count : layout.columns
+                let used = CGFloat(perLine) * (DevServerRowLayout.portWidth + DevServerRowLayout.portSpacing)
+                precondition(used <= width - 2 * NotchDevServersView.padding, "\(count) ports at \(width) pt")
+            }
+        }
+        precondition(DevServerRowLayout(ports: 1, pageWidth: 360).isBeside)
+        precondition(DevServerRowLayout(ports: 9, pageWidth: width).height > DevServerRowLayout(ports: 1, pageWidth: width).height)
+    }
+
+    // MARK: Scanning
+
+    /// Hands over a list and notes how it was asked for.
+    private final class Scanner: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [DevServer] = []
+        private var running = 0
+        private var scans = 0
+        private var overlapped = false
+        private var ranOnMain = false
+
+        var count: Int { lock.withLock { scans } }
+        var ranAlone: Bool { lock.withLock { !overlapped } }
+        var ranOffMain: Bool { lock.withLock { !ranOnMain } }
+
+        func show(_ servers: [DevServer]) { lock.withLock { list = servers } }
+
+        func scan() -> [DevServer] {
+            lock.withLock {
+                scans += 1
+                running += 1
+                if running > 1 { overlapped = true }
+                if Thread.isMainThread { ranOnMain = true }
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+            return lock.withLock {
+                running -= 1
+                return list
+            }
+        }
+    }
+
+    @MainActor
+    private static func wait(_ seconds: Double = 5, until done: () -> Bool) async {
+        for _ in 0..<Int(seconds * 100) where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    @MainActor
+    private static func scanning() async throws {
+        DevServers.scanInterval = .milliseconds(10)
+        DevServers.stoppingScanInterval = .milliseconds(10)
+        DevServers.patience = .milliseconds(150)
+        let scanner = Scanner(), model = DevServers()
+        model.scan = { scanner.scan() }
+        let first = server(1), second = server(2)
+        scanner.show([first, second])
+        try await Task.sleep(for: .milliseconds(60))
+        precondition(scanner.count == 0 && model.servers == nil, "nothing is scanned before the page is open")
+        for _ in 0..<20 {
+            model.setActive(true)
+            try await Task.sleep(for: .milliseconds(5))
+            model.setActive(false)
+        }
+        model.setActive(true)
+        await wait { model.servers != nil && scanner.count > 3 }
+        precondition(model.servers == [first, second])
+        precondition(scanner.ranAlone && scanner.ranOffMain, "scans run one at a time, off the main thread")
+
+        model.stop(first.id)
+        precondition(model.stopPhases.isEmpty, "nothing is stopped without asking")
+        model.askToStop(first.id)
+        model.askToStop(second.id)
+        precondition(model.stopPhases == [second.id: .confirming], "one question at a time")
+        model.keepRunning(second.id)
+        precondition(model.stopPhases.isEmpty)
+        model.askToStop(first.id)
+        model.setActive(false)
+        precondition(model.stopPhases.isEmpty, "leaving the page takes the question back")
+        try await Task.sleep(for: .milliseconds(100))
+        let count = scanner.count
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(scanner.count == count, "a closed page does not scan")
+
+        model.setActive(true)
+        model.askToStop(first.id)
+        model.stop(first.id)
+        guard case .stopping = model.stopPhases[first.id] else { preconditionFailure("stopping shows at once") }
+        await wait { model.stopPhases[first.id] == .refused }
+        precondition(model.stopPhases[first.id] == .refused && model.servers?.contains(first) == true, "a server that stays says so")
+        scanner.show([second])
+        await wait { model.servers == [second] }
+        precondition(model.servers == [second] && model.stopPhases.isEmpty, "one that ends leaves, with its question")
+        model.setActive(false)
+        precondition(scanner.ranAlone, "stopping a server starts no second scan beside the first")
+    }
+
+    // MARK: The page
+
+    @MainActor
+    private static func pageAndPanel() async {
+        let suite = "Boughmate.check." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = NotchController(defaults: defaults)
+        controller.motion = .off
+        let scanner = Scanner(), model = controller.devServers
+        model.scan = { scanner.scan() }
+        precondition(NotchTab.apps.contains(.devServers) && !controller.pinnedApps.contains(.devServers),
+                     "the page is in App Manager and not pinned at first")
+        precondition(SettingsLanguage.english.text(NotchTab.devServers.title) == "Dev Servers")
+
+        func expect(_ scans: Bool, _ name: String) async {
+            // A scan under way when the page closed may still end.
+            if !scans { try? await Task.sleep(for: .milliseconds(100)) }
+            let count = scanner.count
+            await wait(scans ? 5 : 0.1) { scanner.count > count + 1 }
+            precondition(scans ? scanner.count > count + 1 : scanner.count == count, name)
+        }
+        controller.selectedTab = .devServers
+        await expect(false, "choosing the page while the panel is closed does not scan")
+        controller.toggle()
+        await expect(true, "opening the panel on the page scans")
+        controller.workspaceVisibilityChanged(Notification(name: NotchController.screenLocked))
+        await expect(false, "a locked screen stops it")
+        controller.workspaceVisibilityChanged(Notification(name: NotchController.screenUnlocked))
+        await expect(true, "and unlocking goes on")
+        controller.selectedTab = .timer
+        await expect(false, "another tab stops it")
+        controller.selectedTab = .devServers
+        await expect(true, "coming back goes on")
+
+        // The panel follows the rows. It is never shown.
+        if !NSScreen.screens.isEmpty {
+            NSApplication.shared.setActivationPolicy(.prohibited)
+            let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+            controller.panel = panel
+            for servers in [[server(1)], [server(1), server(2), server(3)], []] {
+                scanner.show(servers)
+                await wait { model.servers == servers }
+                let page = NotchDevServersView.contentHeight(servers, width: panel.frame.width)
+                precondition(panel.frame.height == controller.cameraInset + NotchView.headerHeight + page,
+                             "\(servers.count) servers: the panel is \(panel.frame.height) high and the page \(page)")
+            }
+        }
+        controller.toggle()
+        await expect(false, "a collapsed panel does not scan")
+    }
+
+    // MARK: Real servers
+
+    private struct Failure: Error, CustomStringConvertible { let description: String }
+
+    /// Throws instead of ending the check on the spot, so its servers and folder are cleaned up.
+    private static func check(_ passed: Bool, _ name: String) throws {
+        if !passed { throw Failure(description: "FAIL " + name) }
+    }
+
+    /// A server this check started: itself, in a folder of its own and with only the environment it is given.
+    private final class Child {
+        let process = Process()
+        private let input = Pipe()
+        private(set) var ports: [UInt16] = []
+        var pid: pid_t { process.processIdentifier }
+
+        init(in folder: URL, ports count: Int = 1, environment: [String: String], isStubborn: Bool = false) throws {
+            process.executableURL = Bundle.main.executableURL
+            process.arguments = ["--serve", "\(count)"] + (isStubborn ? ["--stubborn"] : [])
+            process.currentDirectoryURL = folder
+            process.environment = ["PATH": "/usr/bin:/bin"].merging(environment) { _, new in new }
+            let output = Pipe()
+            process.standardInput = input
+            process.standardOutput = output
+            try process.run()
+            var line = Data()
+            while line.last != UInt8(ascii: "\n") {
+                let data = output.fileHandleForReading.availableData
+                if data.isEmpty { throw Failure(description: "FAIL a server of the check did not start") }
+                line += data
+            }
+            ports = String(decoding: line, as: UTF8.self).split(whereSeparator: \.isWhitespace).compactMap { UInt16($0) }.sorted()
+        }
+
+        /// It is this check's own, so it may be ended the hard way.
+        func end() {
+            if process.isRunning { kill(pid, SIGKILL) }
+            process.waitUntilExit()
+        }
+    }
+
+    /// Listens until it is stopped, or until the check that holds the other end of its input has ended.
+    private static func serve(ports count: Int, ignoresStop: Bool) -> Never {
+        if ignoresStop { signal(SIGTERM, SIG_IGN) }
+        var ports: [String] = []
+        for _ in 0..<count {
+            let listener = socket(AF_INET, SOCK_STREAM, 0)
+            var address = sockaddr_in()
+            address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_addr.s_addr = inet_addr("127.0.0.1")
+            var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let isListening = withUnsafeMutablePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    bind(listener, $0, size) == 0 && listen(listener, 4) == 0 && getsockname(listener, $0, &size) == 0
+                }
+            }
+            guard isListening else { exit(1) }
+            ports.append("\(UInt16(bigEndian: address.sin_port))")
+        }
+        print(ports.joined(separator: " "))
+        fflush(stdout)
+        while readLine() != nil {}
+        exit(0)
+    }
+
+    @MainActor
+    private static func realServers() async throws {
+        let files = FileManager.default
+        let scratch = files.homeDirectoryForCurrentUser.appendingPathComponent(".boughmate-check-" + UUID().uuidString)
+        defer { try? files.removeItem(at: scratch) }
+        func folder(_ name: String) throws -> URL {
+            let url = scratch.appendingPathComponent(name)
+            try files.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+        var children: [Child] = []
+        defer { children.forEach { $0.end() } }
+        func start(_ child: Child) -> Child {
+            children.append(child)
+            return child
+        }
+        // An agent that has ended, and one that still runs: this check.
+        let ended = Process()
+        ended.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try ended.run()
+        ended.waitUntilExit()
+        let secret = "do-not-read-\(UUID().uuidString)"
+        func claude(_ pid: pid_t) -> [String: String] { ["API_TOKEN": secret, "CLAUDECODE": "1", "CLAUDE_PID": "\(pid)"] }
+
+        let mine = start(try Child(in: folder("mine"), environment: [:]))
+        let busy = start(try Child(in: folder("busy"), ports: 3, environment: claude(getpid())))
+        let forgotten = start(try Child(in: folder("forgotten"), environment: claude(ended.processIdentifier), isStubborn: true))
+        let codex = start(try Child(in: folder("codex"), environment: ["CODEX_SANDBOX": "seatbelt"]))
+        let hidden = start(try Child(in: files.temporaryDirectory, environment: claude(getpid())))
+
+        DevServers.scanInterval = .milliseconds(100)
+        DevServers.patience = .milliseconds(600)
+        let model = DevServers()
+        model.setActive(true)
+        defer { model.setActive(false) }
+        await wait { model.servers != nil }
+        func row(_ child: Child) -> DevServer? { model.servers?.first { $0.id.pid == child.pid } }
+
+        try check(row(mine)?.owner == .person && row(mine)?.project == "mine", "a server from a clean environment is the person's")
+        try check(row(busy)?.owner == .agent(.claude, .running), "one with the marks of a running agent is that agent's")
+        try check(row(busy)?.ports == busy.ports && busy.ports.count == 3, "its ports are all there")
+        try check(row(busy)?.program == "DevServersCheck" && abs(row(busy)!.id.started.timeIntervalSinceNow) < 60, "with its program and start")
+        try check(row(busy)?.folder.hasSuffix("/busy") == true, "and its folder")
+        try check(row(forgotten)?.owner == .agent(.claude, .gone), "one whose agent has ended says so")
+        try check(row(codex)?.owner == .agent(.codex, .unknown), "one of Codex without an ancestor does not")
+        try check(row(hidden) == nil, "one outside the home folder is not listed")
+        try check(!String(describing: model.servers).contains(secret), "nothing else of the environment is kept")
+
+        // A pid that went to another process in the meantime is left alone.
+        let id = row(busy)!.id
+        DevServerScan.requestStop(.init(pid: id.pid, started: id.started - 1))
+        try await Task.sleep(for: .milliseconds(200))
+        try check(busy.process.isRunning, "a process that only has the pid is not stopped")
+        model.askToStop(id)
+        model.stop(id)
+        await wait { !busy.process.isRunning && row(busy) == nil }
+        try check(!busy.process.isRunning && busy.process.terminationReason == .uncaughtSignal && busy.process.terminationStatus == SIGTERM,
+                  "stopping ends it with SIGTERM")
+        try check(row(busy) == nil && model.stopPhases.isEmpty, "and its row goes away")
+
+        let stubborn = row(forgotten)!.id
+        model.askToStop(stubborn)
+        model.stop(stubborn)
+        await wait { model.stopPhases[stubborn] == .refused }
+        try check(model.stopPhases[stubborn] == .refused && forgotten.process.isRunning, "one that ignores it stays and says so")
+        try check(mine.process.isRunning && codex.process.isRunning, "the others are not touched")
     }
 }

@@ -1477,6 +1477,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     let keepAwake = KeepAwake()
     /// The camera on the Mirror page, running only while that page is on screen.
     let mirror = CameraMirror()
+    /// The servers on the Dev Servers page, scanned only while that page is on screen.
+    let devServers = DevServers()
 
     // MARK: File shelf
 
@@ -2400,6 +2402,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             self.objectWillChange.send()
             if !self.isExpanded { self.updatePanelSize() }
         }
+        devServers.onChange = { [weak self] in
+            guard let self, self.isExpanded, self.selectedTab == .devServers, !self.isResizingForToggle else { return }
+            self.positionPanel(duration: self.tabTransitionDuration, timing: .easeInEaseOut)
+        }
         countdown.onFinish = { [weak self] in
             self?.sounds.play(.timer)
             self?.showTimerBanner()
@@ -2600,6 +2606,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                includesTemperature: statusIsVisible || homeKinds.contains(.thermal) ||
                                    (!isExpanded && showsStatusSummary && displayedCompactMetrics.contains(.thermal)))
         mirror.setActive(isExpanded && selectedTab == .mirror && canReadPanel)
+        devServers.setActive(isExpanded && selectedTab == .devServers && canReadPanel)
         lyrics.setLyricsEnabled(lyricsEnabled)
         if observesPlayback {
             if lyrics.connection == .off { lyrics.start() }
@@ -3003,6 +3010,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         case .mirror:
             pageWidth = NotchMirrorView.width
             pageHeight = NotchMirrorView.contentHeight
+        case .devServers:
+            pageWidth = NotchDevServersView.width
+            pageHeight = NotchDevServersView.contentHeight(devServers.servers,
+                                                           width: min(availableWidth, max(pageWidth, preferredWidth + 72)))
         case .aiUsage:
             pageWidth = 488
             let paceCards = NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,

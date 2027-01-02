@@ -123,10 +123,12 @@ enum NotchTab: String, CaseIterable {
     case keepAwake = "保持喚醒"
     case shelf = "檔案暫存"
     case mirror = "鏡子"
+    case devServers = "開發伺服器"
     case appManager = "App 總管"
 
     static let defaultPinnedApps: [Self] = [.music, .status]
-    static let apps: [Self] = defaultPinnedApps + [.aiUsage, .agents, .timer, .calendar, .keepAwake, .shelf, .mirror]
+    static let apps: [Self] = defaultPinnedApps
+        + [.aiUsage, .agents, .timer, .calendar, .keepAwake, .shelf, .mirror, .devServers]
 
     var icon: String {
         switch self {
@@ -140,6 +142,7 @@ enum NotchTab: String, CaseIterable {
         case .keepAwake: "cup.and.saucer"
         case .shelf: "tray"
         case .mirror: "person.crop.square"
+        case .devServers: "server.rack"
         case .appManager: "square.grid.2x2"
         }
     }
