@@ -969,7 +969,7 @@ private struct MenuBarTuckSettings: View {
         Toggle(isOn: Binding(get: { tuck.state != .off }, set: tuck.setOn)) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                Text(language.text("在選單列加上一條線和一個箭頭。按住 ⌘ 把不常用的圖示拖到線的左邊，點箭頭就會收起來，再點一次會顯示一下。線右邊的圖示一直都在。"))
+                Text(language.text("在選單列加上一條線和一個箭頭。按住 ⌘ 把不常用的圖示拖到線的左邊，點箭頭就會收起來，再點一次會顯示一下。線右邊的圖示一直都在。選單列已經滿的時候，線和箭頭也要佔位置，macOS 可能因此多藏起一個圖示。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

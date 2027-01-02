@@ -45,7 +45,9 @@ enum MenuBarLiveCheck {
             print("  arrow \(text(frames.arrow)), line \(text(frames.line))")
             check(frames.line.midX < frames.arrow.midX, "the line is left of the arrow")
             let others = arranged.filter { icon in ![frames.arrow, frames.line].contains { abs($0.midX - icon.midX) <= 4 } }
-            check(others.count == before.count, "turning it on hides no icon (\(others.count) beside the two, \(before.count) before)")
+            // The two need room as well. In a full menu bar macOS hides what no longer fits beside them.
+            let lost = before.count - others.count
+            check(lost <= 2, "turning it on leaves the icons there, but for what the two displace (\(others.count) beside the two, \(before.count) before)")
 
             tuck.click()
             await pause(1.5)
