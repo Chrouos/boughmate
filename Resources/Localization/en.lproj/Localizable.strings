@@ -692,7 +692,11 @@
 "你啟動的" = "Started by You";
 "看不出是誰啟動的" = "Unknown Starter";
 "Agent 已結束" = "Agent ended";
+"Agent 閒置" = "Agent idle";
+"Agent 閒置 %@" = "Agent idle %@";
+"Agent 工作中" = "Agent working";
 "確定要停止嗎？" = "Stop this server?";
+"Agent 還在工作，確定停止？" = "Agent still working. Stop anyway?";
 "正在停止…" = "Stopping…";
 "已要求停止，但它還在執行" = "Asked to stop, still running";
 "停止" = "Stop";
@@ -702,3 +706,4 @@
 "停止 %@" = "Stop %@";
 "讓 %@ 繼續執行" = "Keep %@ running";
 "確定停止 %@" = "Confirm stopping %@";
+"Agent 還在工作，確定停止 %@" = "Agent still working, confirm stopping %@";

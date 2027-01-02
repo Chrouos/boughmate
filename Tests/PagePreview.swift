@@ -645,8 +645,8 @@ enum PagePreview {
         ])
     }
 
-    /// The dev servers page: both headings, an agent that has gone, several ports and what stopping looks
-    /// like, in every language and from narrow to wide, then more rows than fit, and none.
+    /// The dev servers page: every state of an agent, several ports and what stopping looks like, in every
+    /// language and from narrow to wide, then more rows than fit, and none.
     @MainActor
     private static func devServers(_ output: URL) async throws {
         let (controller, cleanUp) = makeController()
@@ -655,13 +655,16 @@ enum PagePreview {
         func server(_ number: pid_t, _ project: String, _ tool: String, _ ports: [UInt16], _ hours: Double, _ owner: DevServer.Owner) -> DevServer {
             // No process has a pid this high, so stopping a sample reaches nothing.
             DevServer(id: .init(pid: 10_000_000 + number, started: .now - hours * 3600), project: project,
-                      folder: "/Users/me/Documents/" + project, tool: tool, ports: ports, owner: owner)
+                      folder: "/Users/me/Documents/" + project, tool: tool, ports: ports, owner: owner, session: nil)
         }
-        let forgotten = server(1, "landing-page", "node", [4199], 51.3, .agent(.claude, .gone))
-        let busy = server(2, "customer-dashboard-frontend", "node", [5173, 24678], 0.4, .agent(.claude, .running))
-        let mine = server(4, "website", "ruby", [3000], 3.2, .person)
-        let several = [forgotten, busy, server(3, "invoice-api", "python3.13", [8000], 1.1, .agent(.codex, .unknown)), mine,
-                       server(7, "docs", "bun", [4000], 5, .person), server(8, "blog", "hugo", [1313], 9, .person)]
+        func since(_ minutes: Double) -> DevServer.Owner { .agent(.claude, .idle(since: .now - minutes * 60)) }
+        let forgotten = server(1, "landing-page", "vite", [4199], 51.3, .agent(.claude, .ended))
+        let idle = server(9, "design-kit", "storybook", [6006], 3.2, since(65))
+        let busy = server(2, "customer-dashboard-frontend", "vite", [5173, 24678], 0.4, .agent(.claude, .working))
+        let mine = server(4, "website", "rails", [3000], 3.2, .person)
+        let longName = server(10, "customer-dashboard-storybook", "storybook", [6007], 23.9, since(700))
+        let codex = server(3, "invoice-api", "http.server", [8000], 1.1, .agent(.codex, .unknown))
+        let several = [forgotten, busy, codex, mine, server(7, "docs", "astro", [4000], 5, .person), server(8, "blog", "hugo", [1313], 9, .person)]
         func draw(_ servers: [DevServer], _ name: String, width: CGFloat = NotchDevServersView.width) async throws {
             model.scan = { servers }
             model.setActive(false)
@@ -678,19 +681,20 @@ enum PagePreview {
         controller.selectedTab = .devServers
         for language in SettingsLanguage.allCases {
             controller.settingsLanguage = language
-            try await draw([forgotten, busy, mine], language.rawValue)
-            try await draw([forgotten, busy, mine], language.rawValue + "-360", width: 360)
-            model.askToStop(forgotten.id)
-            try await snapshot(language.rawValue + "-confirming", [forgotten, busy, mine])
-            try await snapshot(language.rawValue + "-confirming-360", [forgotten, busy, mine], 360)
-            model.keepRunning(forgotten.id)
+            for (name, width) in [("", NotchDevServersView.width), ("-360", 360)] as [(String, CGFloat)] {
+                try await draw([forgotten, idle, busy], language.rawValue + name, width: width)
+                model.askToStop(busy.id)
+                try await snapshot(language.rawValue + "-confirming" + name, [forgotten, idle, busy], width)
+                model.keepRunning(busy.id)
+                try await draw([longName, codex, mine], language.rawValue + "-other" + name, width: width)
+            }
             try await draw([], language.rawValue + "-empty")
         }
         controller.settingsLanguage = .traditionalChinese
         try await draw(several, "scrolls")
         try await draw([mine], "one")
-        let many = server(5, "monorepo", "node", [3000, 3001, 3002, 3003, 4000, 5173, 24678], 30, .agent(.claude, .running))
-        let hidden = server(6, "rails-shop", "ruby", [3000], 0, .unknown)
+        let many = server(5, "monorepo", "node", [3000, 3001, 3002, 3003, 4000, 5173, 24678], 30, .agent(.claude, .working))
+        let hidden = server(6, "rails-shop", "puma", [3000], 0, .unknown)
         try await draw([many, hidden], "ports")
         try await draw([many, hidden], "ports-360", width: 360)
         try await draw([many, hidden], "ports-900", width: 900)
@@ -701,7 +705,7 @@ enum PagePreview {
         for _ in 0..<300 where model.stopPhases[many.id] != .refused { try await Task.sleep(for: .milliseconds(20)) }
         try await snapshot("refused", [many, hidden])
         controller.backgroundTheme = .snow
-        try await draw([forgotten, busy, mine], "snow")
+        try await draw([forgotten, idle, busy], "snow")
         model.setActive(false)
     }
 

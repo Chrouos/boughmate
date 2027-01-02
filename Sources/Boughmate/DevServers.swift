@@ -15,6 +15,9 @@ final class DevServers: ObservableObject {
 
     /// Nil until the first scan has answered.
     @Published private(set) var servers: [DevServer]?
+    /// What the last scan found, without what was heard of the sessions.
+    private var found: [DevServer]?
+    private(set) var turns = AgentTurns()
     @Published private(set) var stopPhases: [DevServer.ID: StopPhase] = [:]
     /// Called when the list changes, so the panel can follow its height.
     var onChange: (() -> Void)?
@@ -64,12 +67,31 @@ final class DevServers: ObservableObject {
             phases[id] = .refused
         }
         if phases != stopPhases { stopPhases = phases }
-        if found != servers {
-            servers = found
-            onChange?()
-        }
+        self.found = found
+        update()
         let isStopping = phases.values.contains { if case .stopping = $0 { true } else { false } }
         return isStopping ? Self.stoppingScanInterval : Self.scanInterval
+    }
+
+    private func update() {
+        let listed = found.map { DevServer.list($0, turns: turns) }
+        guard listed != servers else { return }
+        servers = listed
+        onChange?()
+    }
+
+    // MARK: Sessions
+
+    /// These sessions have a turn under way, by the keys of `agentSessions`, and no others.
+    func setWorking(_ sessions: Set<String>) {
+        turns.setWorking(sessions)
+        update()
+    }
+
+    /// A turn of the session ended, or the session closed.
+    func endTurn(of session: String, closes: Bool = false, at date: Date = .now) {
+        turns.end(session, closes: closes, at: date, keeping: Set((found ?? []).compactMap(\.session)))
+        update()
     }
 
     // MARK: Stopping
@@ -108,8 +130,8 @@ struct DevServerRowLayout: Equatable {
     static let textInset: CGFloat = 36
     static let portWidth: CGFloat = 64
     static let portSpacing: CGFloat = 6
-    /// What "Claude Code · node · 3 小時 12 分" needs.
-    private static let textWidth: CGFloat = 176
+    /// What "Claude Code · vite · 23 小時 59 分" needs.
+    private static let textWidth: CGFloat = 200
 
     init(ports: Int, pageWidth: CGFloat) {
         let width = pageWidth - 2 * (NotchDevServersView.padding + Self.horizontalPadding) - Self.textInset
@@ -239,12 +261,9 @@ private struct DevServerRow: View {
                 icon.frame(width: Layout.textInset, alignment: .leading)
                 VStack(spacing: Layout.lineSpacing) {
                     HStack(spacing: 6) {
-                        Text(verbatim: server.project)
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        // While it asks, the room goes to the name of what would be stopped.
-                        if server.isAbandoned, phase != .confirming { abandonedMark }
+                        ViewThatFits(in: .horizontal) {
+                            ForEach(marks, id: \.self, content: title)
+                        }
                         Spacer(minLength: 6)
                         controls
                     }
@@ -255,6 +274,7 @@ private struct DevServerRow: View {
                             .foregroundStyle(phase == .refused ? StatusTone.warning.tint : .white.opacity(0.68))
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .minimumScaleFactor(0.9)
                         Spacer(minLength: 0)
                         if layout.isBeside { ForEach(server.ports, id: \.self, content: port) }
                     }
@@ -287,24 +307,55 @@ private struct DevServerRow: View {
         }
     }
 
-    private var abandonedMark: some View {
-        Text(language.text("Agent 已結束"))
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(StatusTone.warning.tint)
-            .padding(.horizontal, 7)
-            .frame(height: 17)
-            .background(StatusTone.warning.tint.opacity(0.16), in: Capsule())
-            .fixedSize()
+    private func title(_ mark: String?) -> some View {
+        HStack(spacing: 6) {
+            Text(verbatim: server.project)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let mark {
+                let tint = activity == .ended ? StatusTone.warning.tint : .white.opacity(0.72)
+                Text(mark)
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 7)
+                    .frame(height: 17)
+                    .background(tint.opacity(0.16), in: Capsule())
+                    .fixedSize()
+                    .accessibilityLabel(marks[0] ?? mark)
+            }
+        }
+    }
+
+    /// What is beside the project when its agent is not at work, from the longest to what always fits.
+    private var marks: [String?] {
+        // While it asks, the room goes to the name of what would be stopped.
+        guard phase != .confirming else { return [nil] }
+        switch activity {
+        case .ended: return [language.text("Agent 已結束")]
+        case .idle(let since):
+            let short = language.text("Agent 閒置")
+            guard now.timeIntervalSince(since) >= 60 else { return [short] }
+            return [language.format("Agent 閒置 %@", AgentSession.elapsed(since: since, now: now, language: language)), short]
+        case .working, .unknown, nil: return [nil]
+        }
+    }
+
+    /// Nil for a server no agent started.
+    private var activity: DevServer.Activity? {
+        if case .agent(_, let activity) = server.owner { activity } else { nil }
     }
 
     /// The second line: what runs, or how stopping it goes.
     private var detail: String {
         switch phase {
-        case .confirming: return language.text("確定要停止嗎？")
+        case .confirming: return language.text(activity == .working ? "Agent 還在工作，確定停止？" : "確定要停止嗎？")
         case .stopping: return language.text("正在停止…")
         case .refused: return language.text("已要求停止，但它還在執行")
         case nil:
-            let agent: String? = if case .agent(let source, _) = server.owner { source.fullName } else { nil }
+            // The icon already tells the agents apart.
+            let agent: String? = if activity == .working { language.text("Agent 工作中") }
+                else if case .agent(let source, _) = server.owner { source.fullName } else { nil }
             return [agent, server.tool, AgentSession.elapsed(since: server.id.started, now: now, language: language)]
                 .compactMap { $0 }.joined(separator: " · ")
         }
@@ -340,7 +391,7 @@ private struct DevServerRow: View {
             button("停止", label: language.format("停止 %@", spokenName)) { devServers.askToStop(server.id) }
         case .confirming:
             // Cancel takes the place of the button that asked, so a double-click stops nothing.
-            button("停止", tint: Self.stopTint, label: language.format("確定停止 %@", spokenName)) { devServers.stop(server.id) }
+            button("停止", tint: Self.stopTint, label: language.format(activity == .working ? "Agent 還在工作，確定停止 %@" : "確定停止 %@", spokenName)) { devServers.stop(server.id) }
             button("取消", label: language.format("讓 %@ 繼續執行", spokenName)) { devServers.keepRunning(server.id) }
         case .stopping:
             ProgressView()

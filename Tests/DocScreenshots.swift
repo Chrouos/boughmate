@@ -248,11 +248,12 @@ enum DocScreenshots {
         func server(_ number: pid_t, _ project: String, _ tool: String, _ ports: [UInt16], hours: Double, _ owner: DevServer.Owner) -> DevServer {
             // No process has a pid this high.
             DevServer(id: .init(pid: 10_000_000 + number, started: .now - hours * 3600), project: project, folder: "/Users/me/" + project,
-                      tool: tool, ports: ports, owner: owner)
+                      tool: tool, ports: ports, owner: owner, session: nil)
         }
-        let servers = [server(1, "landing-page", "node", [4199], hours: 51.3, .agent(.claude, .gone)),
-                       server(2, "dashboard", "node", [5173, 24678], hours: 0.4, .agent(.claude, .running)),
-                       server(3, "website", "ruby", [3000], hours: 3.2, .person)]
+        let servers = [server(1, "landing-page", "vite", [4199], hours: 51.3, .agent(.claude, .ended)),
+                       server(2, "design-kit", "storybook", [6006], hours: 3.2, .agent(.claude, .idle(since: .now - 65 * 60))),
+                       server(3, "dashboard", "vite", [5173, 24678], hours: 0.4, .agent(.claude, .working)),
+                       server(4, "website", "rails", [3000], hours: 3.2, .person)]
         controller.devServers.scan = { servers }
         try await page(.devServers, width: NotchDevServersView.width,
                        height: NotchDevServersView.contentHeight(servers, width: NotchDevServersView.width), "dev-servers.png")

@@ -219,6 +219,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if agentSessions.isEmpty, showsAllAgents { showsAllAgents = false }
             if agentSessions.isEmpty, showsQuestLog { showsQuestLog = false }
             if oldValue != agentSessions { fitAgentsPage() }
+            if oldValue.keys != agentSessions.keys { devServers.setWorking(Set(agentSessions.keys)) }
             updatePetMood()
         }
     }
@@ -452,6 +453,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if !showsAgentActivity { session.hideActivity() }
         session.lastEvent = .now
         keepingStep { agentSessions[report.session] = session.isOver ? nil : session }
+        // A subagent alone shows that its agent's turn is over only if that turn's end was heard.
+        if session.isOver, endedTurns[report.session] != nil { devServers.endTurn(of: report.session) }
         if report.session.hasPrefix("codex:"), case .resolved = report.step { noteCodexTrust() }
         // Answered in the agent: its buttons go, and once nobody waits the hand and the notice too.
         guard wasAsking else { return }
@@ -1254,6 +1257,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                     if let session = agentSessions[key] { win(session) }
                 }
                 let ended = agentSessions.removeValue(forKey: key)
+                devServers.endTurn(of: key, closes: kind == "SessionEnd")
                 endedTurns = endedTurns.filter { Date.now.timeIntervalSince($0.value.lastEvent) < Self.agentSessionTimeout }
                 endedTurns[key] = kind == "SessionEnd" ? nil : ended ?? endedTurns[key]
                 // Codex does not say which subagents are still out, but one whose request the notch holds is.

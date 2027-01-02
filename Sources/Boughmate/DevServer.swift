@@ -9,14 +9,20 @@ struct DevServer: Identifiable, Equatable, Sendable {
         let started: Date
     }
 
-    enum Presence: Equatable, Sendable {
-        case running, gone
-        /// Nothing tells whether the agent is still there.
+    /// What the agent that started a server is doing.
+    enum Activity: Equatable, Sendable {
+        /// A turn of its session is under way, also while it waits for approval or for subagents.
+        case working
+        /// Its last turn ended then.
+        case idle(since: Date)
+        /// Its process has ended, whatever was last heard of its session.
+        case ended
+        /// Nothing tells: no mark names its session, or Boughmate has not heard from it.
         case unknown
     }
 
     enum Owner: Equatable, Sendable {
-        case agent(NotchNotice.Source, Presence)
+        case agent(NotchNotice.Source, Activity)
         /// No agent left its marks in the environment, which is all that is known.
         case person
         /// The environment could not be read.
@@ -35,7 +41,10 @@ struct DevServer: Identifiable, Equatable, Sendable {
     let tool: String
     /// Sorted, each once.
     let ports: [UInt16]
-    let owner: Owner
+    /// A scan tells only `ended` from `unknown`. `list` adds what was heard of the session.
+    var owner: Owner
+    /// The session that started it, as `agentSessions` names it, if its mark says.
+    let session: String?
 
     var group: Group {
         switch owner {
@@ -43,10 +52,6 @@ struct DevServer: Identifiable, Equatable, Sendable {
         case .person: .person
         case .unknown: .unknown
         }
-    }
-
-    var isAbandoned: Bool {
-        if case .agent(_, .gone) = owner { true } else { false }
     }
 
     static func url(port: UInt16) -> URL { URL(string: "http://localhost:\(port)")! }
@@ -83,17 +88,20 @@ struct ListeningProcess: Equatable, Sendable {
 struct AgentMarks: Equatable, Sendable {
     var sources: Set<NotchNotice.Source> = []
     var claudePID: pid_t?
+    /// The `session_id` of its hooks. Codex leaves `CODEX_THREAD_ID`, but nothing shows that its hooks use
+    /// the same one, so that stays unread.
+    var claudeSession: String?
 
     private static let keys: [String: NotchNotice.Source] = [
-        "CLAUDECODE": .claude, "CLAUDE_PID": .claude,
+        "CLAUDECODE": .claude, "CLAUDE_PID": .claude, "CLAUDE_CODE_SESSION_ID": .claude,
         "CODEX_THREAD_ID": .codex, "CODEX_SESSION_ID": .codex, "CODEX_CI": .codex, "CODEX_SANDBOX": .codex
     ]
     /// The strings macOS puts after the environment, whatever is in it.
     private static let systemKeys: Set = ["pfz", "stack_guard", "malloc_entropy", "ptr_munge", "main_stack", "executable_file"]
 
     /// Reads what `KERN_PROCARGS2` returns: the number of arguments, the path of the program, its arguments
-    /// and its environment, each ended by a zero byte. The environment holds secrets, so the only value ever
-    /// turned into text is that of `CLAUDE_PID`.
+    /// and its environment, each ended by a zero byte. The environment holds secrets, so the only values ever
+    /// turned into text are those of `CLAUDE_PID` and `CLAUDE_CODE_SESSION_ID`.
     ///
     /// The arguments are searched too, not counted off. A server that renames itself, as Next.js does,
     /// writes over them and leaves fewer than the number says, so counting would skip part of the environment.
@@ -113,7 +121,12 @@ struct AgentMarks: Equatable, Sendable {
             let key = Self.key(of: string)
             guard let source = Self.keys[key] else { continue }
             sources.insert(source)
-            if key == "CLAUDE_PID" { claudePID = pid_t(String(decoding: string[1], as: UTF8.self)) }
+            switch key {
+            case "CLAUDE_PID": claudePID = pid_t(String(decoding: string[1], as: UTF8.self))
+            // No hook names a longer one.
+            case "CLAUDE_CODE_SESSION_ID" where string[1].count <= 256: claudeSession = String(decoding: string[1], as: UTF8.self)
+            default: break
+            }
         }
     }
 
@@ -121,9 +134,10 @@ struct AgentMarks: Equatable, Sendable {
         string.first.map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
-    init(sources: Set<NotchNotice.Source> = [], claudePID: pid_t? = nil) {
+    init(sources: Set<NotchNotice.Source> = [], claudePID: pid_t? = nil, claudeSession: String? = nil) {
         self.sources = sources
         self.claudePID = claudePID
+        self.claudeSession = claudeSession
     }
 }
 
@@ -135,23 +149,43 @@ extension DevServer {
         return folder.hasPrefix(home + "/") && folder != library && !folder.hasPrefix(library + "/")
     }
 
-    /// Those whose agent is gone first, then the newest.
-    static func list(_ found: [ListeningProcess], process: (pid_t) -> RunningProcess?) -> [DevServer] {
+    static func servers(among found: [ListeningProcess], process: (pid_t) -> RunningProcess?) -> [DevServer] {
         let ports = Dictionary(found.map { ($0.process.id, $0.ports) }, uniquingKeysWith: { first, _ in first })
         return found
             // A reloader and its worker, as in Flask and Uvicorn, listen on one socket. Stopping the first
             // ends both, while the worker would only be started again.
             .filter { server in !server.ancestors.contains { ports[$0.id]?.isSuperset(of: server.ports) == true } }
             .map { server in
-                DevServer(id: server.process.id,
-                          project: NotchNotice.projectName(fromWorkingDirectory: server.folder) ?? server.folder,
-                          folder: server.folder, tool: server.tool, ports: server.ports.sorted(),
-                          owner: owner(of: server, process: process))
+                let owner = owner(of: server, process: process)
+                // The marks name a session of Claude Code, which is not the one behind a server that Codex started.
+                let session: String? = if case .agent(.claude, _) = owner { server.marks?.claudeSession } else { nil }
+                return DevServer(id: server.process.id,
+                                 project: NotchNotice.projectName(fromWorkingDirectory: server.folder) ?? server.folder,
+                                 folder: server.folder, tool: server.tool, ports: server.ports.sorted(), owner: owner,
+                                 session: session.map { NotchNotice.Source.claude.rawValue + ":" + $0 })
             }
-            .sorted { lhs, rhs in
-                if lhs.isAbandoned != rhs.isAbandoned { return lhs.isAbandoned }
-                return lhs.id.started != rhs.id.started ? lhs.id.started > rhs.id.started : lhs.id.pid > rhs.id.pid
-            }
+    }
+
+    /// The page's list: those whose agent has ended, then those whose agent is idle, each the newest first.
+    static func list(_ found: [DevServer], turns: AgentTurns) -> [DevServer] {
+        found.map { server in
+            guard case .agent(let source, .unknown) = server.owner, let activity = server.session.flatMap({ turns[$0] }) else { return server }
+            var server = server
+            server.owner = .agent(source, activity)
+            return server
+        }
+        .sorted { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.id.started != rhs.id.started ? lhs.id.started > rhs.id.started : lhs.id.pid > rhs.id.pid
+        }
+    }
+
+    private var rank: Int {
+        switch owner {
+        case .agent(_, .ended): 0
+        case .agent(_, .idle): 1
+        default: 2
+        }
     }
 
     /// One agent can run another, and a server then has the marks of both. The nearest of them among its
@@ -166,11 +200,9 @@ extension DevServer {
             return claude?.id == ancestor.id ? .claude : nil
         }.first
         switch nearest ?? (marks.sources.contains(.claude) ? .claude : marks.sources.first) {
-        case .claude:
-            guard marks.claudePID != nil else { return .agent(.claude, .unknown) }
-            return .agent(.claude, claude == nil ? .gone : .running)
-        // Codex leaves no pid behind, so only an ancestor shows that it still runs.
-        case .codex: return .agent(.codex, nearest == .codex ? .running : .unknown)
+        case .claude: return .agent(.claude, marks.claudePID != nil && claude == nil ? .ended : .unknown)
+        // Codex leaves no pid behind, so nothing shows that it has ended.
+        case .codex: return .agent(.codex, .unknown)
         case nil: return .person
         }
     }

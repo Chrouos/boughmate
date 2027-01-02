@@ -16,7 +16,7 @@ enum DevServerScan {
                                     tool: DevServerTool.name(program: process.name, processArguments: arguments), ports: ports,
                                     marks: AgentMarks(processArguments: arguments), ancestors: ancestors(of: process))
         }
-        return DevServer.list(found, process: RunningProcess.init(pid:))
+        return DevServer.servers(among: found, process: RunningProcess.init(pid:))
     }
 
     /// Asks the server to end with SIGTERM, which it may take its time over or ignore. Does nothing once

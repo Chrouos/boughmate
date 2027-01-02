@@ -13,6 +13,8 @@ enum DevServersCheck {
         tools()
         owners()
         listing()
+        turns()
+        sessions()
         sizes()
         try await scanning()
         await pageAndPanel()
@@ -42,6 +44,8 @@ enum DevServersCheck {
             precondition(read(["PATH=/bin", key + "=x"]) == AgentMarks(sources: [.codex]), "\(key) is a mark of Codex")
         }
         precondition(read(["CLAUDECODE=1", "CODEX_CI=1"])?.sources == [.claude, .codex])
+        precondition(read(["CLAUDE_CODE_SESSION_ID=5f0c-a1", "CLAUDE_PID=7"]) == AgentMarks(sources: [.claude], claudePID: 7, claudeSession: "5f0c-a1"))
+        precondition(read(["CLAUDE_CODE_SESSION_ID=" + String(repeating: "a", count: 257)])?.claudeSession == nil)
         precondition(read(["PATH=/bin", "CLAUDE_CODE_USE_BEDROCK=1", "CODEX_HOME=/a", "MY_CLAUDECODE=1", "NOTE=CLAUDECODE=1"]) == AgentMarks(),
                      "settings of a person's own shell are no marks")
         precondition(read(["PATH=/bin", "CLAUDECODE=", "CODEX_CI="]) == AgentMarks(), "an emptied mark is taken off")
@@ -126,24 +130,23 @@ enum DevServersCheck {
 
         precondition(owner(AgentMarks()) == .person)
         precondition(owner(nil) == .unknown, "an environment that cannot be read does not make it the person's")
-        precondition(owner(byClaude, alive: [claude]) == .agent(.claude, .running), "a detached server keeps its agent")
-        precondition(owner(byClaude) == .agent(.claude, .gone))
-        precondition(owner(byClaude, alive: [running(50, "Safari", at: 11)]) == .agent(.claude, .gone),
+        precondition(owner(byClaude, alive: [claude]) == .agent(.claude, .unknown), "a process that runs does not say what its agent does")
+        precondition(owner(byClaude) == .agent(.claude, .ended), "a detached server keeps its agent")
+        precondition(owner(byClaude, alive: [running(50, "Safari", at: 11)]) == .agent(.claude, .ended),
                      "a process that got the pid after the server began is not its agent")
-        precondition(owner(byClaude, alive: [running(50, "2.1.3", at: 10)]) == .agent(.claude, .running))
-        precondition(owner(AgentMarks(sources: [.claude])) == .agent(.claude, .unknown), "without a pid nothing says it is gone")
+        precondition(owner(byClaude, alive: [running(50, "2.1.3", at: 10)]) == .agent(.claude, .unknown))
+        precondition(owner(AgentMarks(sources: [.claude])) == .agent(.claude, .unknown), "without a pid nothing says it has ended")
 
-        precondition(owner(byCodex, under: [shell, codex], alive: [codex]) == .agent(.codex, .running))
-        precondition(owner(byCodex, under: [running(61, "codex-aarch64-apple-darwin", at: 0)]) == .agent(.codex, .running))
-        precondition(owner(byCodex, under: [shell]) == .agent(.codex, .unknown), "Codex is never said to be gone")
+        precondition(owner(byCodex, under: [shell, codex], alive: [codex]) == .agent(.codex, .unknown))
+        precondition(owner(byCodex, under: [shell]) == .agent(.codex, .unknown), "Codex is never said to have ended")
 
-        precondition(owner(byBoth, under: [shell, codex, claude], alive: [claude]) == .agent(.codex, .running),
+        precondition(owner(byBoth, under: [shell, codex, claude], alive: [claude]) == .agent(.codex, .unknown),
                      "Codex run by Claude Code started it")
-        precondition(owner(byBoth, under: [shell, claude, codex], alive: [claude]) == .agent(.claude, .running),
+        precondition(owner(byBoth, under: [running(61, "codex-aarch64-apple-darwin", at: 0)]) == .agent(.codex, .unknown))
+        precondition(owner(byBoth, under: [shell, claude, codex], alive: [claude]) == .agent(.claude, .unknown),
                      "Claude Code run by Codex started it")
-        precondition(owner(byBoth, under: [shell, codex]) == .agent(.codex, .running))
-        precondition(owner(byBoth, alive: [claude]) == .agent(.claude, .running), "detached from both, the one with a pid is named")
-        precondition(owner(byBoth) == .agent(.claude, .gone))
+        precondition(owner(byBoth, alive: [claude]) == .agent(.claude, .unknown), "detached from both, the one with a pid is named")
+        precondition(owner(byBoth) == .agent(.claude, .ended))
     }
 
     // MARK: The list
@@ -158,18 +161,33 @@ enum DevServersCheck {
         }
 
         let claude = running(50, "2.1.3", at: 0)
-        let gone = AgentMarks(sources: [.claude], claudePID: 51), there = AgentMarks(sources: [.claude], claudePID: 50)
-        let list = DevServer.list([
+        let gone = AgentMarks(sources: [.claude], claudePID: 51, claudeSession: "gone")
+        func there(_ session: String) -> AgentMarks { AgentMarks(sources: [.claude], claudePID: 50, claudeSession: session) }
+        // Codex, run by a Claude Code that is idle.
+        let codex = AgentMarks(sources: [.claude, .codex], claudePID: 50, claudeSession: "idle")
+        var turns = AgentTurns()
+        turns.setWorking(["claude:busy"])
+        for session in ["claude:idle", "claude:gone"] { turns.end(session, closes: false, at: noon, keeping: []) }
+        let list = DevServer.list(DevServer.servers(among: [
             listening(running(1, "node", at: 9), in: "/Users/me/mine"),
             listening(running(2, "node", at: 1), in: "/Users/me/forgotten-old", marks: gone),
-            listening(running(3, "bun", at: 8), in: "/Users/me/busy", ports: [5173, 24678, 3000], marks: there),
+            listening(running(3, "bun", at: 8), in: "/Users/me/busy", ports: [5173, 24678, 3000], marks: there("busy")),
+            listening(running(6, "node", at: 2), in: "/Users/me/waiting", marks: there("idle")),
+            listening(running(7, "node", at: 3), in: "/Users/me/unheard", marks: there("other")),
+            listening(running(8, "node", at: 4), in: "/Users/me/by-codex", marks: codex, under: [running(60, "codex", at: 1)]),
             listening(running(4, "ruby", at: 9), in: "/Users/me/rails", marks: nil),
             listening(running(5, "node", at: 5), in: "/Users/me/forgotten", marks: gone)
-        ]) { $0 == 50 ? claude : nil }
+        ]) { $0 == 50 ? claude : nil }, turns: turns)
         let groups = DevServer.grouped(list)
         precondition(groups.map(\.group) == [.agent, .person, .unknown])
-        precondition(groups.map { $0.servers.map(\.project) } == [["forgotten", "forgotten-old", "busy"], ["mine"], ["rails"]],
-                     "those whose agent is gone come first, then the newest")
+        precondition(groups.map { $0.servers.map(\.project) } == 
+                     [["forgotten", "forgotten-old", "waiting", "busy", "by-codex", "unheard"], ["mine"], ["rails"]],
+                     "those whose agent has ended come first, then those of an idle one, each the newest first")
+        func owner(_ project: String) -> DevServer.Owner? { list.first { $0.project == project }?.owner }
+        precondition(owner("busy") == .agent(.claude, .working) && owner("waiting") == .agent(.claude, .idle(since: noon)))
+        precondition(owner("unheard") == .agent(.claude, .unknown), "an agent nobody heard from is not called idle")
+        precondition(owner("forgotten") == .agent(.claude, .ended), "a process that has ended counts more than its last turn")
+        precondition(owner("by-codex") == .agent(.codex, .unknown), "the session of Claude Code says nothing about Codex")
         let busy = list.first { $0.project == "busy" }!
         precondition(busy.ports == [3000, 5173, 24678] && busy.tool == "bun" && busy.folder == "/Users/me/busy")
         precondition(DevServer.grouped(list.filter { $0.group == .person }).count == 1 && DevServer.grouped([]).isEmpty)
@@ -178,16 +196,96 @@ enum DevServersCheck {
         // A reloader shares its socket with the worker it starts.
         let reloader = running(20, "python3.13", at: 1), worker = running(21, "python3.13", at: 2, parent: 20)
         func projects(workerPorts: Set<UInt16>) -> [pid_t] {
-            DevServer.list([listening(worker, ports: workerPorts, under: [reloader]), listening(reloader, ports: [8000])]) { _ in nil }.map(\.id.pid)
+            DevServer.servers(among: [listening(worker, ports: workerPorts, under: [reloader]), listening(reloader, ports: [8000])]) { _ in nil }.map(\.id.pid)
         }
         precondition(projects(workerPorts: [8000]) == [20], "the worker is not listed beside its reloader")
         precondition(projects(workerPorts: [8000, 9229]) == [21, 20], "a child with a port of its own is")
     }
 
-    private static func server(_ pid: pid_t, ports: [UInt16] = [3000], owner: DevServer.Owner = .person) -> DevServer {
-        // No process has a pid this high, so nothing the checks do to a sample can reach one.
-        DevServer(id: .init(pid: 10_000_000 + pid, started: noon), project: "site-\(pid)", folder: "/Users/me/site-\(pid)",
-                  tool: "node", ports: ports, owner: owner)
+    // MARK: What its agent does
+
+    private static func turns() {
+        var turns = AgentTurns()
+        func activity(_ session: String = "claude:a") -> DevServer.Activity? { turns[session] }
+        precondition(activity() == nil)
+        turns.setWorking(["claude:a", "claude:b"])
+        precondition(activity() == .working)
+        turns.setWorking(["claude:b"])
+        precondition(activity() == nil, "a turn nobody heard the end of says nothing")
+        turns.end("claude:a", closes: false, at: noon, keeping: [])
+        turns.setWorking([])
+        precondition(activity() == .idle(since: noon))
+        turns.end("claude:a", closes: true, at: noon + 60, keeping: [])
+        precondition(activity() == .idle(since: noon), "closing a session does not make it less idle")
+        turns.end("claude:a", closes: false, at: noon + 90, keeping: [])
+        precondition(activity() == .idle(since: noon + 90))
+        turns.setWorking(["claude:a"])
+        turns.setWorking([])
+        precondition(activity() == nil, "an earlier end does not come back for a turn that went quiet")
+
+        turns.end("claude:old", closes: false, at: noon, keeping: [])
+        turns.end("claude:listed", closes: false, at: noon, keeping: [])
+        for index in 0..<2 * AgentTurns.limit {
+            turns.end("claude:\(index)", closes: false, at: noon + Double(index + 1), keeping: ["claude:listed"])
+        }
+        precondition(activity("claude:old") == nil && activity("claude:listed") == .idle(since: noon),
+                     "the longest idle are forgotten first, but not one with a server")
+        let known = (0..<2 * AgentTurns.limit).filter { activity("claude:\($0)") != nil }
+        precondition(known.count == AgentTurns.limit - 1 && known.last == 2 * AgentTurns.limit - 1, "and no more are kept than that")
+    }
+
+    /// What the hooks report reaches the page.
+    @MainActor
+    private static func sessions() {
+        let suite = "Boughmate.check." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = NotchController(defaults: defaults)
+        controller.approvalHookWaits = { _ in true }
+        func hook(_ kind: String, _ more: [String: String] = [:]) {
+            controller.handleAgentEvent(["kind": kind, "source": "claude", "session": "a"].merging(more) { _, new in new })
+        }
+        func step(_ step: AgentReport.Step) { controller.receiveReport(AgentReport(session: "claude:a", step: step)) }
+        var activity: DevServer.Activity? { controller.devServers.turns["claude:a"] }
+        func isIdle() -> Bool {
+            if case .idle(let since) = activity { abs(since.timeIntervalSinceNow) < 5 } else { false }
+        }
+        precondition(activity == nil)
+        for end in ["Stop", "Interrupt", "StopFailure", "SessionEnd"] {
+            hook("UserPromptSubmit")
+            precondition(activity == .working, "a prompt begins a turn")
+            hook(end)
+            precondition(isIdle(), "\(end) ends it")
+        }
+        hook("UserPromptSubmit")
+        hook("PermissionRequest")
+        precondition(activity == .working, "an agent that waits for approval is at work")
+        hook("Stop", ["helpers": "h1"])
+        precondition(activity == .working, "so is one that waits for its subagents")
+        step(.helperStopped(id: "h1"))
+        hook("Stop")
+        precondition(isIdle())
+        // A subagent that outlived the turn asks, and is done.
+        hook("PermissionRequest", ["agent": "h2"])
+        precondition(activity == .working)
+        step(.helperStopped(id: "h2"))
+        precondition(isIdle(), "once it is back nobody works")
+
+        hook("UserPromptSubmit")
+        controller.expireAgentSessions(now: .distantFuture)
+        precondition(activity == nil, "a session that went quiet is not called idle")
+        hook("PermissionRequest", ["agent": "h3"])
+        step(.helperStopped(id: "h3"))
+        precondition(activity == nil, "a subagent does not tell whether the turn of its agent goes on")
+        hook("Stop")
+        precondition(isIdle(), "an end counts also when its beginning was missed")
+    }
+
+    private static func server(_ pid: pid_t, ports: [UInt16] = [3000], owner: DevServer.Owner = .person, session: String? = nil) -> DevServer {
+        // No process has a pid this high, so nothing the checks do to a sample can reach one. The lower its
+        // number the newer it is, which is the page's order.
+        DevServer(id: .init(pid: 10_000_000 + pid, started: noon - Double(pid)), project: "site-\(pid)", folder: "/Users/me/site-\(pid)",
+                  tool: "node", ports: ports, owner: owner, session: session)
     }
 
     private static func sizes() {
@@ -442,11 +540,13 @@ enum DevServersCheck {
         try ended.run()
         ended.waitUntilExit()
         let secret = "do-not-read-\(UUID().uuidString)"
-        func claude(_ pid: pid_t) -> [String: String] { ["API_TOKEN": secret, "CLAUDECODE": "1", "CLAUDE_PID": "\(pid)"] }
+        func claude(_ pid: pid_t, _ session: String = "other") -> [String: String] {
+            ["API_TOKEN": secret, "CLAUDECODE": "1", "CLAUDE_PID": "\(pid)", "CLAUDE_CODE_SESSION_ID": session]
+        }
 
         let mine = start(try Child(in: folder("mine"), environment: [:]))
-        let busy = start(try Child(in: folder("busy"), ports: 3, environment: claude(getpid())))
-        let forgotten = start(try Child(in: folder("forgotten"), environment: claude(ended.processIdentifier), isStubborn: true))
+        let busy = start(try Child(in: folder("busy"), ports: 3, environment: claude(getpid(), "busy")))
+        let forgotten = start(try Child(in: folder("forgotten"), environment: claude(ended.processIdentifier, "busy"), isStubborn: true))
         let codex = start(try Child(in: folder("codex"), environment: ["CODEX_SANDBOX": "seatbelt"]))
         let hidden = start(try Child(in: files.temporaryDirectory, environment: claude(getpid())))
         // This check under the name of an interpreter, with a secret among its arguments.
@@ -463,12 +563,14 @@ enum DevServersCheck {
         func row(_ child: Child) -> DevServer? { model.servers?.first { $0.id.pid == child.pid } }
 
         try check(row(mine)?.owner == .person && row(mine)?.project == "mine", "a server from a clean environment is the person's")
-        try check(row(busy)?.owner == .agent(.claude, .running), "one with the marks of a running agent is that agent's")
+        try check(row(busy)?.owner == .agent(.claude, .unknown), "one with the marks of a running agent is that agent's")
+        model.setWorking(["claude:busy"])
+        try check(row(busy)?.owner == .agent(.claude, .working), "and its session says what that agent does")
         try check(row(busy)?.ports == busy.ports && busy.ports.count == 3, "its ports are all there")
         try check(row(vite)?.tool == "vite", "a script is called by its own name, not by what runs it")
         try check(row(busy)?.tool == "DevServersCheck" && abs(row(busy)!.id.started.timeIntervalSinceNow) < 60, "with its program and start")
         try check(row(busy)?.folder.hasSuffix("/busy") == true, "and its folder")
-        try check(row(forgotten)?.owner == .agent(.claude, .gone), "one whose agent has ended says so")
+        try check(row(forgotten)?.owner == .agent(.claude, .ended), "one whose agent has ended says so")
         try check(row(codex)?.owner == .agent(.codex, .unknown), "one of Codex without an ancestor does not")
         try check(row(hidden) == nil, "one outside the home folder is not listed")
         try check(!String(describing: model.servers).contains(secret), "nothing else of the arguments or the environment is kept")
