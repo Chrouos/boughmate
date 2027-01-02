@@ -2515,21 +2515,34 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             showSettings()
         }
         Task { [weak self] in
-            try? await Task.sleep(for: Self.homeWarmUpDelay)
-            self?.warmUpHome()
+            await self?.warmUpPages()
         }
     }
 
-    /// Long enough after launch for the collapsed bar to be up.
-    private static let homeWarmUpDelay: Duration = .seconds(1)
+    /// Lays the slowest pages out once out of sight. The first layout of a page in a process also
+    /// resolves its view types, which would otherwise hold up the first click that opens it.
+    /// Nothing here may read or ask for anything as it appears.
+    private func warmUpPages() async {
+        // Long enough after launch for the collapsed bar to be up.
+        try? await Task.sleep(for: .seconds(1))
+        layOutUnseen(NotchHomeView(controller: self, status: systemStatus))
+        // Apart, so none of them adds to a click that comes in between.
+        try? await Task.sleep(for: Self.warmUpGap)
+        layOutUnseen(NotchStatusView(status: systemStatus, fanControl: fanControl, language: settingsLanguage))
+        try? await Task.sleep(for: Self.warmUpGap)
+        layOutUnseen(NotchQuestView(controller: self))
+        try? await Task.sleep(for: Self.warmUpGap)
+        // Only its rows: the page itself starts reading usage as it appears.
+        layOutUnseen(NotchAIUsageView(controller: self).rows)
+    }
 
-    /// Lays Home out once out of sight. The first layout in a process also resolves the view types,
-    /// which would otherwise hold up the first click that opens the panel.
-    private func warmUpHome() {
+    private static let warmUpGap: Duration = .milliseconds(300)
+
+    private func layOutUnseen(_ page: some View) {
         guard !isExpanded else { return }
-        let page = NSHostingView(rootView: NotchHomeView(controller: self, status: systemStatus))
-        page.frame = CGRect(x: 0, y: 0, width: 488, height: NotchHomeView.contentHeight(homeLayout, editing: false, gallery: false))
-        page.layoutSubtreeIfNeeded()
+        let view = NSHostingView(rootView: page)
+        view.frame = CGRect(x: 0, y: 0, width: 488, height: 320)
+        view.layoutSubtreeIfNeeded()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
