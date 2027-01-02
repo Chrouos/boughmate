@@ -217,11 +217,12 @@ struct AgentSession: Equatable, Identifiable {
         }
     }
 
-    /// "剛剛", "12 分鐘" or "1 小時 5 分", for how long ago the last event came.
+    /// "剛剛", "12 分鐘", "1 小時 5 分" or "2 天 3 小時", for how long ago something began or last happened.
     static func elapsed(since date: Date, now: Date, language: SettingsLanguage) -> String {
         let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
         if minutes < 1 { return language.text("剛剛") }
         if minutes < 60 { return language.format("%d 分鐘", minutes) }
-        return language.format("%d 小時 %d 分", minutes / 60, minutes % 60)
+        if minutes < 24 * 60 { return language.format("%d 小時 %d 分", minutes / 60, minutes % 60) }
+        return language.format("%d 天 %d 小時", minutes / (24 * 60), minutes % (24 * 60) / 60)
     }
 }
