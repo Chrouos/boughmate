@@ -65,7 +65,7 @@ enum AgentApp {
         return "/dev/" + String(cString: name)
     }
 
-    private static func process(_ pid: pid_t) -> kinfo_proc? {
+    static func process(_ pid: pid_t) -> kinfo_proc? {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var request = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
