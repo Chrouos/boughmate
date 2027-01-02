@@ -2459,31 +2459,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hostingView.safeAreaRegions = []
         panel.contentView = hostingView
         self.panel = panel
-        lyrics.didChange = { [weak self] in
-            guard let self else { return }
-            let track = self.lyrics.track
-            let hadTrack = self.hasCompactTrack
-            let previousPreview = self.resolvedCompactContent
-            let showedDisc = self.showsCompactDisc
-            self.hasCompactTrack = track != nil
-            self.isCompactTrackPlaying = track.map { $0.playing != false } ?? false
-            let previewChanged = self.resolvedCompactContent != previousPreview
-            let discChanged = self.showsCompactDisc != showedDisc
-            if previewChanged && !self.isExpanded {
-                self.hoverTask?.cancel()
-                self.hoverTask = nil
-                self.supplementalStatusClosingUntil = nil
-                self.updatePanelObservation()
-            }
-            let lyricsVisibilityChanged = self.showsLyricsBelowNotch != (self.belowNotchLyricsPanel?.isVisible ?? false)
-            if !self.isResizingForToggle &&
-                (lyricsVisibilityChanged ||
-                 (!self.isExpanded && (previewChanged || discChanged || hadTrack != self.hasCompactTrack)) ||
-                 (self.isExpanded && self.selectedTab == .music && hadTrack != self.hasCompactTrack)) {
-                self.positionPanel()
-            }
-            self.objectWillChange.send()
-        }
+        lyrics.didChange = { [weak self] in self?.trackChanged() }
         updateDisplayOptions()
         positionPanel()
         panel.orderFrontRegardless()
@@ -2527,6 +2503,32 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             settingsCategory = .general
             showSettings()
         }
+    }
+
+    /// A track came, went, started or stopped, which can change what the collapsed bar shows.
+    func trackChanged() {
+        let track = lyrics.track
+        let hadTrack = hasCompactTrack
+        let previousPreview = resolvedCompactContent
+        let showedDisc = showsCompactDisc
+        hasCompactTrack = track != nil
+        isCompactTrackPlaying = track.map { $0.playing != false } ?? false
+        let previewChanged = resolvedCompactContent != previousPreview
+        let discChanged = showsCompactDisc != showedDisc
+        if previewChanged && !isExpanded {
+            hoverTask?.cancel()
+            hoverTask = nil
+            supplementalStatusClosingUntil = nil
+            updatePanelObservation()
+        }
+        let lyricsVisibilityChanged = showsLyricsBelowNotch != (belowNotchLyricsPanel?.isVisible ?? false)
+        if !isResizingForToggle &&
+            (lyricsVisibilityChanged ||
+             (!isExpanded && (previewChanged || discChanged || hadTrack != hasCompactTrack)) ||
+             (isExpanded && selectedTab == .music && hadTrack != hasCompactTrack)) {
+            positionPanel()
+        }
+        objectWillChange.send()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
