@@ -284,7 +284,7 @@ Claude Code 提出計畫時（`ExitPlanMode`），卡片顯示計畫全文，要
 | `SubagentStart`、`SubagentStop` | 在冒險頁顯示子代理。在背景執行。 | 選用 |
 | `PostToolBatch`（Claude Code）、`PostToolUse`（Codex） | 在 Agent 自己的視窗批准後，收起舉手和提醒。在背景執行。 | 選用 |
 
-不需要寵物和冒險頁跟著 Agent 工作時，可以省略選用的事件。
+不需要寵物和冒險頁跟著 Agent 工作時，可以省略選用的事件。[開發伺服器](dev-servers.md)靠 Claude Code 的 `UserPromptSubmit`、`SessionEnd`、`Interrupt` 和 `StopFailure` 分辨 Agent 在工作還是閒置，用得到時請保留它們。
 
 ### 手動設定 hook
 

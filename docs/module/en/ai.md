@@ -290,7 +290,7 @@ See [Quest](quest.md) for what each picture means, levels, the log, and how time
 | `SubagentStart`, `SubagentStop` | Show subagents in Quest. Run in the background. | Optional |
 | `PostToolBatch` (Claude Code), `PostToolUse` (Codex) | Clear the request after you approve in the agent's own window. Run in the background. | Optional |
 
-You can leave out the optional events if the pet and Quest do not need to follow your agents.
+You can leave out the optional events if the pet and Quest do not need to follow your agents. Keep `UserPromptSubmit`, `SessionEnd`, `Interrupt` and `StopFailure` for Claude Code if you use [Dev Servers](../dev-servers.md), which needs them to tell a working agent from an idle one.
 
 ### Set up hooks by hand
 

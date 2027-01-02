@@ -286,8 +286,8 @@ enum DocScreenshots {
         try await circles(controller, to: output)
     }
 
-    /// The timer, the cup, the tray and the record beside the bar. Like the collapsed summary, this needs
-    /// the real panel, which shows for a few seconds.
+    /// The timer, the cup, the tray and the record beside the bar, then the forgotten servers alone. Like
+    /// the collapsed summary, this needs the real panel, which shows for a few seconds.
     @MainActor
     private static func circles(_ controller: NotchController, to output: URL) async throws {
         controller.compactContent = .none
@@ -295,6 +295,7 @@ enum DocScreenshots {
         controller.claudeNoticesEnabled = false
         controller.codexNoticesEnabled = false
         controller.calendarModel.showSample(CalendarAgenda(events: []))
+        controller.compactDevServers = .off
         showPanel(controller)
         guard let content = NSApp.windows.first(where: { $0 is NotchPanel })?.contentView else {
             print("FAIL panel missing")
@@ -310,6 +311,19 @@ enum DocScreenshots {
         }
         try draw(content, to: output.appendingPathComponent("compact-circles.png"))
         print("wrote compact-circles.png")
+
+        controller.countdown.reset()
+        controller.keepAwake.turnOff()
+        controller.shelf.removeAll()
+        controller.compactDiscEnabled = false
+        controller.compactDevServers = .standard
+        try await Task.sleep(for: .seconds(1.5))
+        guard controller.showsCompactDevServers else {
+            print("FAIL the circle of dev servers is missing")
+            exit(1)
+        }
+        try draw(content, to: output.appendingPathComponent("compact-dev-servers.png"))
+        print("wrote compact-dev-servers.png")
     }
 
     @MainActor

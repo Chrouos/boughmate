@@ -83,7 +83,7 @@ Boughmate works with Codex and Claude Code. Follow the [setup guide](docs/module
 | [AI Usage](docs/module/en/ai.md) | See the limits you have left and when they reset |
 | [Approvals](docs/module/en/ai.md#approve-or-deny-from-the-notch) | Allow or deny requests in the notch, and answer Claude Code's questions and plans |
 | [Quest](docs/module/en/quest.md) | See each agent as an animal, and click it to go to the agent |
-| [Dev Servers](docs/module/dev-servers.md) | Find the servers that agents left running, then open or stop them |
+| [Dev Servers](docs/module/dev-servers.md) | See how many servers your agents left running, then open or stop them |
 
 <p align="center">
   <img src="docs/images/quest.png" width="600" alt="Quest: two animals each fight a monster, a yellow one waits for approval, and a party faces a dragon">

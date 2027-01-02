@@ -81,7 +81,7 @@ bash run.sh
 | [AI 額度](docs/module/ai.md) | 用圓環顯示剩餘額度和重設時間 |
 | [批准](docs/module/ai.md#在瀏海批准或拒絕) | 在瀏海允許或拒絕請求，回答 Claude Code 的提問和計畫 |
 | [冒險](docs/module/quest.md) | 把每個 Agent 畫成動物，點一下就切到牠那裡 |
-| [開發伺服器](docs/module/dev-servers.md) | 找出 Agent 忘了關的伺服器，打開或停止它 |
+| [開發伺服器](docs/module/dev-servers.md) | 提醒你有幾個伺服器 Agent 忘了關，讓你打開或停止 |
 
 <p align="center">
   <img src="docs/images/quest.png" width="600" alt="冒險頁：兩隻動物各自打怪，一隻變黃等待批准，一隊動物面對巨龍">
