@@ -219,6 +219,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             if agentSessions.isEmpty, showsAllAgents { showsAllAgents = false }
             if agentSessions.isEmpty, showsQuestLog { showsQuestLog = false }
             if oldValue != agentSessions { fitAgentsPage() }
+            if oldValue.keys != agentSessions.keys { devServers.setWorking(Set(agentSessions.keys)) }
             updatePetMood()
         }
     }
@@ -452,6 +453,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if !showsAgentActivity { session.hideActivity() }
         session.lastEvent = .now
         keepingStep { agentSessions[report.session] = session.isOver ? nil : session }
+        // A subagent alone shows that its agent's turn is over only if that turn's end was heard.
+        if session.isOver, endedTurns[report.session] != nil { devServers.endTurn(of: report.session) }
         if report.session.hasPrefix("codex:"), case .resolved = report.step { noteCodexTrust() }
         // Answered in the agent: its buttons go, and once nobody waits the hand and the notice too.
         guard wasAsking else { return }
@@ -1254,6 +1257,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                     if let session = agentSessions[key] { win(session) }
                 }
                 let ended = agentSessions.removeValue(forKey: key)
+                devServers.endTurn(of: key, closes: kind == "SessionEnd")
                 endedTurns = endedTurns.filter { Date.now.timeIntervalSince($0.value.lastEvent) < Self.agentSessionTimeout }
                 endedTurns[key] = kind == "SessionEnd" ? nil : ended ?? endedTurns[key]
                 // Codex does not say which subagents are still out, but one whose request the notch holds is.
@@ -1462,11 +1466,13 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var showsCompactKeepAwake: Bool { compactKeepAwakeEnabled && keepAwake.isOn }
     var showsCompactMeeting: Bool { meetingReminder != nil }
     var showsCompactShelf: Bool { compactShelfEnabled && !shelf.items.isEmpty }
+    var showsCompactDevServers: Bool { !devServers.forgotten.isEmpty }
     var showsCompactLeading: Bool { compactLeadingCount > 0 }
     private var compactLeadingCount: Int {
         (showsCompactShelf ? 1 : 0) + (showsCompactKeepAwake ? 1 : 0) + (showsCompactMeeting ? 1 : 0) + (showsCompactAgentCircle ? 1 : 0)
             + (showsCompactTimer ? 1 : 0)
             + (showsCompactDisc ? 1 : 0)
+            + (showsCompactDevServers ? 1 : 0)
     }
 
     // MARK: Timer
@@ -1477,7 +1483,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     let keepAwake = KeepAwake()
     /// The camera on the Mirror page, running only while that page is on screen.
     let mirror = CameraMirror()
-    /// The servers on the Dev Servers page, scanned only while that page is on screen.
+    /// The dev servers, for their page and for the circle left of the collapsed bar.
     let devServers = DevServers()
 
     // MARK: File shelf
@@ -2013,6 +2019,16 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             updatePanelSize()
         }
     }
+    /// Which servers that agents left running show as a count left of the collapsed bar.
+    @Published var compactDevServers: DevServerReminder {
+        didSet {
+            guard compactDevServers != oldValue else { return }
+            defaults.set(compactDevServers.rawValue, forKey: Self.compactDevServersKey)
+            devServers.reminder = compactDevServers
+            updatePanelObservation()
+        }
+    }
+    private static let compactDevServersKey = "notch.compactDevServers"
     @Published private(set) var pinnedApps: [NotchTab]
     @Published var isEditingHome = false {
         didSet {
@@ -2331,6 +2347,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         compactDiscEnabled = (defaults.object(forKey: "notch.compactDiscEnabled") as? Bool) ?? true
         compactKeepAwakeEnabled = (defaults.object(forKey: "notch.compactKeepAwakeEnabled") as? Bool) ?? true
         compactShelfEnabled = (defaults.object(forKey: "notch.compactShelfEnabled") as? Bool) ?? true
+        compactDevServers = defaults.string(forKey: Self.compactDevServersKey).flatMap(DevServerReminder.init(rawValue:)) ?? .standard
         lyricsEnabled = (defaults.object(forKey: Self.lyricsPreferenceKey) as? Bool) ?? false
         preferredDisplayID = defaults.string(forKey: "notch.preferredDisplayID")
         let savedWidth = defaults.object(forKey: "notch.widthAdjustment") as? Double ?? 0
@@ -2405,6 +2422,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         devServers.onChange = { [weak self] in
             guard let self, self.isExpanded, self.selectedTab == .devServers, !self.isResizingForToggle else { return }
             self.positionPanel(duration: self.tabTransitionDuration, timing: .easeInEaseOut)
+        }
+        devServers.reminder = compactDevServers
+        devServers.onForgottenChange = { [weak self] in
+            guard let self else { return }
+            self.objectWillChange.send()
+            if !self.isExpanded { self.updatePanelSize(peeks: false) }
         }
         countdown.onFinish = { [weak self] in
             self?.sounds.play(.timer)
@@ -2606,7 +2629,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                includesTemperature: statusIsVisible || homeKinds.contains(.thermal) ||
                                    (!isExpanded && showsStatusSummary && displayedCompactMetrics.contains(.thermal)))
         mirror.setActive(isExpanded && selectedTab == .mirror && canReadPanel)
-        devServers.setActive(isExpanded && selectedTab == .devServers && canReadPanel)
+        let showsDevServers = isExpanded ? selectedTab == .devServers && canReadPanel : compactDevServers != .off && isPanelInSight
+        devServers.show(to: showsDevServers ? (isExpanded ? .page : .circle) : nil)
         lyrics.setLyricsEnabled(lyricsEnabled)
         if observesPlayback {
             if lyrics.connection == .off { lyrics.start() }

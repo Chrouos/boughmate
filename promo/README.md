@@ -34,7 +34,7 @@ promo/video/make.sh "$clips/jpg" intro zh wide promo/out
 
 > Claude Code 又在等你按允許？
 > Boughmate 把批准、提問和額度都放到 MacBook 瀏海，按一下就好。
-> 工作中的助理還會變成像素動物，出門打怪升級。
+> 工作中的 Agent 還會變成像素動物，出門打怪升級。
 > 免費開源，macOS 14+（Apple Silicon），目前是早期測試版。
 > https://github.com/Chrouos/boughmate
 

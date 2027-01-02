@@ -17,6 +17,7 @@ enum CardSizesPreview {
         NSApplication.shared.setActivationPolicy(.accessory)
         defaults.set(true, forKey: "onboarding.completed")
         let controller = NotchController(defaults: defaults)
+        controller.devServers.scan = { [] }
         controller.motion = .off
         let status = SystemStatus()
         status.setActive(true, includesStorageAndNetwork: true, includesFans: true, includesTemperature: true)

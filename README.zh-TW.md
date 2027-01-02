@@ -15,7 +15,7 @@
 
 ---
 
-住在螢幕上方的小面板，點一下就展開。音樂、Mac 狀態和 AI 助理都在這裡。
+住在螢幕上方的小面板，點一下就展開。音樂、Mac 狀態和 AI Agent 都在這裡。
 
 <p align="center">
   <img src="docs/images/approval-demo.gif" width="720" alt="Codex 要求執行指令，在瀏海下方按允許後，Codex 回覆完成">
@@ -72,22 +72,22 @@ bash run.sh
 
 ## 功能
 
-### AI 助理
+### AI Agent
 
-支援 Codex 和 Claude Code。先照[設定指南](docs/module/ai.md)接上助理。
+支援 Codex 和 Claude Code。先照[設定指南](docs/module/ai.md)接上 Agent。
 
 | 功能 | 做什麼 |
 | --- | --- |
 | [AI 額度](docs/module/ai.md) | 用圓環顯示剩餘額度和重設時間 |
 | [批准](docs/module/ai.md#在瀏海批准或拒絕) | 在瀏海允許或拒絕請求，回答 Claude Code 的提問和計畫 |
-| [冒險](docs/module/quest.md) | 把每個助理畫成動物，點一下就切到牠那裡 |
-| [開發伺服器](docs/module/dev-servers.md) | 找出助理忘了關的伺服器，打開或停止它 |
+| [冒險](docs/module/quest.md) | 把每個 Agent 畫成動物，點一下就切到牠那裡 |
+| [開發伺服器](docs/module/dev-servers.md) | 提醒你有幾個伺服器 Agent 忘了關，讓你打開或停止 |
 
 <p align="center">
   <img src="docs/images/quest.png" width="600" alt="冒險頁：兩隻動物各自打怪，一隻變黃等待批准，一隊動物面對巨龍">
 </p>
 
-| 冒險裡的動物 | 代表助理 |
+| 冒險裡的動物 | 代表 Agent |
 | --- | --- |
 | 自己打怪 | 正在工作 |
 | 組隊打龍 | 帶著子代理工作 |
@@ -132,7 +132,7 @@ bash run.sh
 | 行事曆 | 行事曆 | 顯示行程 |
 | 鏡子 | 相機 | 只在頁面打開時顯示畫面，不會錄影 |
 | 風扇轉速 | 管理員密碼 | 調整轉速 |
-| [認得終端機分頁](docs/module/ai.md#認得終端機分頁) | 自動化 | 切到助理的分頁，讀取分頁標題，不讀畫面內容 |
+| [認得終端機分頁](docs/module/ai.md#認得終端機分頁) | 自動化 | 切到 Agent 的分頁，讀取分頁標題，不讀畫面內容 |
 | 在其他 App 按 Esc 收合 | 輔助使用 | 接收 Esc 鍵，用快速鍵打開面板時不需要 |
 
 音樂資訊來自 macOS 的私有介面 MediaRemote，可能隨系統更新而失效。

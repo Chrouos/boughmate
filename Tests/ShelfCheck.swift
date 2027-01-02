@@ -81,6 +81,7 @@ enum ShelfCheck {
 
         // The tray beside the collapsed bar.
         let controller = NotchController(defaults: defaults)
+        controller.devServers.scan = { [] }
         controller.motion = .off
         precondition(controller.compactShelfEnabled, "the tray starts on")
         let bare = controller.compactDiscSpace

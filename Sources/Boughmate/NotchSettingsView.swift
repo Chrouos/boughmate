@@ -218,7 +218,7 @@ struct NotchSettingsView: View {
             Toggle(isOn: $controller.quietInMeetings) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("會議中保持安靜"))
-                    Text(tr("行事曆上有附會議連結的活動正在進行時，助理的通知不播提示音、不自動展開橫幅，只顯示在寵物或瀏海旁。需要先在「行事曆」設定開啟「會議開始前提醒」。"))
+                    Text(tr("行事曆上有附會議連結的活動正在進行時，Agent 的通知不播提示音、不自動展開橫幅，只顯示在寵物或瀏海旁。需要先在「行事曆」設定開啟「會議開始前提醒」。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -355,7 +355,7 @@ struct NotchSettingsView: View {
             }
             .accessibilityLabel(tr("在瀏海批准或拒絕"))
             TerminalTabsRow(controller: controller)
-            captionedToggle(tr("顯示助理的工作內容"),
+            captionedToggle(tr("顯示 Agent 的工作內容"),
                             tr("在「冒險」顯示檔名、程式名稱和搜尋文字。只留在這台 Mac，不會保存。"),
                             isOn: $controller.showsAgentActivity)
         }
@@ -479,7 +479,7 @@ struct NotchSettingsView: View {
                 }
             }
             captionedToggle(tr("用量光暈"),
-                            tr("收合時，瀏海邊緣依 AI 額度用量發光：80% 起轉黃，90% 起轉紅。助理等你批准時會閃一下。"),
+                            tr("收合時，瀏海邊緣依 AI 額度用量發光：80% 起轉黃，90% 起轉紅。Agent 等你批准時會閃一下。"),
                             isOn: $controller.usageGlowEnabled)
             Picker(tr("收合時顯示"), selection: $controller.compactContent) {
                 ForEach(CompactContent.allCases, id: \.self) { option in
@@ -487,12 +487,12 @@ struct NotchSettingsView: View {
                 }
             }
             if controller.compactContent == .automatic {
-                Text(controller.settingsLanguage.format("依序顯示：助理工作時的冒險、播放中的音樂、狀態摘要。演出冒險時，唱片仍在左側。目前：%@",
+                Text(controller.settingsLanguage.format("依序顯示：Agent 工作時的冒險、播放中的音樂、狀態摘要。演出冒險時，唱片仍在左側。目前：%@",
                                                         tr(controller.resolvedCompactContent.title)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if controller.compactContent == .agents {
-                Text(tr("助理工作時演出戰況，沒有人工作時顯示營地。"))
+                Text(tr("Agent 工作時演出戰況，沒有人工作時顯示營地。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -589,14 +589,24 @@ struct NotchSettingsView: View {
             captionedToggle(tr("唱片"), tr("播放音樂時顯示，點一下打開音樂頁。"), isOn: $controller.compactDiscEnabled)
             // The quest chosen as the content already shows them.
             if controller.compactContent != .agents {
-                captionedToggle(tr("工作中的助理"),
-                                tr("助理工作時顯示。「收合時顯示」選自動時，整個瀏海演出戰況；選其他內容時，只在左側顯示專案的動物。點一下打開冒險。"),
+                captionedToggle(tr("工作中的 Agent"),
+                                tr("Agent 工作時顯示。「收合時顯示」選自動時，整個瀏海演出戰況；選其他內容時，只在左側顯示專案的動物。點一下打開冒險。"),
                                 isOn: $controller.compactAgentsEnabled)
             }
             captionedToggle(tr("保持喚醒"), tr("保持喚醒開著時顯示咖啡杯，點一下關閉。"),
                             isOn: $controller.compactKeepAwakeEnabled)
             captionedToggle(tr("檔案暫存"), tr("暫存區有檔案時顯示托盤，點一下打開，拖曳可一次拿走全部。"),
                             isOn: $controller.compactShelfEnabled)
+            Picker(selection: $controller.compactDevServers) {
+                ForEach(DevServerReminder.allCases, id: \.self) { Text(tr($0.title)).tag($0) }
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("忘了關的伺服器"))
+                    Text(tr("Claude Code 啟動的開發伺服器沒人用時顯示數量，點一下打開列表。要知道閒置多久，需要設定 hook。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
 
         Section(tr("互動")) {
@@ -674,7 +684,7 @@ struct NotchSettingsView: View {
                 .accessibilityLabel(tr(metric.title))
                 .disabled(selected == [metric])
             }
-            Text(tr("「瀏海」設定的「收合時顯示」選狀態摘要，或選自動且沒有助理工作、沒有播放音樂時，會顯示這些項目。"))
+            Text(tr("「瀏海」設定的「收合時顯示」選狀態摘要，或選自動且沒有 Agent 工作、沒有播放音樂時，會顯示這些項目。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if controller.cameraWidth > 0, selected.count > 2, !controller.hoverShowsSupplementalStatus {
@@ -1108,7 +1118,7 @@ private struct TerminalTabsRow: View {
             Toggle(isOn: Binding(get: { controller.knowsTerminalTabs }, set: controller.setKnowsTerminalTabs)) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(language.text("認得終端機分頁"))
-                    Text(language.text("點通知或動物時跳到助理的分頁，並顯示分頁標題；正在看時不提醒。支援 Ghostty、終端機和 iTerm2，需要 macOS 授權。"))
+                    Text(language.text("點通知或動物時跳到 Agent 的分頁，並顯示分頁標題；正在看時不提醒。支援 Ghostty、終端機和 iTerm2，需要 macOS 授權。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

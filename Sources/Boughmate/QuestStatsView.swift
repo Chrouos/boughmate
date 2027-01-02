@@ -50,7 +50,7 @@ struct QuestStatsView: View {
     let now: Date
     let language: SettingsLanguage
 
-    private var title: String { language.text(isLast ? "上週助理工作時間" : "本週助理工作時間") }
+    private var title: String { language.text(isLast ? "上週 Agent 工作時間" : "本週 Agent 工作時間") }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -79,13 +79,13 @@ struct QuestStatsView: View {
         work
         if let wait = time.waitText(in: language) {
             figure(language.text("等你批准"), wait,
-                   help: language.text("請求在瀏海等你回答的時間，同一個工作階段同時有好幾個只算一次。在助理自己的視窗回答時看不出是何時回答的，所以不算。"))
+                   help: language.text("請求在瀏海等你回答的時間，同一個工作階段同時有好幾個只算一次。在 Agent 自己的視窗回答時看不出是何時回答的，所以不算。"))
         }
     }
 
     private var work: some View {
         figure(title, time.workText(in: language),
-               help: language.text("做完的每一輪加起來，同時工作的助理各算各的。等待批准和 Mac 睡眠的時間不算。"))
+               help: language.text("做完的每一輪加起來，同時工作的 Agent 各算各的。等待批准和 Mac 睡眠的時間不算。"))
     }
 
     private func figure(_ label: String, _ value: String, help: String) -> some View {

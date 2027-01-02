@@ -42,6 +42,7 @@ enum DocScreenshots {
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         NSApplication.shared.setActivationPolicy(.accessory)
         let controller = NotchController(defaults: defaults, fanControl: FanControl(hasFans: true))
+        controller.devServers.scan = { [] }
         controller.settingsLanguage = .english
         controller.motion = .off
         controller.petEnabled = false
@@ -137,6 +138,7 @@ enum DocScreenshots {
         defer { defaults.removePersistentDomain(forName: suite) }
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         let controller = NotchController(defaults: defaults)
+        controller.devServers.scan = { [] }
         controller.settingsLanguage = .english
         controller.motion = .off
         controller.petEnabled = false
@@ -245,14 +247,15 @@ enum DocScreenshots {
         controller.shelf.add(["圖示.png", "季度報告.pdf", "素材", "照片.zip"].map { folder.appendingPathComponent($0) })
         try await page(.shelf, width: NotchShelfView.width, height: NotchShelfView.contentHeight, "shelf.png")
 
-        func server(_ number: pid_t, _ project: String, _ program: String, _ ports: [UInt16], hours: Double, _ owner: DevServer.Owner) -> DevServer {
+        func server(_ number: pid_t, _ project: String, _ tool: String, _ ports: [UInt16], hours: Double, _ owner: DevServer.Owner) -> DevServer {
             // No process has a pid this high.
             DevServer(id: .init(pid: 10_000_000 + number, started: .now - hours * 3600), project: project, folder: "/Users/me/" + project,
-                      program: program, ports: ports, owner: owner)
+                      tool: tool, ports: ports, owner: owner, session: nil)
         }
-        let servers = [server(1, "landing-page", "node", [4199], hours: 51.3, .agent(.claude, .gone)),
-                       server(2, "dashboard", "node", [5173, 24678], hours: 0.4, .agent(.claude, .running)),
-                       server(3, "website", "ruby", [3000], hours: 3.2, .person)]
+        let servers = [server(1, "landing-page", "vite", [4199], hours: 51.3, .agent(.claude, .ended)),
+                       server(2, "design-kit", "storybook", [6006], hours: 3.2, .agent(.claude, .idle(since: .now - 65 * 60))),
+                       server(3, "dashboard", "vite", [5173, 24678], hours: 0.4, .agent(.claude, .working)),
+                       server(4, "website", "rails", [3000], hours: 3.2, .person)]
         controller.devServers.scan = { servers }
         try await page(.devServers, width: NotchDevServersView.width,
                        height: NotchDevServersView.contentHeight(servers, width: NotchDevServersView.width), "dev-servers.png")
@@ -283,8 +286,8 @@ enum DocScreenshots {
         try await circles(controller, to: output)
     }
 
-    /// The timer, the cup, the tray and the record beside the bar. Like the collapsed summary, this needs
-    /// the real panel, which shows for a few seconds.
+    /// The timer, the cup, the tray and the record beside the bar, then the forgotten servers alone. Like
+    /// the collapsed summary, this needs the real panel, which shows for a few seconds.
     @MainActor
     private static func circles(_ controller: NotchController, to output: URL) async throws {
         controller.compactContent = .none
@@ -292,6 +295,7 @@ enum DocScreenshots {
         controller.claudeNoticesEnabled = false
         controller.codexNoticesEnabled = false
         controller.calendarModel.showSample(CalendarAgenda(events: []))
+        controller.compactDevServers = .off
         showPanel(controller)
         guard let content = NSApp.windows.first(where: { $0 is NotchPanel })?.contentView else {
             print("FAIL panel missing")
@@ -307,6 +311,19 @@ enum DocScreenshots {
         }
         try draw(content, to: output.appendingPathComponent("compact-circles.png"))
         print("wrote compact-circles.png")
+
+        controller.countdown.reset()
+        controller.keepAwake.turnOff()
+        controller.shelf.removeAll()
+        controller.compactDiscEnabled = false
+        controller.compactDevServers = .standard
+        try await Task.sleep(for: .seconds(1.5))
+        guard controller.showsCompactDevServers else {
+            print("FAIL the circle of dev servers is missing")
+            exit(1)
+        }
+        try draw(content, to: output.appendingPathComponent("compact-dev-servers.png"))
+        print("wrote compact-dev-servers.png")
     }
 
     @MainActor

@@ -24,6 +24,7 @@ enum MotionCheck {
         // Agents at work on this Mac must not reach the checks, nor the checks' notices a running app.
         NotchNotice.agentEvent = Notification.Name("Boughmate.check." + UUID().uuidString)
         let controller = NotchController(defaults: defaults)
+        controller.devServers.scan = { [] }
         controller.autoHide = false
         controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         guard let panel = app.windows.first(where: { $0 is NotchPanel }) else { exit(1) }

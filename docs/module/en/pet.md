@@ -2,7 +2,7 @@
 
 [繁體中文](../pet.md)
 
-The pixel pet lives on the right side of the notch. It walks while an agent works, cheers when a turn finishes, and carries a letter when you have a notification.
+The pixel pet lives on the right side of the notch. It walks while an agent (Codex or Claude Code) works, cheers when a turn finishes, and carries a letter when you have a notification.
 
 Choose a pet in **Settings → Pet**, or [add one you drew](#make-your-own-pet). These fifteen are built in, and they also appear in [Quest](quest.md):
 
