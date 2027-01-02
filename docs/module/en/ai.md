@@ -118,7 +118,7 @@ Boughmate does not change a settings file that is not valid JSON. In that case, 
 
 ### When a notification arrives
 
-The [pixel pet](pet.md) on the right side of the notch carries a letter. Click the pet to see the agent, the project folder, and the message. No project is shown when the working folder is your home folder or the root of a disk.
+The [pixel pet](pet.md) beside the notch carries a letter. Click the pet to see the agent, the project folder, and the message. No project is shown when the working folder is your home folder or the root of a disk.
 
 | To do this | Do this |
 | --- | --- |

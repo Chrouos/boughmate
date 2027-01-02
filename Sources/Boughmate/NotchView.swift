@@ -173,6 +173,9 @@ struct NotchView: View {
 
     private var accent: Color { controller.playbackTheme.accent }
 
+    /// The pet, or the badge in its place, gave way to the menu bar icons.
+    private var standsLeft: Bool { controller.companionSide == .left }
+
     private func pageTint(_ tab: NotchTab) -> Color {
         if controller.backgroundTheme.isNeutral { return accent }
         return switch tab {
@@ -284,7 +287,7 @@ struct NotchView: View {
             }
         }
         .clipShape(outline)
-        .padding(.leading, controller.compactDiscSpace)
+        .padding(.leading, controller.leadingSpace)
         .overlay(alignment: controller.usesStatusRow ? .topLeading : .leading) {
             if controller.compactDiscSpace > 0 && !controller.isResizingForToggle {
                 let diameter = controller.compactDiscDiameter
@@ -349,7 +352,7 @@ struct NotchView: View {
                                          exitDuration: controller.noticeExitDuration,
                                          height: controller.noticeBannerHeight))
                     .id("meeting:" + meeting.id)
-                    .padding(.leading, controller.compactDiscSpace)
+                    .padding(.leading, controller.leadingSpace)
             } else if controller.noticeBannerSpace > 0, !controller.isResizingForToggle, !controller.isExpanded,
                       controller.showsTimerBanner {
                 timerBanner(controller.countdown.timer)
@@ -357,14 +360,14 @@ struct NotchView: View {
                                          exitDuration: controller.noticeExitDuration,
                                          height: controller.noticeBannerHeight))
                     .id("timer")
-                    .padding(.leading, controller.compactDiscSpace)
+                    .padding(.leading, controller.leadingSpace)
             } else if controller.noticeBannerSpace > 0, !controller.isResizingForToggle,
                let notice = controller.closingNotice ?? controller.notices.visible {
                 let pending = controller.closingNotice == nil ? controller.visiblePendingApproval : nil
                 Group {
                     if let pending {
                         ApprovalCard(controller: controller, notice: notice, pending: pending,
-                                     maxWidth: max(0, controller.shapeSize.width - controller.compactDiscSpace))
+                                     maxWidth: max(0, controller.shapeSize.width - controller.leadingSpace))
                     } else {
                         noticeBanner(notice)
                     }
@@ -374,11 +377,11 @@ struct NotchView: View {
                                      exitDuration: controller.noticeExitDuration,
                                      height: pending == nil ? controller.noticeBannerHeight : controller.approvalCardHeight))
                 .id((pending == nil ? "banner:" : "approval:") + notice.badgeID)
-                .padding(.leading, controller.compactDiscSpace)
+                .padding(.leading, controller.leadingSpace)
             }
         }
-        .padding(.trailing, controller.noticeWidth)
-        .overlay(alignment: .topTrailing) {
+        .padding(.trailing, standsLeft ? 0 : controller.noticeWidth)
+        .overlay(alignment: standsLeft ? .topLeading : .topTrailing) {
             if controller.noticeWidth > 0, !controller.isResizingForToggle,
                let notice = controller.notices.current {
                 let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
@@ -389,14 +392,15 @@ struct NotchView: View {
                 let width = controller.noticeWidth - gap
                 let badgeSize = CGSize(width: width, height: min(badgeHeight, width))
                 noticeBadge(notice, size: badgeSize, rowHeight: rowHeight)
-                    .frame(width: controller.noticeWidth, alignment: .trailing)
+                    .frame(width: controller.noticeWidth, alignment: standsLeft ? .leading : .trailing)
+                    .padding(.leading, standsLeft ? controller.compactDiscSpace : 0)
                     .id(notice.badgeID)
                     .padding(.top, controller.isExpanded ? controller.cameraInset + 8 : 0)
             }
         }
         .padding(.bottom, controller.petBottomSpace)
-        .padding(.trailing, controller.petWidth)
-        .overlay(alignment: .topTrailing) {
+        .padding(.trailing, standsLeft ? 0 : controller.petWidth)
+        .overlay(alignment: standsLeft ? .topLeading : .topTrailing) {
             if controller.petWidth > NotchController.noticeGap, !controller.isResizingForToggle,
                let pet = controller.selectedPet {
                 let rowHeight = controller.isExpanded ? controller.expandedNoticeRowHeight
@@ -413,7 +417,10 @@ struct NotchView: View {
                         .padding(.bottom, controller.noticeBannerSpace)
                 } else {
                     badge
-                        .frame(width: controller.petWidth, height: max(rowHeight, controller.petDiameter), alignment: .trailing)
+                        .frame(width: controller.petWidth, height: max(rowHeight, controller.petDiameter),
+                               alignment: standsLeft ? .leading : .trailing)
+                        // Between the circles and the bar, so it keeps its place when a circle comes or goes.
+                        .padding(.leading, standsLeft ? controller.noticeBannerInset + controller.compactDiscSpace : 0)
                 }
             }
         }
@@ -562,7 +569,7 @@ struct NotchView: View {
         .padding(.leading, 5 * scale)
         .padding(.trailing, (app == nil ? 8 : 5) * scale)
         .frame(width: min(controller.noticeBannerWidth,
-                          max(0, controller.shapeSize.width - controller.compactDiscSpace)), height: height)
+                          max(0, controller.shapeSize.width - controller.leadingSpace)), height: height)
         .background(.black, in: Capsule())
         .overlay {
             Capsule().strokeBorder(
@@ -674,7 +681,7 @@ struct NotchView: View {
 
     private func eventCapsule(edge: Color, tint: Color, dismiss: @escaping () -> Void) -> EventCapsule {
         EventCapsule(size: CGSize(width: min(controller.noticeBannerWidth,
-                                             max(0, controller.shapeSize.width - controller.compactDiscSpace)),
+                                             max(0, controller.shapeSize.width - controller.leadingSpace)),
                                   height: controller.noticeBannerHeight),
                      scale: controller.noticeBannerScale, edge: edge, tint: tint,
                      dismissTitle: language.text("收回通知"), dismiss: dismiss)

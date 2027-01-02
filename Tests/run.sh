@@ -16,7 +16,8 @@ remove_check_preferences() {
     sweep() {
         find "$HOME/Library/Preferences" -maxdepth 1 -type f \
             \( -name 'Boughmate.check.*.plist' -o -name 'Boughmate.pages.*.plist' \
-               -o -name 'Boughmate.preview.*.plist' -o -name 'Boughmate.screenshots.*.plist' \) \
+               -o -name 'Boughmate.preview.*.plist' -o -name 'Boughmate.screenshots.*.plist' \
+               -o -name 'MenuBarLiveCheck.plist' \) \
             -newer "$marker" -delete 2>/dev/null || true
     }
     sweep
@@ -27,9 +28,9 @@ mkdir -p .build
 cp -R Resources/Pets Resources/Localization "$build_dir/"
 
 if [[ $# -eq 0 ]]; then
-    set -- PreferencesCheck LocalizationCheck DocsCheck LyricsCheck StatusCheck FanCheck CalendarCheck NotificationCheck TerminalTabCheck QuestCheck ApprovalCheck FullScreenCheck ShelfCheck MirrorCheck DevServersCheck CodexUsageCheck UpdateCheck SystemMediaCheck InteractionCheck MotionCheck HomeDragCheck
+    set -- PreferencesCheck LocalizationCheck DocsCheck LyricsCheck StatusCheck FanCheck CalendarCheck NotificationCheck TerminalTabCheck QuestCheck ApprovalCheck FullScreenCheck ShelfCheck MirrorCheck DevServersCheck MenuBarCheck CodexUsageCheck UpdateCheck SystemMediaCheck InteractionCheck MotionCheck HomeDragCheck
 elif [[ $# -eq 1 && "$1" == "--headless" ]]; then
-    set -- PreferencesCheck LocalizationCheck DocsCheck LyricsCheck StatusCheck FanCheck CalendarCheck NotificationCheck TerminalTabCheck QuestCheck ApprovalCheck FullScreenCheck ShelfCheck MirrorCheck DevServersCheck CodexUsageCheck UpdateCheck SystemMediaCheck
+    set -- PreferencesCheck LocalizationCheck DocsCheck LyricsCheck StatusCheck FanCheck CalendarCheck NotificationCheck TerminalTabCheck QuestCheck ApprovalCheck FullScreenCheck ShelfCheck MirrorCheck DevServersCheck MenuBarCheck CodexUsageCheck UpdateCheck SystemMediaCheck
 fi
 
 target="$(uname -m)-apple-macosx14.0"

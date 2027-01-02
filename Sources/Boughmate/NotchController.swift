@@ -13,6 +13,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     nonisolated static let compactTextHeight: CGFloat = 34
     static let compactMusicSideWidth: CGFloat = 120
     static let minimumCompactMusicSideWidth: CGFloat = 100
+    /// To give way to menu bar icons the title gets as short as the widest reading, the network's.
+    static let tightCompactMusicSideWidth: CGFloat = 80
     static let defaultCompactStatusHeight: CGFloat = 30
     static let compactStatusHeightRange: ClosedRange<CGFloat> = 16...88
     private static let compactContentKey = "notch.compactContent"
@@ -34,6 +36,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var cameraInset: CGFloat = 0
     @Published private(set) var cameraWidth: CGFloat = 0
     @Published private(set) var collapsedWidth: CGFloat = 148
+    /// The width the collapsed bar has while no menu bar icon is in its way.
+    @Published private(set) var fullCollapsedWidth: CGFloat = 148
+    /// The side of the collapsed bar that the pet stands on, or the notice badge in its place.
+    @Published private(set) var companionSide = BarFit.Side.right
     @Published private(set) var displayOptions: [DisplayOption] = []
     @Published private(set) var activeDisplayName: String?
     @Published var settingsCategory: SettingsCategory? = .general
@@ -42,6 +48,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard settingsLanguage != oldValue else { return }
             defaults.set(settingsLanguage.rawValue, forKey: "notch.settingsLanguage")
             if NSApp?.mainMenu != nil { NSApp.mainMenu = AppMenu.make(for: self) }
+            menuBarTuck.redraw()
             updateDisplayOptions()
         }
     }
@@ -55,6 +62,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     /// After this long the pet lets go of a notice, read or not.
     static let noticeLifetime: TimeInterval = 60
     @Published private(set) var noticeWidth: CGFloat = 0
+    /// The room the pet takes beside the bar, on the side of `companionSide`.
     @Published private(set) var petWidth: CGFloat = 0
     @Published private(set) var petDiameter: CGFloat = 0
     @Published private(set) var petBottomSpace: CGFloat = 0
@@ -1460,6 +1468,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         isExpanded ? 0 : CGFloat(compactLeadingCount) * (compactDiscDiameter + compactDiscGap)
     }
 
+    /// The circles, and then the pet or the badge if it gave way to the left.
+    var leadingSpace: CGFloat { compactDiscSpace + (companionSide == .left ? petWidth + noticeWidth : 0) }
+
     var showsCompactTimer: Bool { countdown.timer.isActive }
     var showsCompactAgents: Bool { compactAgentsEnabled && (!agentSessions.isEmpty || !wins.isEmpty) }
     var showsCompactAgentCircle: Bool { showsCompactAgents && !showsCompactBattle }
@@ -1780,7 +1791,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
 
     var showsCompactMusicBesideCamera: Bool {
         showsCompactMusicText && cameraWidth > 0 &&
-            collapsedWidth >= cameraWidth + 2 * Self.minimumCompactMusicSideWidth
+            fullCollapsedWidth >= cameraWidth + 2 * Self.minimumCompactMusicSideWidth
     }
 
     @Published private(set) var compactStatusMetrics: [CompactStatusMetric]
@@ -2188,6 +2199,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     private var tucksForFullScreen: Bool { hidesInFullScreen && isFullScreenActive }
 
     @objc private func activeSpaceChanged(_ notification: Notification) {
+        // Another app's menus can take the room of some icons.
+        menuBarIcons.lookSoon()
         // The window list settles after the space animation, so look again once it ends.
         updateFullScreenState()
         fullScreenCheck?.cancel()
@@ -2203,6 +2216,42 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         isFullScreenActive = active
         updateRevealMonitors()
         updateAutoHide(pointer: NSEvent.mouseLocation, immediate: true)
+    }
+
+    // MARK: Menu bar icons
+
+    let menuBarIcons = MenuBarIcons()
+    /// Observed by Settings on its own.
+    let menuBarTuck: MenuBarTuck
+    /// The collapsed bar gives way to the menu bar icons on its right. While it is off nothing reads them.
+    @Published var avoidsMenuBarIcons: Bool {
+        didSet {
+            guard avoidsMenuBarIcons != oldValue else { return }
+            defaults.set(avoidsMenuBarIcons, forKey: Self.avoidsMenuBarIconsKey)
+            updatePanelObservation()
+            updatePanelSize()
+        }
+    }
+    private static let avoidsMenuBarIconsKey = "notch.avoidsMenuBarIcons"
+    /// Between the bar and the first icon.
+    static let menuBarIconGap: CGFloat = 6
+    /// Where the bar was last placed, which tells whether another look at the icons changes anything.
+    private var barSpot: (display: CGRect, edge: CGFloat, firstIcon: CGFloat?)?
+
+    private func menuBarIconsLooked() {
+        guard let barSpot, !isExpanded, !isResizingForToggle,
+              menuBarIcons.firstIcon(on: barSpot.display, rightOf: barSpot.edge) != barSpot.firstIcon else { return }
+        positionPanel()
+    }
+
+    /// The narrowest the collapsed bar gets for the icons: its content's minimum, and never less than the notch.
+    private var minimumCollapsedWidth: CGFloat {
+        if showsCompactBattle { return compactBattleWidthRange.lowerBound }
+        if showsStatusSummary { return compactStatusWidthRange.lowerBound }
+        if cameraWidth > 0 {
+            return cameraWidth + (showsCompactMusicBesideCamera ? 2 * Self.tightCompactMusicSideWidth : 0)
+        }
+        return showsCompactMusicText ? Self.minimumCompactMusicSideWidth : 148 + Self.widthRange.lowerBound
     }
 
     /// Opens and closes the panel from any app. When it opens the panel, Esc and ⌘1–⌘9 work in the
@@ -2305,6 +2354,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     init(defaults: UserDefaults = .standard, buildRevision: String? = nil, fanControl: FanControl? = nil) {
         self.fanControl = fanControl ?? FanControl()
         setup = AppSetup(defaults: defaults, buildRevision: buildRevision)
+        menuBarTuck = MenuBarTuck(defaults: defaults)
         let savedApps = defaults.stringArray(forKey: Self.pinnedAppsKey)
         pinnedApps = savedApps.map { names in NotchTab.apps.filter { names.contains($0.rawValue) } }
             ?? NotchTab.defaultPinnedApps
@@ -2399,7 +2449,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         autoHide = defaults.object(forKey: Self.autoHideKey) as? Bool ?? false
         hidesInFullScreen = defaults.object(forKey: Self.hidesInFullScreenKey) as? Bool ?? true
         panelShortcut = defaults.string(forKey: Self.panelShortcutKey).flatMap(PanelShortcut.init(rawValue:)) ?? .off
+        avoidsMenuBarIcons = defaults.object(forKey: Self.avoidsMenuBarIconsKey) as? Bool ?? true
         super.init()
+        menuBarIcons.onLook = { [weak self] in self?.menuBarIconsLooked() }
+        menuBarTuck.onChange = { [weak self] in self?.menuBarIcons.lookSoon() }
         updateOpensBanners()
         // The panel follows the countdown only when it appears or leaves; the views showing the
         // time observe it directly.
@@ -2459,31 +2512,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         hostingView.safeAreaRegions = []
         panel.contentView = hostingView
         self.panel = panel
-        lyrics.didChange = { [weak self] in
-            guard let self else { return }
-            let track = self.lyrics.track
-            let hadTrack = self.hasCompactTrack
-            let previousPreview = self.resolvedCompactContent
-            let showedDisc = self.showsCompactDisc
-            self.hasCompactTrack = track != nil
-            self.isCompactTrackPlaying = track.map { $0.playing != false } ?? false
-            let previewChanged = self.resolvedCompactContent != previousPreview
-            let discChanged = self.showsCompactDisc != showedDisc
-            if previewChanged && !self.isExpanded {
-                self.hoverTask?.cancel()
-                self.hoverTask = nil
-                self.supplementalStatusClosingUntil = nil
-                self.updatePanelObservation()
-            }
-            let lyricsVisibilityChanged = self.showsLyricsBelowNotch != (self.belowNotchLyricsPanel?.isVisible ?? false)
-            if !self.isResizingForToggle &&
-                (lyricsVisibilityChanged ||
-                 (!self.isExpanded && (previewChanged || discChanged || hadTrack != self.hasCompactTrack)) ||
-                 (self.isExpanded && self.selectedTab == .music && hadTrack != self.hasCompactTrack)) {
-                self.positionPanel()
-            }
-            self.objectWillChange.send()
-        }
+        lyrics.didChange = { [weak self] in self?.trackChanged() }
         updateDisplayOptions()
         positionPanel()
         panel.orderFrontRegardless()
@@ -2519,6 +2548,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         registerPanelShortcut()
         startWatchingFileDrags()
         statusMenu = StatusMenu(controller: self)
+        menuBarTuck.start(on: MenuBarTuckItems.bar(
+            language: { [weak self] in self?.settingsLanguage ?? .traditionalChinese },
+            cover: { [weak self] in self.flatMap { $0.isExpanded ? nil : $0.panel?.frame } },
+            click: { [weak self] in self?.menuBarTuck.click() }))
         updatePanelObservation()
         updateFullScreenState()
         updateRevealMonitors()
@@ -2529,8 +2562,35 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// A track came, went, started or stopped, which can change what the collapsed bar shows.
+    func trackChanged() {
+        let track = lyrics.track
+        let hadTrack = hasCompactTrack
+        let previousPreview = resolvedCompactContent
+        let showedDisc = showsCompactDisc
+        hasCompactTrack = track != nil
+        isCompactTrackPlaying = track.map { $0.playing != false } ?? false
+        let previewChanged = resolvedCompactContent != previousPreview
+        let discChanged = showsCompactDisc != showedDisc
+        if previewChanged && !isExpanded {
+            hoverTask?.cancel()
+            hoverTask = nil
+            supplementalStatusClosingUntil = nil
+            updatePanelObservation()
+        }
+        let lyricsVisibilityChanged = showsLyricsBelowNotch != (belowNotchLyricsPanel?.isVisible ?? false)
+        if !isResizingForToggle &&
+            (lyricsVisibilityChanged ||
+             (!isExpanded && (previewChanged || discChanged || hadTrack != hasCompactTrack)) ||
+             (isExpanded && selectedTab == .music && hadTrack != hasCompactTrack)) {
+            positionPanel()
+        }
+        objectWillChange.send()
+    }
+
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         updateDisplayOptions()
+        menuBarIcons.startOver()
         positionPanel()
         panel?.orderFrontRegardless()
         updateFullScreenState()
@@ -2559,6 +2619,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         dismissalMonitors.forEach(NSEvent.removeMonitor)
         revealMonitors.forEach(NSEvent.removeMonitor)
         systemStatus.setActive(false)
+        menuBarIcons.setActive(false)
+        menuBarTuck.stop()
         lyrics.stop()
     }
 
@@ -2628,6 +2690,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                }, includesFans: statusIsVisible || homeKinds.contains(.fans),
                                includesTemperature: statusIsVisible || homeKinds.contains(.thermal) ||
                                    (!isExpanded && showsStatusSummary && displayedCompactMetrics.contains(.thermal)))
+        menuBarIcons.setActive(avoidsMenuBarIcons && !isExpanded && isPanelInSight)
         mirror.setActive(isExpanded && selectedTab == .mirror && canReadPanel)
         let showsDevServers = isExpanded ? selectedTab == .devServers && canReadPanel : compactDevServers != .off && isPanelInSight
         devServers.show(to: showsDevServers ? (isExpanded ? .page : .circle) : nil)
@@ -2870,12 +2933,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             ? 0
             : motion.duration(expanding: !tucked)
+        // It slides in at the size that the menu bar icons leave it now.
+        if !tucked { updatePanelObservation() }
         positionPanel(duration: duration, timing: tucked ? .easeIn : .easeOut)
         if tucked {
             // The readings stay on the bar until it has slid out of sight.
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in self?.updatePanelObservation() }
-        } else {
-            updatePanelObservation()
         }
     }
 
@@ -3006,9 +3069,9 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
         let preferredWidth = max(minimumWidth, automaticWidth + widthAdjustment)
         let availableMainWidth = max(minimumWidth, availableWidth - 2 * compactDiscSpace)
-        let nextCollapsedWidth = showsCompactBattle ? compactBattleWidth : showsStatusSummary ? compactStatusWidth :
+        let fullWidth = showsCompactBattle ? compactBattleWidth : showsStatusSummary ? compactStatusWidth :
             min(availableMainWidth, showsCompactMusicText ? configuredMusicPreviewWidth : preferredWidth)
-        if collapsedWidth != nextCollapsedWidth { collapsedWidth = nextCollapsedWidth }
+        if fullCollapsedWidth != fullWidth { fullCollapsedWidth = fullWidth }
         let pageWidth: CGFloat
         let pageHeight: CGFloat
         switch selectedTab {
@@ -3077,7 +3140,6 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         } else {
             compactHeight = topInset + max(thickness, contentHeight)
         }
-        let mainWidth = isExpanded ? expandedWidth : collapsedWidth
         // A meeting about to start takes the banner over an agent's notice, which waits beside the
         // bar or on the pet until the meeting's banner goes.
         // While the panel is collapsed and no meeting has the banner, a request the notch can answer
@@ -3095,23 +3157,39 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         let showsBanner = notices.isReviewing || closingNotice != nil ||
             (!isExpanded && (meetingBanner != nil || showsTimerBanner || showsApprovalCard)) ||
             notices.hasOwnBanner
-        let baseWidth = mainWidth + compactDiscSpace
         let bannerSpace = showsBanner
             ? (showsApprovalCard ? approvalCardHeight : noticeBannerHeight) + Self.noticeBannerGap : 0
         let bannerWidth = min(showsApprovalCard ? approvalCardWidth : noticeBannerWidth, availableMainWidth)
         // Whole points keep the widened panel symmetric, so its centre never drifts by half a point.
-        let bannerInset = showsBanner ? max(0, ((bannerWidth - mainWidth) / 2).rounded(.up)) : 0
-        if noticeBannerSpace != bannerSpace { noticeBannerSpace = bannerSpace }
-        if noticeBannerInset != bannerInset { noticeBannerInset = bannerInset }
-        let sideSpace = max(0, (availableWidth - mainWidth) / 2 - bannerInset)
+        func inset(around width: CGFloat) -> CGFloat {
+            showsBanner ? max(0, ((bannerWidth - width) / 2).rounded(.up)) : 0
+        }
         // The pet stays inside the collapsed bar's row instead of hanging below it, keeping a
         // recognisable minimum on the thinnest bars. Expanded, it grows to half the panel's body.
-        let compactRowHeight = usesStatusRow ? compactStatusBaseHeight : compactHeight
-        let rowSize = compactRowHeight.clamped(to: Self.petSizeRange)
+        let rowSize = (usesStatusRow ? compactStatusBaseHeight : compactHeight).clamped(to: Self.petSizeRange)
+        let hasPet = petEnabled && selectedPet != nil
+        let noticeRowHeight = isExpanded ? expandedNoticeRowHeight : (usesStatusRow ? compactStatusBaseHeight : compactHeight)
+        let noticeTarget = showsBanner || notices.current == nil || hasPet
+            ? 0 : min(noticeRowHeight, noticeSize) + 14 + Self.noticeGap
+        // What stands on the right is pushed out by a banner wider than the bar.
+        let beside = hasPet ? rowSize + Self.noticeGap : noticeTarget
+        let display = FullScreenDetector.bounds(of: screen), edge = centerX + minimumWidth / 2
+        let firstIcon = avoidsMenuBarIcons ? menuBarIcons.firstIcon(on: display, rightOf: edge) : nil
+        barSpot = (display, edge, firstIcon)
+        let fit = BarFit(room: firstIcon.map { $0 - Self.menuBarIconGap - centerX }, width: fullWidth,
+                         minimum: minimumCollapsedWidth, beside: beside > 0 ? beside + inset(around: fullWidth) : 0)
+        if collapsedWidth != fit.width { collapsedWidth = fit.width }
+        let side = isExpanded ? .right : fit.side
+        if companionSide != side { companionSide = side }
+        let mainWidth = isExpanded ? expandedWidth : fit.width
+        let bannerInset = inset(around: mainWidth)
+        if noticeBannerSpace != bannerSpace { noticeBannerSpace = bannerSpace }
+        if noticeBannerInset != bannerInset { noticeBannerInset = bannerInset }
+        let sideSpace = max(0, (availableWidth - mainWidth) / 2 - bannerInset - (side == .left ? compactDiscSpace : 0))
         let availablePetHeight = isExpanded ? max(0, expandedHeight - topInset - 8) : rowSize
         let expandedPetSize = min(Self.expandedPetMaximum, ((expandedHeight - topInset) / 2).rounded(.down))
         let petTarget = isExpanded ? max(rowSize, expandedPetSize) : rowSize
-        let diameter = petEnabled && selectedPet != nil
+        let diameter = hasPet
             ? min(petTarget, availablePetHeight, max(0, sideSpace - Self.noticeGap)) : 0
         let petSpace = diameter > 0 ? diameter + Self.noticeGap : 0
         let compactBodyHeight = compactHeight + bannerSpace
@@ -3119,19 +3197,12 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         if petWidth != petSpace { petWidth = petSpace }
         if petDiameter != diameter { petDiameter = diameter }
         if petBottomSpace != bottomSpace { petBottomSpace = bottomSpace }
-        let noticeSpace: CGFloat
-        if showsBanner || notices.current == nil || petSpace > Self.noticeGap {
-            noticeSpace = 0
-        } else {
-            let rowHeight = isExpanded ? expandedNoticeRowHeight : (usesStatusRow ? compactStatusBaseHeight : compactHeight)
-            let ideal = min(rowHeight, noticeSize) + 14 + Self.noticeGap
-            noticeSpace = min(ideal, max(0, sideSpace - petSpace))
-        }
+        let noticeSpace = min(noticeTarget, sideSpace)
         if noticeWidth != noticeSpace { noticeWidth = noticeSpace }
-        let target = CGSize(width: baseWidth + noticeSpace + petSpace + bannerInset * 2,
+        let target = CGSize(width: mainWidth + compactDiscSpace + noticeSpace + petSpace + bannerInset * 2,
                             height: isExpanded ? expandedHeight + bannerSpace : compactBodyHeight + bottomSpace)
         let top = screen.frame.maxY
-        var targetFrame = NSRect(x: centerX - mainWidth / 2 - compactDiscSpace - bannerInset, y: top - target.height,
+        var targetFrame = NSRect(x: centerX - mainWidth / 2 - leadingSpace - bannerInset, y: top - target.height,
                                  width: target.width, height: target.height)
         let tucked = isTucked && !isExpanded
         if !isExpanded {

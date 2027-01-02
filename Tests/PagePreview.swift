@@ -5,7 +5,8 @@ import SwiftUI
 /// layout changes: text fit, clipping and overlap. Not part of the default checks.
 /// Run with `bash Tests/run.sh PagePreview`; set BOUGHMATE_PREVIEW_DIR to choose the output folder.
 /// docs/images/approval-card.png and approval-card-en.png are copies of its card-script-zh-TW.png and
-/// card-script-en.png, which `BOUGHMATE_PREVIEW_ONLY=approval` draws alone.
+/// card-script-en.png, which `BOUGHMATE_PREVIEW_ONLY=approval` draws alone. docs/images/menu-bar-room.png is a
+/// copy of its menubar-guide.png, drawn by `BOUGHMATE_PREVIEW_ONLY=menubar`.
 @main
 enum PagePreview {
     @MainActor
@@ -37,12 +38,14 @@ enum PagePreview {
         ]), at: claudeFile)
 
         NSApplication.shared.setActivationPolicy(.accessory)
+        if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "menubar" { return try await menuBar(output) }
         try await statistics(output)
         if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "stats" { return }
         try await approvalCards(output)
         if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "approval" { return }
         try await devServers(output)
         if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "servers" { return }
+        try await menuBar(output)
         let (controller, cleanUp) = makeController()
         defer { cleanUp() }
         controller.claudeUsageFile = claudeFile
@@ -611,6 +614,7 @@ enum PagePreview {
         // Fans whatever Mac draws this, set by a stand-in so no password is asked for.
         let controller = NotchController(defaults: defaults, fanControl: FanControl(hasFans: true, launch: { _, _ in .failed }))
         controller.devServers.scan = { [] }
+        controller.menuBarIcons.read = { [] }
         controller.motion = .off
         controller.petEnabled = false
         controller.autoHide = false
@@ -746,6 +750,79 @@ enum PagePreview {
             print("wrote servers-settings-\(language.rawValue).png")
         }
         model.show(to: nil)
+    }
+
+    /// The collapsed bar beside made-up menu bar icons: with room, with its pet on the left, and narrowed. The
+    /// panel is never shown and the real menu bar is neither read nor changed.
+    @MainActor
+    private static func menuBar(_ output: URL) async throws {
+        guard let screen = NSScreen.screens.first else { return print("SKIP the menu bar: this Mac has no display") }
+        let bounds = FullScreenDetector.bounds(of: screen), shown = CGRect(x: bounds.midX - 260, y: 0, width: 520, height: 44)
+        let symbols = ["wifi", "battery.75percent", "magnifyingglass", "switch.2", "speaker.wave.2.fill", "cloud", "display", "bell"]
+        func strip(_ controller: NotchController, _ panel: NSPanel, firstIcon: CGFloat) -> some View {
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(red: 0.55, green: 0.66, blue: 0.78), Color(red: 0.75, green: 0.7, blue: 0.72)],
+                               startPoint: .leading, endPoint: .trailing)
+                HStack(spacing: 0) {
+                    ForEach(symbols, id: \.self) { Image(systemName: $0).font(.system(size: 14)).frame(width: 38, height: 33) }
+                }
+                .foregroundStyle(.white)
+                .offset(x: firstIcon - shown.minX)
+                NotchView(controller: controller)
+                    .frame(width: panel.frame.width, height: panel.frame.height)
+                    .offset(x: panel.frame.minX - shown.minX)
+                UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black)
+                    .frame(width: controller.cameraWidth, height: controller.cameraInset)
+                    .offset(x: (shown.width - controller.cameraWidth) / 2)
+            }
+            .frame(width: shown.width, height: shown.height)
+            .clipped()
+        }
+        let all: [CGFloat] = [230, 180, 150, 110]
+        for (name, content, rooms) in [("guide", .status, Array(all.prefix(3))), ("status", .status, all), ("agents", .agents, all),
+                                       ("music", .music, all), ("none", .none, all)] as [(String, CompactContent, [CGFloat])] {
+            var rows: [(NotchController, NotchPanel, CGFloat, () -> Void)] = []
+            // Points from the middle of the bar to the first icon.
+            for room in rooms {
+                let (controller, cleanUp) = makeController()
+                let first = bounds.midX + room
+                controller.menuBarIcons.read = { [CGRect(x: first, y: bounds.minY, width: 38, height: 33)] }
+                controller.petEnabled = true
+                controller.compactDevServers = .off
+                controller.lyrics.consume(Data(#"{"type":"nowPlaying","title":"Night Walk by the River","artist":"Boughmate Sessions","duration":211,"elapsed":74,"playing":true}"#.utf8))
+                controller.systemStatus.display(SystemStatus.Snapshot(
+                    cpu: 0.25, memory: .init(used: 13_636_000_000, total: 17_179_869_184), battery: .init(fraction: 0.85, isCharging: false),
+                    thermal: .nominal, disk: .init(free: 168_460_000_000, total: 494_380_000_000), network: .init(download: 1_240_000, upload: 31_000)))
+                let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+                controller.panel = panel
+                controller.compactContent = content
+                controller.trackChanged()
+                rows.append((controller, panel, first, cleanUp))
+            }
+            defer { rows.forEach { $0.3() } }
+            let sheet = VStack(spacing: 8) {
+                ForEach(rows.indices, id: \.self) { strip(rows[$0].0, rows[$0].1, firstIcon: rows[$0].2) }
+            }
+            try await write(sheet, size: CGSize(width: shown.width, height: CGFloat(rows.count) * (shown.height + 8) - 8),
+                            to: output.appendingPathComponent("menubar-\(name).png"))
+            print("wrote menubar-\(name).png, widths \(rows.map { Int($0.0.collapsedWidth) })")
+        }
+        let (controller, cleanUp) = makeController()
+        defer { cleanUp() }
+        controller.settingsCategory = .notch
+        controller.compactContent = .status
+        controller.menuBarIcons.read = { [CGRect(x: bounds.midX + 140, y: bounds.minY, width: 38, height: 33)] }
+        controller.panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        controller.compactDiscEnabled = false
+        // Only the app gives the tuck a menu bar, so this finds no line left of the arrow and shows the hint.
+        controller.menuBarTuck.setOn(true)
+        controller.menuBarTuck.click()
+        for language in SettingsLanguage.allCases {
+            controller.settingsLanguage = language
+            try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 1500),
+                            to: output.appendingPathComponent("menubar-settings-\(language.rawValue).png"))
+            print("wrote menubar-settings-\(language.rawValue).png")
+        }
     }
 
     /// The collapsed circle from the thinnest bar to the thickest.

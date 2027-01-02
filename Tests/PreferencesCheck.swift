@@ -549,6 +549,7 @@ enum PreferencesCheck {
             NSApplication.shared.setActivationPolicy(.prohibited)
             sizes.motion = .off
             sizes.hidesInFullScreen = false
+            sizes.menuBarIcons.read = { [] }
             sizes.panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                      backing: .buffered, defer: true)
             sizes.compactContent = .status

@@ -545,7 +545,7 @@ struct NotchSettingsView: View {
             Section(controller.compactContent == .none ? tr("收合尺寸") : tr("音樂收合尺寸")) {
                 compactSizePreview
                 LabeledContent(tr("寬度")) {
-                    let width = controller.compactContent == .none ? controller.collapsedWidth :
+                    let width = controller.compactContent == .none ? controller.fullCollapsedWidth :
                         controller.configuredMusicPreviewWidth
                     HStack {
                         Slider(value: $controller.widthAdjustment, in: NotchController.widthRange, step: 1)
@@ -607,6 +607,19 @@ struct NotchSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+        }
+
+        Section(tr("選單列圖示")) {
+            captionedToggle(tr("避開選單列圖示"),
+                            tr("收合時讓出右側的圖示：先把寵物移到左側，還是放不下再縮窄瀏海。"),
+                            isOn: $controller.avoidsMenuBarIcons)
+            if controller.collapsedWidth < controller.fullCollapsedWidth {
+                Text(controller.settingsLanguage.format("右側的圖示較多，收合寬度暫時縮為 %@，你設定的是 %@。",
+                                                        points(controller.collapsedWidth), points(controller.fullCollapsedWidth)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            MenuBarTuckSettings(tuck: controller.menuBarTuck, language: controller.settingsLanguage)
         }
 
         Section(tr("互動")) {
@@ -882,7 +895,7 @@ struct NotchSettingsView: View {
         let border = RoundedRectangle(cornerRadius: 10)
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8)
         let showsMusic = controller.compactContent != .none
-        let width = showsMusic ? controller.configuredMusicPreviewWidth : controller.collapsedWidth
+        let width = showsMusic ? controller.configuredMusicPreviewWidth : controller.fullCollapsedWidth
         let inset = controller.cameraInset
         let music = controller.configuredMusicLayout
         let height = showsMusic ? music.height(controller.thickness) : inset + controller.thickness
@@ -943,6 +956,30 @@ struct NotchSettingsView: View {
             .monospacedDigit()
             .foregroundStyle(.secondary)
             .frame(minWidth: 56, alignment: .trailing)
+    }
+}
+
+/// It observes the tuck itself, so a hint shows as soon as a click finds the line in the wrong place.
+private struct MenuBarTuckSettings: View {
+    @ObservedObject var tuck: MenuBarTuck
+    let language: SettingsLanguage
+
+    var body: some View {
+        let title = language.text("收納選單列圖示")
+        Toggle(isOn: Binding(get: { tuck.state != .off }, set: tuck.setOn)) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                Text(language.text("在選單列加上一條線和一個箭頭。按住 ⌘ 把不常用的圖示拖到線的左邊，點箭頭就會收起來，再點一次會顯示一下。線右邊的圖示一直都在。選單列已經滿的時候，線和箭頭也要佔位置，macOS 可能因此多藏起一個圖示。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityLabel(title)
+        if tuck.isOutOfOrder {
+            Text(language.text(MenuBarTuck.outOfOrderText))
+                .font(.caption)
+                .foregroundStyle(.red)
+        }
     }
 }
 

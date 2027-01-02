@@ -25,6 +25,8 @@ enum MotionCheck {
         NotchNotice.agentEvent = Notification.Name("Boughmate.check." + UUID().uuidString)
         let controller = NotchController(defaults: defaults)
         controller.devServers.scan = { [] }
+        // How many icons this Mac has in its menu bar must not decide the bar's width.
+        controller.menuBarIcons.read = { [] }
         controller.autoHide = false
         controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         guard let panel = app.windows.first(where: { $0 is NotchPanel }) else { exit(1) }

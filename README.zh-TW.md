@@ -103,6 +103,7 @@ bash run.sh
 | [系統狀態](docs/module/status.md) | 看 CPU、記憶體、磁碟、網路、電池和散熱，有風扇的 Mac 能調轉速 |
 | [計時器](docs/module/timer.md) | 倒數、專注模式，以及讓 Mac 暫時不睡眠 |
 | [檔案暫存](docs/module/shelf.md) | 把檔案拖到瀏海暫放，再拖到別的地方 |
+| [選單列圖示](docs/module/menu-bar.md) | 瀏海自動讓開圖示，不常用的圖示可以收起來 |
 | [鏡子](docs/module/mirror.md) | 視訊會議前看看自己 |
 | 行事曆 | 提醒下一場行程，按「加入」進會議 |
 | [像素寵物](docs/module/pet.md) | 叼信送通知，也能換成自己畫的角色 |

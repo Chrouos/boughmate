@@ -24,6 +24,8 @@ enum InteractionCheck {
         NotchNotice.agentEvent = Notification.Name("Boughmate.check." + UUID().uuidString)
         let controller = NotchController(defaults: defaults)
         controller.devServers.scan = { [] }
+        // How many icons this Mac has in its menu bar must not decide the bar's width.
+        controller.menuBarIcons.read = { [] }
         // The AI usage page opens below; it must not read this Mac's own logs.
         let noHistory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         controller.usageHistoryStore = UsageHistoryStore(file: noHistory, claudeLogs: [], codexLogs: [])
