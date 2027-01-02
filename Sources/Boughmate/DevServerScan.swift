@@ -11,8 +11,10 @@ enum DevServerScan {
             guard let folder = workingFolder(of: pid), DevServer.isProjectFolder(folder, home: home) else { return nil }
             let ports = listeningPorts(of: pid)
             guard !ports.isEmpty, let process = RunningProcess(pid: pid) else { return nil }
-            return ListeningProcess(process: process, folder: folder, ports: ports, marks: marks(of: pid),
-                                    ancestors: ancestors(of: process))
+            let arguments = arguments(of: pid)
+            return ListeningProcess(process: process, folder: folder,
+                                    tool: DevServerTool.name(program: process.name, processArguments: arguments), ports: ports,
+                                    marks: AgentMarks(processArguments: arguments), ancestors: ancestors(of: process))
         }
         return DevServer.list(found, process: RunningProcess.init(pid:))
     }
@@ -56,13 +58,14 @@ enum DevServerScan {
         })
     }
 
-    private static func marks(of pid: pid_t) -> AgentMarks? {
+    /// Its arguments and environment as the kernel hands them over, or nothing if it does not.
+    private static func arguments(of pid: pid_t) -> [UInt8] {
         var request = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
-        guard sysctl(&request, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        guard sysctl(&request, 3, nil, &size, nil, 0) == 0, size > 0 else { return [] }
         var bytes = [UInt8](repeating: 0, count: size)
-        guard sysctl(&request, 3, &bytes, &size, nil, 0) == 0 else { return nil }
-        return AgentMarks(processArguments: Array(bytes.prefix(size)))
+        guard sysctl(&request, 3, &bytes, &size, nil, 0) == 0 else { return [] }
+        return Array(bytes.prefix(size))
     }
 
     private static func ancestors(of process: RunningProcess) -> [RunningProcess] {

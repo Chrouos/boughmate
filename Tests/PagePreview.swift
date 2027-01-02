@@ -652,10 +652,10 @@ enum PagePreview {
         let (controller, cleanUp) = makeController()
         defer { cleanUp() }
         let model = controller.devServers
-        func server(_ number: pid_t, _ project: String, _ program: String, _ ports: [UInt16], _ hours: Double, _ owner: DevServer.Owner) -> DevServer {
+        func server(_ number: pid_t, _ project: String, _ tool: String, _ ports: [UInt16], _ hours: Double, _ owner: DevServer.Owner) -> DevServer {
             // No process has a pid this high, so stopping a sample reaches nothing.
             DevServer(id: .init(pid: 10_000_000 + number, started: .now - hours * 3600), project: project,
-                      folder: "/Users/me/Documents/" + project, program: program, ports: ports, owner: owner)
+                      folder: "/Users/me/Documents/" + project, tool: tool, ports: ports, owner: owner)
         }
         let forgotten = server(1, "landing-page", "node", [4199], 51.3, .agent(.claude, .gone))
         let busy = server(2, "customer-dashboard-frontend", "node", [5173, 24678], 0.4, .agent(.claude, .running))

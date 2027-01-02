@@ -220,7 +220,7 @@ private extension DevServer.Group {
     }
 }
 
-/// One server: its project, its program and how long it has run, its ports to open, and Stop, which
+/// One server: its project, its tool and how long it has run, its ports to open, and Stop, which
 /// asks in the same row.
 private struct DevServerRow: View {
     let server: DevServer
@@ -305,7 +305,7 @@ private struct DevServerRow: View {
         case .refused: return language.text("已要求停止，但它還在執行")
         case nil:
             let agent: String? = if case .agent(let source, _) = server.owner { source.fullName } else { nil }
-            return [agent, server.program, AgentSession.elapsed(since: server.id.started, now: now, language: language)]
+            return [agent, server.tool, AgentSession.elapsed(since: server.id.started, now: now, language: language)]
                 .compactMap { $0 }.joined(separator: " · ")
         }
     }

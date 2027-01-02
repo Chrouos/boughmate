@@ -245,10 +245,10 @@ enum DocScreenshots {
         controller.shelf.add(["圖示.png", "季度報告.pdf", "素材", "照片.zip"].map { folder.appendingPathComponent($0) })
         try await page(.shelf, width: NotchShelfView.width, height: NotchShelfView.contentHeight, "shelf.png")
 
-        func server(_ number: pid_t, _ project: String, _ program: String, _ ports: [UInt16], hours: Double, _ owner: DevServer.Owner) -> DevServer {
+        func server(_ number: pid_t, _ project: String, _ tool: String, _ ports: [UInt16], hours: Double, _ owner: DevServer.Owner) -> DevServer {
             // No process has a pid this high.
             DevServer(id: .init(pid: 10_000_000 + number, started: .now - hours * 3600), project: project, folder: "/Users/me/" + project,
-                      program: program, ports: ports, owner: owner)
+                      tool: tool, ports: ports, owner: owner)
         }
         let servers = [server(1, "landing-page", "node", [4199], hours: 51.3, .agent(.claude, .gone)),
                        server(2, "dashboard", "node", [5173, 24678], hours: 0.4, .agent(.claude, .running)),

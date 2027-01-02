@@ -31,7 +31,8 @@ struct DevServer: Identifiable, Equatable, Sendable {
     let id: ID
     let project: String
     let folder: String
-    let program: String
+    /// What runs, such as "vite". See `DevServerTool`.
+    let tool: String
     /// Sorted, each once.
     let ports: [UInt16]
     let owner: Owner
@@ -69,6 +70,7 @@ struct RunningProcess: Equatable, Sendable {
 struct ListeningProcess: Equatable, Sendable {
     let process: RunningProcess
     let folder: String
+    let tool: String
     let ports: Set<UInt16>
     /// Nil when the environment could not be read.
     let marks: AgentMarks?
@@ -143,7 +145,7 @@ extension DevServer {
             .map { server in
                 DevServer(id: server.process.id,
                           project: NotchNotice.projectName(fromWorkingDirectory: server.folder) ?? server.folder,
-                          folder: server.folder, program: server.process.name, ports: server.ports.sorted(),
+                          folder: server.folder, tool: server.tool, ports: server.ports.sorted(),
                           owner: owner(of: server, process: process))
             }
             .sorted { lhs, rhs in

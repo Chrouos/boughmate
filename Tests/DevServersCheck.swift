@@ -10,6 +10,7 @@ enum DevServersCheck {
             serve(ports: Int(CommandLine.arguments[index + 1])!, ignoresStop: CommandLine.arguments.contains("--stubborn"))
         }
         marks()
+        tools()
         owners()
         listing()
         sizes()
@@ -57,6 +58,50 @@ enum DevServersCheck {
         precondition(AgentMarks(processArguments: []) == nil && AgentMarks(processArguments: [1, 0, 0, 0]) == nil)
     }
 
+    // MARK: What runs
+
+    private static func tools() {
+        func tool(_ arguments: String..., program: String = "node") -> String {
+            DevServerTool.name(program: program, processArguments: bytes(Int32(arguments.count), arguments, then: ["PATH=/bin", "API_TOKEN=secret"]))
+        }
+        for (expected, arguments) in [
+            ("vite", ["node", "/Users/me/site/node_modules/.bin/vite", "--port", "3000"]),
+            ("vite", ["/opt/homebrew/bin/node", "node_modules/vite/bin/vite.js"]),
+            ("storybook", ["node", "--enable-source-maps", "--require", "./trace.js", "node_modules/.bin/storybook", "dev", "-p", "6006"]),
+            ("api.ts", ["node", "--watch", "api.ts"]),
+            // Titles that took the place of the arguments.
+            ("next-server", ["next-server (v15.1.0)", "", ""]),
+            ("next-serv", ["next-serv"])
+        ] {
+            let bytes = bytes(Int32(arguments.count), arguments, then: ["PATH=/bin"])
+            precondition(DevServerTool.name(program: "node", processArguments: bytes) == expected, "\(arguments) is \(expected)")
+        }
+        for program in ["Python", "python3.13"] {
+            precondition(tool(program, "-m", "http.server", "8000", program: program) == "http.server")
+            precondition(tool(program, "-u", "-X", "dev", "/x/.venv/bin/uvicorn", "main:app", program: program) == "uvicorn")
+            precondition(tool(program, "manage.py", "runserver", program: program) == "manage.py")
+        }
+        precondition(tool("ruby", "-rbundler/setup", "bin/rails", "server", program: "ruby") == "rails")
+        precondition(tool("puma 6.0 (tcp://localhost:3000) [shop]", "", program: "ruby") == "puma")
+        precondition(tool("bun", "run", "--hot", "src/api.ts", program: "bun") == "api.ts")
+        precondition(tool("hugo", "server", program: "hugo") == "hugo", "a tool that is its own program keeps its name")
+
+        for arguments in [["node", "index.js"], ["node", "dist/server.js"], ["node", "."], ["node"], [], ["node", "-e", "serve()"], ["node", "-pe", "x/y"]] {
+            let bytes = bytes(Int32(arguments.count), arguments, then: ["PATH=/bin"])
+            precondition(DevServerTool.name(program: "node", processArguments: bytes) == "node", "\(arguments) says no more than node")
+        }
+        precondition(tool("python3", "main.py", program: "python3.13") == "python3.13")
+        precondition(tool("python3", "-c", "import/secret", program: "python3.13") == "python3.13")
+
+        // None of these is the script, so none may show: a value of an option not known here, and the
+        // environment, which begins early when an argument is empty or a title filled all of them.
+        precondition(tool("node", "--access-key", "sk-secret", "api.js") == "node")
+        precondition(tool("node", "") == "node")
+        precondition(DevServerTool.name(program: "node", processArguments: bytes(2, ["node", "API_TOKEN=a/secret"])) == "node")
+        precondition(DevServerTool.name(program: "node", processArguments: bytes(2, ["next-serv", "API_TOKEN=a/secret"])) == "next-serv")
+        precondition(DevServerTool.name(program: "node", processArguments: []) == "node", "the kernel said nothing")
+    }
+
     // MARK: Who started it
 
     private static let noon = Date(timeIntervalSince1970: 1_800_000_000)
@@ -67,7 +112,7 @@ enum DevServersCheck {
 
     private static func listening(_ process: RunningProcess, in folder: String = "/Users/me/website", ports: Set<UInt16> = [3000],
                                   marks: AgentMarks? = AgentMarks(), under ancestors: [RunningProcess] = []) -> ListeningProcess {
-        ListeningProcess(process: process, folder: folder, ports: ports, marks: marks, ancestors: ancestors)
+        ListeningProcess(process: process, folder: folder, tool: process.name, ports: ports, marks: marks, ancestors: ancestors)
     }
 
     private static func owners() {
@@ -126,7 +171,7 @@ enum DevServersCheck {
         precondition(groups.map { $0.servers.map(\.project) } == [["forgotten", "forgotten-old", "busy"], ["mine"], ["rails"]],
                      "those whose agent is gone come first, then the newest")
         let busy = list.first { $0.project == "busy" }!
-        precondition(busy.ports == [3000, 5173, 24678] && busy.program == "bun" && busy.folder == "/Users/me/busy")
+        precondition(busy.ports == [3000, 5173, 24678] && busy.tool == "bun" && busy.folder == "/Users/me/busy")
         precondition(DevServer.grouped(list.filter { $0.group == .person }).count == 1 && DevServer.grouped([]).isEmpty)
         precondition(DevServer.url(port: 5173).absoluteString == "http://localhost:5173")
 
@@ -142,7 +187,7 @@ enum DevServersCheck {
     private static func server(_ pid: pid_t, ports: [UInt16] = [3000], owner: DevServer.Owner = .person) -> DevServer {
         // No process has a pid this high, so nothing the checks do to a sample can reach one.
         DevServer(id: .init(pid: 10_000_000 + pid, started: noon), project: "site-\(pid)", folder: "/Users/me/site-\(pid)",
-                  program: "node", ports: ports, owner: owner)
+                  tool: "node", ports: ports, owner: owner)
     }
 
     private static func sizes() {
@@ -324,9 +369,10 @@ enum DevServersCheck {
         private(set) var ports: [UInt16] = []
         var pid: pid_t { process.processIdentifier }
 
-        init(in folder: URL, ports count: Int = 1, environment: [String: String], isStubborn: Bool = false) throws {
-            process.executableURL = Bundle.main.executableURL
-            process.arguments = ["--serve", "\(count)"] + (isStubborn ? ["--stubborn"] : [])
+        init(_ program: URL = Bundle.main.executableURL!, in folder: URL, ports count: Int = 1, after script: [String] = [],
+             environment: [String: String], isStubborn: Bool = false) throws {
+            process.executableURL = program
+            process.arguments = script + ["--serve", "\(count)"] + (isStubborn ? ["--stubborn"] : [])
             process.currentDirectoryURL = folder
             process.environment = ["PATH": "/usr/bin:/bin"].merging(environment) { _, new in new }
             let output = Pipe()
@@ -403,6 +449,10 @@ enum DevServersCheck {
         let forgotten = start(try Child(in: folder("forgotten"), environment: claude(ended.processIdentifier), isStubborn: true))
         let codex = start(try Child(in: folder("codex"), environment: ["CODEX_SANDBOX": "seatbelt"]))
         let hidden = start(try Child(in: files.temporaryDirectory, environment: claude(getpid())))
+        // This check under the name of an interpreter, with a secret among its arguments.
+        let node = scratch.appendingPathComponent("node")
+        try files.copyItem(at: Bundle.main.executableURL!, to: node)
+        let vite = start(try Child(node, in: folder("vite"), after: ["node_modules/.bin/vite", "--token", secret], environment: [:]))
 
         DevServers.scanInterval = .milliseconds(100)
         DevServers.patience = .milliseconds(600)
@@ -415,12 +465,13 @@ enum DevServersCheck {
         try check(row(mine)?.owner == .person && row(mine)?.project == "mine", "a server from a clean environment is the person's")
         try check(row(busy)?.owner == .agent(.claude, .running), "one with the marks of a running agent is that agent's")
         try check(row(busy)?.ports == busy.ports && busy.ports.count == 3, "its ports are all there")
-        try check(row(busy)?.program == "DevServersCheck" && abs(row(busy)!.id.started.timeIntervalSinceNow) < 60, "with its program and start")
+        try check(row(vite)?.tool == "vite", "a script is called by its own name, not by what runs it")
+        try check(row(busy)?.tool == "DevServersCheck" && abs(row(busy)!.id.started.timeIntervalSinceNow) < 60, "with its program and start")
         try check(row(busy)?.folder.hasSuffix("/busy") == true, "and its folder")
         try check(row(forgotten)?.owner == .agent(.claude, .gone), "one whose agent has ended says so")
         try check(row(codex)?.owner == .agent(.codex, .unknown), "one of Codex without an ancestor does not")
         try check(row(hidden) == nil, "one outside the home folder is not listed")
-        try check(!String(describing: model.servers).contains(secret), "nothing else of the environment is kept")
+        try check(!String(describing: model.servers).contains(secret), "nothing else of the arguments or the environment is kept")
 
         // A pid that went to another process in the meantime is left alone.
         let id = row(busy)!.id
