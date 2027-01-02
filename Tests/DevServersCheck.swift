@@ -93,7 +93,8 @@ enum DevServersCheck {
         precondition(tool("bun", "run", "--hot", "src/api.ts", program: "bun") == "api.ts")
         precondition(tool("hugo", "server", program: "hugo") == "hugo", "a tool that is its own program keeps its name")
 
-        for arguments in [["node", "index.js"], ["node", "dist/server.js"], ["node", "."], ["node"], [], ["node", "-e", "serve()"], ["node", "-pe", "x/y"]] {
+        for arguments in [["node", "index.js"], ["node", "dist/server.js"], ["node", "."], ["node"], [], ["node", "-e", "serve()"], ["node", "-pe", "x/y"],
+                          ["node", "--eval", "fetch/secret"], ["node", "--print", "fetch/secret"]] {
             let bytes = bytes(Int32(arguments.count), arguments, then: ["PATH=/bin"])
             precondition(DevServerTool.name(program: "node", processArguments: bytes) == "node", "\(arguments) says no more than node")
         }
