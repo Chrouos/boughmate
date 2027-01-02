@@ -2,7 +2,7 @@
 
 [繁體中文](../quest.md)
 
-The Quest page draws each agent as an animal. Where the animal stands tells you what its agent is doing. Open it from **App Manager → Quest**.
+The Quest page draws each agent (Codex or Claude Code) as an animal. Where the animal stands tells you what its agent is doing. Open it from **App Manager → Quest**.
 
 ![The Quest page: a camp on the left, three animals each fighting a monster, one of them waiting for approval, and a party facing a dragon at the lower right](../../images/quest.png)
 

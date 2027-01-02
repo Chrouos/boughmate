@@ -82,7 +82,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "總覽"
         case .usageReport: "用量報告"
-        case .agentReport: "助理工作"
+        case .agentReport: "Agent 工作"
         case .general: "一般"
         case .notch: "瀏海"
         case .music: "音樂"

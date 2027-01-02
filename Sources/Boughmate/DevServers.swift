@@ -194,7 +194,7 @@ struct NotchDevServersView: View {
                 .accessibilityHidden(true)
             Text(language.text("沒有開發伺服器在執行"))
                 .font(.system(size: 13, weight: .semibold))
-            Text(language.text("你或助理在專案資料夾啟動的伺服器會列在這裡。"))
+            Text(language.text("你或 Agent 在專案資料夾啟動的伺服器會列在這裡。"))
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.55))
                 .multilineTextAlignment(.center)
@@ -213,7 +213,7 @@ struct NotchDevServersView: View {
 private extension DevServer.Group {
     var title: String {
         switch self {
-        case .agent: "助理啟動的"
+        case .agent: "Agent 啟動的"
         case .person: "你啟動的"
         case .unknown: "看不出是誰啟動的"
         }
@@ -288,7 +288,7 @@ private struct DevServerRow: View {
     }
 
     private var abandonedMark: some View {
-        Text(language.text("助理已結束"))
+        Text(language.text("Agent 已結束"))
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(StatusTone.warning.tint)
             .padding(.horizontal, 7)

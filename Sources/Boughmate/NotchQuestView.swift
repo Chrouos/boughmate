@@ -186,7 +186,7 @@ struct NotchQuestView: View {
                 // Beside another button it is only an icon, clear of the sign over whoever asks.
                 if !sessions.isEmpty { logPill(isShort: layout.hidden > 0) }
                 if layout.hidden > 0 {
-                    pill(language.format("還有 %d 個助理", layout.hidden)) { controller.showsAllAgents = true }
+                    pill(language.format("還有 %d 個 Agent", layout.hidden)) { controller.showsAllAgents = true }
                 }
             }
             .padding(.leading, 14)
@@ -588,7 +588,7 @@ struct NotchQuestView: View {
         let columns = Self.columns(controller.agentsPageWidth)
         return VStack(spacing: 0) {
             HStack {
-                Text(language.format("%d 個助理在工作", controller.agentSessions.count))
+                Text(language.format("%d 個 Agent 在工作", controller.agentSessions.count))
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                 Spacer()
                 logPill()
@@ -709,7 +709,7 @@ struct NotchQuestView: View {
         VStack(alignment: .leading, spacing: 0) {
             let log = controller.questLog.shown(at: now)
             HStack {
-                Text(language.text("目前沒有助理在工作"))
+                Text(language.text("目前沒有 Agent 在工作"))
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                 Spacer(minLength: 8)
                 if let log {

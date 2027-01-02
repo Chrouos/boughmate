@@ -271,7 +271,7 @@ struct OverviewReport: View {
                                  value: language.format("%d 天", controller.usageHistorySummary?.streak ?? 0),
                                  icon: "flame.fill", tint: .red, action: usage)
                 }
-                ReportFigure(title: language.text(log?.isLast == true ? "上週助理工作" : "本週助理工作"),
+                ReportFigure(title: language.text(log?.isLast == true ? "上週 Agent 工作" : "本週 Agent 工作"),
                              value: log?.week.time?.workText(in: language) ?? "—",
                              detail: log.map { language.format("完成 %d 輪", $0.week.wins) } ?? language.text("沒有紀錄"),
                              icon: "person.2.fill", tint: .blue) { controller.turnPage(to: .agentReport) }
@@ -514,15 +514,15 @@ struct AgentReportView: View {
             } else {
                 let isConnected = controller.codexNoticesEnabled || controller.claudeNoticesEnabled
                 ReportEmpty(icon: "person.2", title: language.text("這兩週還沒有紀錄"),
-                            message: language.text("助理做完一輪工作後，這裡會列出工作時間和專案。"),
-                            button: isConnected ? nil : (language.text("連接助理"), { controller.turnPage(to: .aiUsage) }))
+                            message: language.text("Agent 做完一輪工作後，這裡會列出工作時間和專案。"),
+                            button: isConnected ? nil : (language.text("連接 Agent"), { controller.turnPage(to: .aiUsage) }))
             }
         }
     }
 
     private func figures(_ week: QuestLog.Week, isLast: Bool) -> some View {
         LazyVGrid(columns: figureColumns, spacing: 12) {
-            ReportFigure(title: language.text(isLast ? "上週助理工作時間" : "本週助理工作時間"),
+            ReportFigure(title: language.text(isLast ? "上週 Agent 工作時間" : "本週 Agent 工作時間"),
                          value: week.time?.workText(in: language) ?? "—")
             ReportFigure(title: language.text("等你批准"), value: week.time?.waitText(in: language) ?? "—")
             ReportFigure(title: language.text("完成輪數"), value: week.wins.formatted(.number.locale(language.locale)))

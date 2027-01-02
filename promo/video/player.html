@@ -76,7 +76,7 @@ if(CUT==='intro'){
   zoom.push([9.4,S.card,.9]);
   cards.push({a:9.6,b:14.0,clip:'card-command'});
   clicks.push({t:13.4,x:298,y:CAM+7+84,w:62,h:21,from:[400,230]});
-  cap(10.2,12.9,T('AI 助理要批准？','An agent needs approval?'));
+  cap(10.2,12.9,T('AI Agent 要批准？','An agent needs approval?'));
   cap(13.3,16.4,T('按一下就好。','One click.'),T('不用切換視窗','No switching windows'));
   cards.push({a:16.8,b:20.9,clip:'card-question'}); if(!TALL)zoom.push([16.5,2.85,.7]);
   clicks.push({t:20.2,x:170,y:CAM+7+94,w:320,h:41,r:9,from:[330,330]});
@@ -87,7 +87,7 @@ if(CUT==='intro'){
   panel.push({t:27.6,clip:'quest',w:600,h:CAM+296,from:7.0,same:true});
   panel.push({t:30.75,clip:'quest',w:600,h:CAM+220,from:10.15,same:true});
   clicks.push({t:30.45,x:544,y:CAM+249,w:60,h:28,from:[620,330],hold:.2});
-  cap(22.2,27.2,T('工作中的助理，都是出門冒險的動物。','Your working agents, out on a quest.'),T('自己工作的打怪，帶著子代理的組隊打龍','Monsters when alone. A dragon with subagents.'),{small:1});
+  cap(22.2,27.2,T('工作中的 Agent，都是出門冒險的動物。','Your working agents, out on a quest.'),T('自己工作的打怪，帶著子代理的組隊打龍','Monsters when alone. A dragon with subagents.'),{small:1});
   cap(27.7,31.3,T('變黃，就是在等你。','Yellow means it’s waiting for you.'),null,{small:1});
   cap(31.8,35.5,T('做完一輪，打贏升級。','Finish a turn, level up.'),null,{small:1});
   // Day panel tour
@@ -110,7 +110,7 @@ if(CUT==='intro'){
   bar(-2); zoom.push([-1,S.card,.1]);
   cards.push({a:.15,b:2.7,clip:'card-command'});
   clicks.push({t:2.1,x:298,y:CAM+7+84,w:62,h:21,from:[400,230]});
-  cap(.3,1.7,T('AI 助理在等你？','Your agent is waiting?'));
+  cap(.3,1.7,T('AI Agent 在等你？','Your agent is waiting?'));
   cap(2.1,4.4,TALL?T('在瀏海\n按一下就好。','Answer from\nthe notch.'):T('在瀏海按一下就好。','Answer from the notch.'));
   zoom.push([4.5,S.quest,.8]);
   show(4.8,'quest',{h:220,from:3.6});

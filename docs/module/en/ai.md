@@ -2,7 +2,7 @@
 
 [繁體中文](../ai.md)
 
-Boughmate shows how much of your Codex and Claude Code quota is left. It can also tell you when an agent replies or waits for your approval.
+Boughmate shows how much of your Codex and Claude Code quota is left. It can also tell you when an agent replies or waits for your approval. An agent is Codex or Claude Code.
 
 | To do this | You need | Guide |
 | --- | --- | --- |
