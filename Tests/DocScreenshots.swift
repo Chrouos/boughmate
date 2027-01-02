@@ -245,6 +245,18 @@ enum DocScreenshots {
         controller.shelf.add(["圖示.png", "季度報告.pdf", "素材", "照片.zip"].map { folder.appendingPathComponent($0) })
         try await page(.shelf, width: NotchShelfView.width, height: NotchShelfView.contentHeight, "shelf.png")
 
+        func server(_ number: pid_t, _ project: String, _ program: String, _ ports: [UInt16], hours: Double, _ owner: DevServer.Owner) -> DevServer {
+            // No process has a pid this high.
+            DevServer(id: .init(pid: 10_000_000 + number, started: .now - hours * 3600), project: project, folder: "/Users/me/" + project,
+                      program: program, ports: ports, owner: owner)
+        }
+        let servers = [server(1, "landing-page", "node", [4199], hours: 51.3, .agent(.claude, .gone)),
+                       server(2, "dashboard", "node", [5173, 24678], hours: 0.4, .agent(.claude, .running)),
+                       server(3, "website", "ruby", [3000], hours: 3.2, .person)]
+        controller.devServers.scan = { servers }
+        try await page(.devServers, width: NotchDevServersView.width,
+                       height: NotchDevServersView.contentHeight(servers, width: NotchDevServersView.width), "dev-servers.png")
+
         // Made-up words, handed over in place of an answer from LRCLIB.
         URLProtocol.registerClass(SampleLyrics.self)
         // The other pages let go of the player, so the track is handed over again.

@@ -184,6 +184,7 @@ struct NotchView: View {
         case .keepAwake: CompactKeepAwakeButton.tint
         case .shelf: NotchShelfView.tint
         case .mirror: NotchMirrorView.tint
+        case .devServers: NotchDevServersView.tint
         default: NotchStatusView.tint
         }
     }
@@ -257,6 +258,7 @@ struct NotchView: View {
                     tabSelector(labelsSelected: true)
                     tabSelector(labelsSelected: false)
                     tabSelector(labelsSelected: false, padding: 6)
+                    tabSelector(labelsSelected: false, padding: 4)
                 }
                     .padding(.horizontal, cornerSpace)
                     .frame(maxWidth: .infinity)
@@ -704,6 +706,8 @@ struct NotchView: View {
                            isTargeted: controller.isFileDragOver)
         case .mirror:
             NotchMirrorView(mirror: controller.mirror, language: controller.settingsLanguage)
+        case .devServers:
+            NotchDevServersView(devServers: controller.devServers, language: controller.settingsLanguage)
         case .music:
             if controller.lyrics.track == nil {
                 idleMusicView

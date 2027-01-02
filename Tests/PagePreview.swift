@@ -41,6 +41,8 @@ enum PagePreview {
         if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "stats" { return }
         try await approvalCards(output)
         if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "approval" { return }
+        try await devServers(output)
+        if ProcessInfo.processInfo.environment["BOUGHMATE_PREVIEW_ONLY"] == "servers" { return }
         let (controller, cleanUp) = makeController()
         defer { cleanUp() }
         controller.claudeUsageFile = claudeFile
@@ -257,7 +259,7 @@ enum PagePreview {
         try await page(.calendar, "calendar-quiet-week.png")
         controller.calendarModel.showSample(sampleAgenda())
         try await page(.appManager, "app-manager.png")
-        // Every app pinned fills the selector to its eleven tabs, over the narrowest grid page.
+        // Every app pinned fills the selector to its twelve tabs, over the narrowest grid page.
         let pinnedBefore = controller.pinnedApps
         for app in NotchTab.apps where !controller.pinnedApps.contains(app) { controller.togglePinnedApp(app) }
         try await page(.appManager, "app-manager-all-pinned.png")
@@ -643,6 +645,66 @@ enum PagePreview {
         ])
     }
 
+    /// The dev servers page: both headings, an agent that has gone, several ports and what stopping looks
+    /// like, in every language and from narrow to wide, then more rows than fit, and none.
+    @MainActor
+    private static func devServers(_ output: URL) async throws {
+        let (controller, cleanUp) = makeController()
+        defer { cleanUp() }
+        let model = controller.devServers
+        func server(_ number: pid_t, _ project: String, _ program: String, _ ports: [UInt16], _ hours: Double, _ owner: DevServer.Owner) -> DevServer {
+            // No process has a pid this high, so stopping a sample reaches nothing.
+            DevServer(id: .init(pid: 10_000_000 + number, started: .now - hours * 3600), project: project,
+                      folder: "/Users/me/Documents/" + project, program: program, ports: ports, owner: owner)
+        }
+        let forgotten = server(1, "landing-page", "node", [4199], 51.3, .agent(.claude, .gone))
+        let busy = server(2, "customer-dashboard-frontend", "node", [5173, 24678], 0.4, .agent(.claude, .running))
+        let mine = server(4, "website", "ruby", [3000], 3.2, .person)
+        let several = [forgotten, busy, server(3, "invoice-api", "python3.13", [8000], 1.1, .agent(.codex, .unknown)), mine,
+                       server(7, "docs", "bun", [4000], 5, .person), server(8, "blog", "hugo", [1313], 9, .person)]
+        func draw(_ servers: [DevServer], _ name: String, width: CGFloat = NotchDevServersView.width) async throws {
+            model.scan = { servers }
+            model.setActive(false)
+            model.setActive(true)
+            for _ in 0..<100 where model.servers != servers { try await Task.sleep(for: .milliseconds(20)) }
+            try await snapshot(name, servers, width)
+        }
+        func snapshot(_ name: String, _ servers: [DevServer], _ width: CGFloat = NotchDevServersView.width) async throws {
+            let size = CGSize(width: width, height: NotchView.headerHeight + NotchDevServersView.contentHeight(servers, width: width))
+            try await write(NotchView(controller: controller), size: size, to: output.appendingPathComponent("servers-\(name).png"))
+            print("wrote servers-\(name).png")
+        }
+        controller.toggle()
+        controller.selectedTab = .devServers
+        for language in SettingsLanguage.allCases {
+            controller.settingsLanguage = language
+            try await draw([forgotten, busy, mine], language.rawValue)
+            try await draw([forgotten, busy, mine], language.rawValue + "-360", width: 360)
+            model.askToStop(forgotten.id)
+            try await snapshot(language.rawValue + "-confirming", [forgotten, busy, mine])
+            try await snapshot(language.rawValue + "-confirming-360", [forgotten, busy, mine], 360)
+            model.keepRunning(forgotten.id)
+            try await draw([], language.rawValue + "-empty")
+        }
+        controller.settingsLanguage = .traditionalChinese
+        try await draw(several, "scrolls")
+        try await draw([mine], "one")
+        let many = server(5, "monorepo", "node", [3000, 3001, 3002, 3003, 4000, 5173, 24678], 30, .agent(.claude, .running))
+        let hidden = server(6, "rails-shop", "ruby", [3000], 0, .unknown)
+        try await draw([many, hidden], "ports")
+        try await draw([many, hidden], "ports-360", width: 360)
+        try await draw([many, hidden], "ports-900", width: 900)
+        DevServers.patience = .seconds(3)
+        model.askToStop(many.id)
+        model.stop(many.id)
+        try await snapshot("stopping", [many, hidden])
+        for _ in 0..<300 where model.stopPhases[many.id] != .refused { try await Task.sleep(for: .milliseconds(20)) }
+        try await snapshot("refused", [many, hidden])
+        controller.backgroundTheme = .snow
+        try await draw([forgotten, busy, mine], "snow")
+        model.setActive(false)
+    }
+
     /// The collapsed circle from the thinnest bar to the thickest.
     @MainActor
     private static func circles(_ controller: NotchController, _ name: String, _ output: URL) async throws {
@@ -703,6 +765,7 @@ enum PagePreview {
         case .timer, .music, .keepAwake: 440
         case .shelf: NotchShelfView.width
         case .mirror: NotchMirrorView.width
+        case .devServers: NotchDevServersView.width
         case .status: 520
         case .home, .aiUsage, .calendar: 488
         case .agents: 0
@@ -719,6 +782,7 @@ enum PagePreview {
         case .keepAwake: NotchKeepAwakeView.contentHeight
         case .shelf: NotchShelfView.contentHeight
         case .mirror: NotchMirrorView.contentHeight
+        case .devServers: NotchDevServersView.contentHeight(controller.devServers.servers, width: NotchDevServersView.width)
         case .aiUsage: NotchAIUsageView.contentHeight(
             paceCards: NotchAIUsageView.paceCards(codex: controller.codexSnapshot?.windows ?? [], codexReadAt: controller.codexUsageUpdatedAt,
                                                   claude: controller.claudeUsage, now: .now),

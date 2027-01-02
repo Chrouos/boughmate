@@ -4,7 +4,7 @@
 
 到 **App 總管** 點 **鏡子**。第一次打開時，macOS 會詢問相機權限，按「允許」。
 
-<img src="../images/app-manager.png" width="560" alt="App 總管列出九個頁面，鏡子在第二排的第四個">
+<img src="../images/app-manager.png" width="560" alt="App 總管列出十個頁面，鏡子在第二排的第四個">
 
 按圖示右上角的圖釘，可以把鏡子固定在分頁列。
 
