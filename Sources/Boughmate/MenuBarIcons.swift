@@ -10,7 +10,7 @@ final class MenuBarIcons {
     /// but takes room back only after it has been free for this long.
     nonisolated static let hold: TimeInterval = 12
     static var interval: Duration = .seconds(5)
-    /// An icon shows up a moment after its app has started.
+    /// An icon shows up a moment after its app has started or the line has moved.
     static var settling: [Duration] = [.milliseconds(400), .milliseconds(1100)]
 
     /// The windows of the visible icons, in window-list coordinates. The checks hand over their own.

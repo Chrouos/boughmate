@@ -48,6 +48,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             guard settingsLanguage != oldValue else { return }
             defaults.set(settingsLanguage.rawValue, forKey: "notch.settingsLanguage")
             if NSApp?.mainMenu != nil { NSApp.mainMenu = AppMenu.make(for: self) }
+            menuBarTuck.redraw()
             updateDisplayOptions()
         }
     }
@@ -2220,6 +2221,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     // MARK: Menu bar icons
 
     let menuBarIcons = MenuBarIcons()
+    /// Observed by Settings on its own.
+    let menuBarTuck: MenuBarTuck
     /// The collapsed bar gives way to the menu bar icons on its right. While it is off nothing reads them.
     @Published var avoidsMenuBarIcons: Bool {
         didSet {
@@ -2351,6 +2354,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     init(defaults: UserDefaults = .standard, buildRevision: String? = nil, fanControl: FanControl? = nil) {
         self.fanControl = fanControl ?? FanControl()
         setup = AppSetup(defaults: defaults, buildRevision: buildRevision)
+        menuBarTuck = MenuBarTuck(defaults: defaults)
         let savedApps = defaults.stringArray(forKey: Self.pinnedAppsKey)
         pinnedApps = savedApps.map { names in NotchTab.apps.filter { names.contains($0.rawValue) } }
             ?? NotchTab.defaultPinnedApps
@@ -2448,6 +2452,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         avoidsMenuBarIcons = defaults.object(forKey: Self.avoidsMenuBarIconsKey) as? Bool ?? true
         super.init()
         menuBarIcons.onLook = { [weak self] in self?.menuBarIconsLooked() }
+        menuBarTuck.onChange = { [weak self] in self?.menuBarIcons.lookSoon() }
         updateOpensBanners()
         // The panel follows the countdown only when it appears or leaves; the views showing the
         // time observe it directly.
@@ -2543,6 +2548,10 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         registerPanelShortcut()
         startWatchingFileDrags()
         statusMenu = StatusMenu(controller: self)
+        menuBarTuck.start(on: MenuBarTuckItems.bar(
+            language: { [weak self] in self?.settingsLanguage ?? .traditionalChinese },
+            cover: { [weak self] in self.flatMap { $0.isExpanded ? nil : $0.panel?.frame } },
+            click: { [weak self] in self?.menuBarTuck.click() }))
         updatePanelObservation()
         updateFullScreenState()
         updateRevealMonitors()
@@ -2611,6 +2620,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         revealMonitors.forEach(NSEvent.removeMonitor)
         systemStatus.setActive(false)
         menuBarIcons.setActive(false)
+        menuBarTuck.stop()
         lyrics.stop()
     }
 

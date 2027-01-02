@@ -1,6 +1,7 @@
 import AppKit
 
-/// How the collapsed bar gives way to the menu bar icons. Every icon here is made up.
+/// How the collapsed bar gives way to the menu bar icons, and how icons are tucked away. Every icon here is
+/// made up, and nothing touches the real menu bar.
 @main
 enum MenuBarCheck {
     @MainActor
@@ -8,6 +9,10 @@ enum MenuBarCheck {
         fit()
         reading()
         try await panel()
+        spots()
+        menus()
+        await tucking()
+        await placing()
         print("Menu bar checks passed")
     }
 
@@ -60,7 +65,7 @@ enum MenuBarCheck {
         precondition(first([icon(935), icon(973)], after: 200) == 935, "the first one decides")
         precondition(first([icon(640), icon(1000)], after: 300) == 1000, "what is left of the notch does not")
         precondition(first([icon(900, height: 400), icon(920, y: 700), CGRect(x: -3000, y: 0, width: 4200, height: 33)], after: 400) == nil,
-                     "neither do panels, windows lower down, or an item wider than the display")
+                     "neither do panels, windows lower down, or the line that tucks icons away")
         let beside = CGRect(x: 1512, y: -98, width: 1920, height: 1080)
         precondition(first([icon(2600, y: -98)], after: 500) == nil, "icons on another display leave this one alone")
         precondition(icons.firstIcon(on: beside, rightOf: beside.midX) == 2600, "and count on their own")
@@ -172,5 +177,157 @@ enum MenuBarCheck {
         await expect(false, "and nothing is read")
         precondition(!NotchController(defaults: defaults).avoidsMenuBarIcons, "which is remembered")
         controller.devServers.show(to: nil)
+    }
+
+    // MARK: Tucking away
+
+    private static func spots() {
+        // Measured on a 1512-point display: the first icon seen starts at 935. Those left and right of that edge
+        // are saved as 585 and 547.
+        let spots = MenuBarTuck.spots(icons: [icon(973, width: 128), icon(935), icon(1101), icon(1139), icon(1200)], display: display)
+        precondition(spots == [569, 531, 403, 365], "left of the first icon seen, and then past one icon after the other, not \(spots)")
+        precondition(MenuBarTuck.spots(icons: [], display: display) == [250], "with no icon to go by it is near the right end")
+        let second = CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+        precondition(MenuBarTuck.spots(icons: [icon(3000)], display: second) == [424], "counted from that display's right end")
+    }
+
+    private static func menus() {
+        func isOpen(_ key: CGWindowLevelKey, _ bounds: CGRect, pid: pid_t = 7) -> Bool {
+            MenuBarTuck.isMenuOpen(in: [.init(ownerPID: pid, layer: Int(CGWindowLevelForKey(key)), bounds: bounds)], displays: [display], ownPID: 1)
+        }
+        let below = CGRect(x: 1000, y: 36, width: 300, height: 400)
+        precondition(isOpen(.popUpMenuWindow, below) && isOpen(.popUpMenuWindow, below, pid: 1), "a menu is open, whoever's it is")
+        precondition(isOpen(.statusWindow, below), "so is the panel under an icon")
+        precondition(!isOpen(.statusWindow, below, pid: 1), "but not Boughmate's own")
+        precondition(!isOpen(.statusWindow, icon(900)) && !isOpen(.normalWindow, below) && !isOpen(.statusWindow, below.offsetBy(dx: 0, dy: 300)),
+                     "nor an icon, a window, or a panel elsewhere")
+    }
+
+    /// A menu bar that only keeps notes.
+    @MainActor
+    private final class FakeBar {
+        var added: [CGFloat?] = [], isThere = false, isTucked = false, explained = 0
+        var hasPlace = false, isBusy = false, seenFrom: CGFloat = .infinity
+        var line = icon(900, width: 24), arrow = icon(924)
+
+        var bar: MenuBarTuck.Bar {
+            MenuBarTuck.Bar(
+                add: { [self] in
+                    precondition(!isThere, "the two are never added twice")
+                    added.append($0)
+                    isThere = true
+                    hasPlace = true
+                },
+                remove: { [self] in (isThere, isTucked) = (false, false) },
+                draw: { [self] in isTucked = $0 }, hasPlace: { [self] in hasPlace }, spots: { [569, 531, 403] },
+                frames: { [self] in isThere ? (arrow, line) : nil },
+                isSeen: { [self] in (added.last ?? nil).map { $0 <= seenFrom } ?? true },
+                isBusy: { [self] in isBusy }, explain: { [self] in explained += 1 })
+        }
+    }
+
+    @MainActor
+    private static func wait(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    @MainActor
+    private static func tucking() async {
+        MenuBarTuck.showTime = .milliseconds(200)
+        MenuBarTuck.busyPause = .milliseconds(20)
+        MenuBarTuck.layoutTime = .milliseconds(20)
+        let suite = "Boughmate.check." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let bar = FakeBar()
+        func launch() -> MenuBarTuck {
+            let tuck = NotchController(defaults: defaults).menuBarTuck
+            tuck.start(on: bar.bar)
+            return tuck
+        }
+        var tuck = launch()
+        tuck.click()
+        precondition(tuck.state == .off && !bar.isThere && bar.explained == 0, "it is off at first, and adds nothing")
+
+        var changes = 0
+        tuck.onChange = { changes += 1 }
+        tuck.setOn(true)
+        precondition(bar.added == [569] && !bar.isTucked && changes == 1, "turning it on adds the two and hides nothing")
+        try? await Task.sleep(for: .milliseconds(400))
+        precondition(tuck.state == .arranging && !bar.isTucked, "however long someone takes to arrange the icons")
+        tuck.stop()
+        tuck = launch()
+        try? await Task.sleep(for: .milliseconds(400))
+        precondition(tuck.state == .arranging && !bar.isTucked && bar.added.last! == nil, "also after a relaunch, where the two stood before")
+
+        // The line dragged to the wrong side.
+        swap(&bar.line, &bar.arrow)
+        tuck.click()
+        precondition(!bar.isTucked && tuck.isOutOfOrder && bar.explained == 1, "with the line right of the arrow nothing is tucked, and a hint says why")
+        swap(&bar.line, &bar.arrow)
+        tuck.click()
+        precondition(bar.isTucked && !tuck.isOutOfOrder && bar.explained == 1, "on the left it works, and the hint goes")
+        try? await Task.sleep(for: .milliseconds(400))
+        precondition(bar.isTucked, "tucked icons stay tucked")
+
+        bar.isBusy = true
+        tuck.click()
+        precondition(tuck.state == .shown && !bar.isTucked, "another click shows them")
+        try? await Task.sleep(for: .milliseconds(400))
+        precondition(!bar.isTucked, "they stay while the pointer is in the menu bar or a menu is open")
+        bar.isBusy = false
+        await wait { bar.isTucked }
+        precondition(tuck.state == .tucked && bar.isTucked, "and tuck themselves away afterwards")
+
+        tuck.stop()
+        precondition(!bar.isThere && !bar.isTucked, "quitting takes the two away and puts everything back")
+        tuck = launch()
+        precondition(tuck.state == .tucked && !bar.isTucked, "after a relaunch the order is looked at first")
+        await wait { bar.isTucked }
+        precondition(bar.isTucked && bar.explained == 1, "then they are tucked as before")
+        tuck.click()
+        tuck.click()
+        precondition(tuck.state == .tucked && bar.isTucked, "a click while they show tucks them at once")
+        tuck.click()
+        tuck.stop()
+        tuck = launch()
+        precondition(tuck.state == .shown && !bar.isTucked, "shown is remembered too")
+        await wait { bar.isTucked }
+        precondition(bar.isTucked, "and still ends")
+
+        // Dragged to the wrong side while they show.
+        tuck.click()
+        swap(&bar.line, &bar.arrow)
+        await wait { tuck.state == .arranging }
+        precondition(tuck.state == .arranging && !bar.isTucked && tuck.isOutOfOrder && bar.explained == 1, "nor do they tuck themselves away then")
+        swap(&bar.line, &bar.arrow)
+        tuck.click()
+        precondition(bar.isTucked)
+
+        tuck.setOn(false)
+        precondition(tuck.state == .off && !bar.isThere && !bar.isTucked && !tuck.isOutOfOrder, "turning it off leaves nothing behind")
+        let added = bar.added.count
+        tuck = launch()
+        precondition(tuck.state == .off && bar.added.count == added, "nor after a relaunch")
+        tuck.setOn(true)
+        precondition(bar.added.last! == nil && tuck.state == .arranging && !bar.isTucked, "turned on again, the two are where they were and hide nothing")
+        tuck.stop()
+    }
+
+    @MainActor
+    private static func placing() async {
+        let suite = "Boughmate.check." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for (seenFrom, expected) in [(569, [569]), (540, [569, 531]), (0, [569, 531, 403])] as [(CGFloat, [CGFloat])] {
+            let bar = FakeBar(), tuck = MenuBarTuck(defaults: defaults)
+            var changes = 0
+            bar.seenFrom = seenFrom
+            tuck.onChange = { changes += 1 }
+            tuck.start(on: bar.bar)
+            tuck.setOn(true)
+            try? await Task.sleep(for: .milliseconds(150))
+            precondition(bar.added == expected && bar.isThere, "the two move right until they are seen, not \(bar.added)")
+            precondition(changes == expected.count, "and the collapsed bar hears of each move")
+            tuck.setOn(false)
+        }
     }
 }

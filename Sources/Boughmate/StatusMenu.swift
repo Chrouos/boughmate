@@ -28,6 +28,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let keepAwake = menu.addItem(withTitle: language.text("保持喚醒"), action: nil, keyEquivalent: "")
         keepAwake.submenu = keepAwakeMenu(controller.keepAwake, language: language)
         keepAwake.state = controller.keepAwake.isOn ? .on : .off
+        // The arrow can be behind the notch itself when the menu bar is full.
+        let tuck = controller.menuBarTuck
+        if tuck.state != .off {
+            menu.addItem(ActionItem(language.text(tuck.state == .tucked ? "顯示收起的圖示" : "收起選單列圖示"), run: tuck.click))
+        }
         menu.addItem(.separator())
         menu.addItem(ActionItem(language.text("打開 Boughmate")) { [unowned controller] in controller.showReport() })
         menu.addItem(ActionItem(language.text("設定⋯"), key: ",") { [unowned controller] in controller.showSettings() })

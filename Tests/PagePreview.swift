@@ -813,6 +813,9 @@ enum PagePreview {
         controller.menuBarIcons.read = { [CGRect(x: bounds.midX + 140, y: bounds.minY, width: 38, height: 33)] }
         controller.panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         controller.compactDiscEnabled = false
+        // Only the app gives the tuck a menu bar, so this finds no line left of the arrow and shows the hint.
+        controller.menuBarTuck.setOn(true)
+        controller.menuBarTuck.click()
         for language in SettingsLanguage.allCases {
             controller.settingsLanguage = language
             try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 1500),

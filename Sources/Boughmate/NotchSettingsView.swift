@@ -619,6 +619,7 @@ struct NotchSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            MenuBarTuckSettings(tuck: controller.menuBarTuck, language: controller.settingsLanguage)
         }
 
         Section(tr("互動")) {
@@ -955,6 +956,30 @@ struct NotchSettingsView: View {
             .monospacedDigit()
             .foregroundStyle(.secondary)
             .frame(minWidth: 56, alignment: .trailing)
+    }
+}
+
+/// It observes the tuck itself, so a hint shows as soon as a click finds the line in the wrong place.
+private struct MenuBarTuckSettings: View {
+    @ObservedObject var tuck: MenuBarTuck
+    let language: SettingsLanguage
+
+    var body: some View {
+        let title = language.text("收納選單列圖示")
+        Toggle(isOn: Binding(get: { tuck.state != .off }, set: tuck.setOn)) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                Text(language.text("在選單列加上一條線和一個箭頭。按住 ⌘ 把不常用的圖示拖到線的左邊，點箭頭就會收起來，再點一次會顯示一下。線右邊的圖示一直都在。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityLabel(title)
+        if tuck.isOutOfOrder {
+            Text(language.text(MenuBarTuck.outOfOrderText))
+                .font(.caption)
+                .foregroundStyle(.red)
+        }
     }
 }
 
