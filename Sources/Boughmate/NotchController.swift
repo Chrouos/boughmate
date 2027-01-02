@@ -800,7 +800,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var codexUsageUpdatedAt: Date? {
         // A new reading can add or drop a pace line, which changes the AI usage page's height.
         didSet {
-            if isExpanded, selectedTab == .aiUsage { positionPanel() }
+            fitAIUsagePage()
             scheduleQuotaResets()
             updateUsageGlow()
         }
@@ -977,12 +977,29 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// The AI usage page grows with its pace lines and history, so the panel follows it while it is open.
+    private func fitAIUsagePage() {
+        guard isExpanded, selectedTab == .aiUsage, aiUsagePageHeight != currentAIUsagePageHeight else { return }
+        positionPanel(duration: tabTransitionDuration, timing: .easeInEaseOut)
+    }
+
+    private var aiUsagePageHeight: CGFloat = 0
+    private var currentAIUsagePageHeight: CGFloat {
+        let paceCards = NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
+                                                   claude: claudeUsage, now: .now)
+        return NotchAIUsageView.contentHeight(
+            paceCards: paceCards,
+            shortCards: NotchAIUsageView.shortCards([codexSnapshot?.windows ?? [], claudeUsage?.windows ?? []],
+                                                    paceCards: paceCards),
+            showsHistory: usageHistorySummary != nil)
+    }
+
     // MARK: Claude Code usage
 
     /// The last limits Claude Code reported, shared by AI Usage and the Home card.
     @Published private(set) var claudeUsage: ClaudeUsage.Snapshot? {
         didSet {
-            if isExpanded, selectedTab == .aiUsage { positionPanel() }
+            fitAIUsagePage()
             scheduleQuotaResets()
             updateUsageGlow()
         }
@@ -1080,7 +1097,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var claudeUsageFile = ClaudeUsage.file
 
     func reloadClaudeUsage() {
-        claudeUsage = try? ClaudeUsage.load(from: claudeUsageFile)
+        let saved = try? ClaudeUsage.load(from: claudeUsageFile)
+        if saved != claudeUsage { claudeUsage = saved }
     }
 
     /// Where the agents' logs are; the checks and screenshots point it at samples.
@@ -1096,9 +1114,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     @Published private(set) var usageHistorySummary: UsageHistorySummary? {
-        didSet {
-            if (oldValue == nil) != (usageHistorySummary == nil), isExpanded, selectedTab == .aiUsage { positionPanel() }
-        }
+        didSet { fitAIUsagePage() }
     }
     @Published private(set) var usageHistoryDays: [String: UsageHistory.Day] = [:]
     var readsUsageHistory: Bool { usageHistoryEnabled && isPanelInSight }
@@ -3021,13 +3037,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             pageHeight = NotchMirrorView.contentHeight
         case .aiUsage:
             pageWidth = 488
-            let paceCards = NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
-                                                       claude: claudeUsage, now: .now)
-            pageHeight = NotchAIUsageView.contentHeight(
-                paceCards: paceCards,
-                shortCards: NotchAIUsageView.shortCards([codexSnapshot?.windows ?? [], claudeUsage?.windows ?? []],
-                                                        paceCards: paceCards),
-                showsHistory: usageHistorySummary != nil)
+            pageHeight = currentAIUsagePageHeight
+            aiUsagePageHeight = pageHeight
         case .agents:
             pageWidth = NotchQuestView.width
             let openWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))
