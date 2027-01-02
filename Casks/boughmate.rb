@@ -1,6 +1,6 @@
 cask "boughmate" do
-  version "0.7.0-preview.1"
-  sha256 "cd77fbc86c82bd5407ccfcf4804d43ea32ac2a20bcc9f1ce7529c964f2d63cd6"
+  version "0.8.0-preview.1"
+  sha256 "9eba4a561c4dfc1c489ee708b50a85d8f44027356525a0dd509cffbfa57e27c0"
 
   url "https://github.com/Chrouos/boughmate/releases/download/v#{version}/Boughmate-#{version}-macOS-arm64.zip"
   name "Boughmate"
