@@ -554,6 +554,7 @@ enum DevServersCheck {
         let controller = NotchController(defaults: defaults)
         controller.motion = .off
         controller.hidesInFullScreen = false
+        controller.menuBarIcons.read = { [] }
         let scanner = Scanner()
         controller.devServers.scan = { scanner.scan() }
         func expect(_ scans: Bool, _ name: String) async {

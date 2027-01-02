@@ -715,3 +715,7 @@
 "讓 %@ 繼續執行" = "Keep %@ running";
 "確定停止 %@" = "Confirm stopping %@";
 "Agent 還在工作，確定停止 %@" = "Agent still working, confirm stopping %@";
+"選單列圖示" = "Menu Bar Icons";
+"避開選單列圖示" = "Make Room for Menu Bar Icons";
+"收合時讓出右側的圖示：先把寵物移到左側，還是放不下再縮窄瀏海。" = "While collapsed, the notch leaves the icons on its right uncovered. The pet moves to the left first. If that is not enough, the notch gets narrower.";
+"右側的圖示較多，收合寬度暫時縮為 %@，你設定的是 %@。" = "The icons on the right need room, so the collapsed width is %@ for now. You set %@.";

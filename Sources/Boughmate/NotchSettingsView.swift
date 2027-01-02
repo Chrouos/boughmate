@@ -545,7 +545,7 @@ struct NotchSettingsView: View {
             Section(controller.compactContent == .none ? tr("收合尺寸") : tr("音樂收合尺寸")) {
                 compactSizePreview
                 LabeledContent(tr("寬度")) {
-                    let width = controller.compactContent == .none ? controller.collapsedWidth :
+                    let width = controller.compactContent == .none ? controller.fullCollapsedWidth :
                         controller.configuredMusicPreviewWidth
                     HStack {
                         Slider(value: $controller.widthAdjustment, in: NotchController.widthRange, step: 1)
@@ -606,6 +606,18 @@ struct NotchSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            }
+        }
+
+        Section(tr("選單列圖示")) {
+            captionedToggle(tr("避開選單列圖示"),
+                            tr("收合時讓出右側的圖示：先把寵物移到左側，還是放不下再縮窄瀏海。"),
+                            isOn: $controller.avoidsMenuBarIcons)
+            if controller.collapsedWidth < controller.fullCollapsedWidth {
+                Text(controller.settingsLanguage.format("右側的圖示較多，收合寬度暫時縮為 %@，你設定的是 %@。",
+                                                        points(controller.collapsedWidth), points(controller.fullCollapsedWidth)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
 
@@ -882,7 +894,7 @@ struct NotchSettingsView: View {
         let border = RoundedRectangle(cornerRadius: 10)
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8)
         let showsMusic = controller.compactContent != .none
-        let width = showsMusic ? controller.configuredMusicPreviewWidth : controller.collapsedWidth
+        let width = showsMusic ? controller.configuredMusicPreviewWidth : controller.fullCollapsedWidth
         let inset = controller.cameraInset
         let music = controller.configuredMusicLayout
         let height = showsMusic ? music.height(controller.thickness) : inset + controller.thickness

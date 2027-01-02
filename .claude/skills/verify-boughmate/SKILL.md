@@ -23,7 +23,7 @@ $V launch --display builtin \
 ```
 
 - `build` 以 `BOUGHMATE_BUILD_DIR=.build/verify`、`BOUGHMATE_BUNDLE_ID=io.github.chrouos.boughmate.verify` 呼叫 `run.sh --build-only`，再編譯 `bin/ax.swift` 成 `.build/verify/ax`。Bundle ID 決定 `UserDefaults` 網域，所以不會讀寫使用者的 `io.github.chrouos.boughmate.source`。
-- `launch` 先清空 `io.github.chrouos.boughmate.verify`，再寫入固定值：略過首次引導、關閉會議提醒、關閉寵物、關閉自動隱藏、介面語言 `zh-TW`、四種提示音都設為 `none`。
+- `launch` 先清空 `io.github.chrouos.boughmate.verify`，再寫入固定值：略過首次引導、關閉會議提醒、關閉寵物、關閉自動隱藏、關閉避開選單列圖示、介面語言 `zh-TW`、四種提示音都設為 `none`。
   - `--display builtin|external|<UUID>` 寫入 `notch.preferredDisplayID`。`builtin` 是有瀏海（`notch>0`）的螢幕，`external` 是沒有瀏海的螢幕。
   - `--language en|ja|zh-TW` 改介面語言，標籤也會跟著換。功能地圖的標籤以 `zh-TW` 為準。
   - `--pref <key> <-bool|-int|-float|-string|-array> <值…>` 可重複，啟動前寫入。App 啟動後會快取偏好，執行中改 `defaults` 不會生效，要改就 `stop` 再 `launch`。

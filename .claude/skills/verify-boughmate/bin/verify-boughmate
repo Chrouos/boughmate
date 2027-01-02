@@ -97,6 +97,7 @@ cmd_launch() {
     defaults write "$domain" calendar.meetingReminder -bool false
     defaults write "$domain" pet.enabled -bool false
     defaults write "$domain" notch.autoHide -bool false
+    defaults write "$domain" notch.avoidsMenuBarIcons -bool false
     defaults write "$domain" notch.settingsLanguage -string "$language"
     for event in approval reply timer meeting; do
         defaults write "$domain" "notifications.sound.$event" -string none
