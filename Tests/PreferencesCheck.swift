@@ -77,6 +77,14 @@ enum PreferencesCheck {
         precondition(fallback.selectedTab == .home)
         precondition(fallback.compactContent == .automatic && fallback.compactDiscEnabled &&
                      fallback.compactAgentsEnabled && fallback.compactKeepAwakeEnabled, "every icon left of the bar starts on")
+        precondition(fallback.compactDevServers == .standard, "servers count as forgotten after half an hour at first")
+        for reminder in DevServerReminder.allCases {
+            fallback.compactDevServers = reminder
+            let saved = NotchController(defaults: defaults)
+            precondition(saved.compactDevServers == reminder && saved.devServers.reminder == reminder, "\(reminder) is saved")
+        }
+        defaults.set("unknown", forKey: "notch.compactDevServers")
+        precondition(NotchController(defaults: defaults).compactDevServers == .standard)
         precondition(fallback.compactMusicPreview == .title)
         defaults.set("lyrics", forKey: "notch.compactMusicPreview")
         precondition(fallback.compactStatusMetrics == [.cpu, .memory, .battery, .thermal])

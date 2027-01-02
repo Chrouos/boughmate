@@ -14,6 +14,7 @@ enum HomeDragCheck {
         defaults.set(true, forKey: "onboarding.completed")
         NSApplication.shared.setActivationPolicy(.accessory)
         let controller = NotchController(defaults: defaults)
+        controller.devServers.scan = { [] }
         controller.homeLayout = HomeLayout(cards: [.init(kind: .cpu, column: 0, row: 0, width: 2, height: 1)])
         controller.isEditingHome = true
 

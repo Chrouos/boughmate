@@ -393,6 +393,15 @@ enum PagePreview {
         controller.shelf.add(try sampleShelfFiles(in: scratch.appendingPathComponent("collapsed")))
         guard controller.showsCompactShelf else { print("FAIL tray missing"); exit(1) }
         try await shoot("collapsed-shelf-\(display).png")
+        // Two servers that agents forgot, left of everything else.
+        controller.keepAwake.turnOn(for: 3600)
+        defer { controller.keepAwake.turnOff() }
+        controller.devServers.scan = { [server(1, "landing-page", "vite", [4199], 51, .agent(.claude, .ended)),
+                                        server(2, "design-kit", "storybook", [6006], 3, .agent(.claude, .idle(since: .now - 3900)))] }
+        controller.devServers.show(to: .page)
+        for _ in 0..<100 where !controller.showsCompactDevServers { try await Task.sleep(for: .milliseconds(20)) }
+        guard controller.showsCompactDevServers else { print("FAIL dev servers circle missing"); exit(1) }
+        try await shoot("collapsed-servers-\(display).png")
         controller.compactContent = .none
         controller.thickness = 12
         try await shoot("collapsed-shelf-thin-\(display).png")
@@ -601,6 +610,7 @@ enum PagePreview {
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         // Fans whatever Mac draws this, set by a stand-in so no password is asked for.
         let controller = NotchController(defaults: defaults, fanControl: FanControl(hasFans: true, launch: { _, _ in .failed }))
+        controller.devServers.scan = { [] }
         controller.motion = .off
         controller.petEnabled = false
         controller.autoHide = false
@@ -645,6 +655,13 @@ enum PagePreview {
         ])
     }
 
+    private static func server(_ number: pid_t, _ project: String, _ tool: String, _ ports: [UInt16], _ hours: Double,
+                               _ owner: DevServer.Owner) -> DevServer {
+        // No process has a pid this high, so stopping a sample reaches nothing.
+        DevServer(id: .init(pid: 10_000_000 + number, started: .now - hours * 3600), project: project,
+                  folder: "/Users/me/Documents/" + project, tool: tool, ports: ports, owner: owner, session: nil)
+    }
+
     /// The dev servers page: every state of an agent, several ports and what stopping looks like, in every
     /// language and from narrow to wide, then more rows than fit, and none.
     @MainActor
@@ -652,11 +669,6 @@ enum PagePreview {
         let (controller, cleanUp) = makeController()
         defer { cleanUp() }
         let model = controller.devServers
-        func server(_ number: pid_t, _ project: String, _ tool: String, _ ports: [UInt16], _ hours: Double, _ owner: DevServer.Owner) -> DevServer {
-            // No process has a pid this high, so stopping a sample reaches nothing.
-            DevServer(id: .init(pid: 10_000_000 + number, started: .now - hours * 3600), project: project,
-                      folder: "/Users/me/Documents/" + project, tool: tool, ports: ports, owner: owner, session: nil)
-        }
         func since(_ minutes: Double) -> DevServer.Owner { .agent(.claude, .idle(since: .now - minutes * 60)) }
         let forgotten = server(1, "landing-page", "vite", [4199], 51.3, .agent(.claude, .ended))
         let idle = server(9, "design-kit", "storybook", [6006], 3.2, since(65))
@@ -667,8 +679,8 @@ enum PagePreview {
         let several = [forgotten, busy, codex, mine, server(7, "docs", "astro", [4000], 5, .person), server(8, "blog", "hugo", [1313], 9, .person)]
         func draw(_ servers: [DevServer], _ name: String, width: CGFloat = NotchDevServersView.width) async throws {
             model.scan = { servers }
-            model.setActive(false)
-            model.setActive(true)
+            model.show(to: nil)
+            model.show(to: .page)
             for _ in 0..<100 where model.servers != servers { try await Task.sleep(for: .milliseconds(20)) }
             try await snapshot(name, servers, width)
         }
@@ -706,7 +718,34 @@ enum PagePreview {
         try await snapshot("refused", [many, hidden])
         controller.backgroundTheme = .snow
         try await draw([forgotten, idle, busy], "snow")
-        model.setActive(false)
+        controller.backgroundTheme = .classic
+        // An agent that only just stopped is not forgotten yet, so its mark is not yellow.
+        try await draw([forgotten, server(11, "design-kit", "storybook", [6006], 3.2, since(12)), busy], "just-idle")
+
+        // The circle from the thinnest bar to the thickest, with few and many.
+        let circles = VStack(spacing: 8) {
+            ForEach([1, 4, 12, 28], id: \.self) { count in
+                let counted = DevServers()
+                HStack(spacing: 10) {
+                    ForEach([12, 16, 20, 24, 28, 32, 40, 60] as [CGFloat], id: \.self) {
+                        CompactDevServersButton(devServers: counted, language: .traditionalChinese, diameter: $0) {}
+                    }
+                }
+                .onAppear {
+                    counted.scan = { (0..<count).map { server(pid_t($0), "site-\($0)", "vite", [3000], 30, .agent(.claude, .ended)) } }
+                    counted.show(to: .circle)
+                }
+            }
+        }
+        try await write(circles, size: CGSize(width: 340, height: 300), to: output.appendingPathComponent("servers-circles.png"))
+        controller.settingsCategory = .notch
+        for language in SettingsLanguage.allCases {
+            controller.settingsLanguage = language
+            try await write(NotchSettingsView(controller: controller), size: CGSize(width: 660, height: 1500),
+                            to: output.appendingPathComponent("servers-settings-\(language.rawValue).png"))
+            print("wrote servers-settings-\(language.rawValue).png")
+        }
+        model.show(to: nil)
     }
 
     /// The collapsed circle from the thinnest bar to the thickest.

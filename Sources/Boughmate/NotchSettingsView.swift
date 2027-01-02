@@ -597,6 +597,16 @@ struct NotchSettingsView: View {
                             isOn: $controller.compactKeepAwakeEnabled)
             captionedToggle(tr("檔案暫存"), tr("暫存區有檔案時顯示托盤，點一下打開，拖曳可一次拿走全部。"),
                             isOn: $controller.compactShelfEnabled)
+            Picker(selection: $controller.compactDevServers) {
+                ForEach(DevServerReminder.allCases, id: \.self) { Text(tr($0.title)).tag($0) }
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("忘了關的伺服器"))
+                    Text(tr("Claude Code 啟動的開發伺服器沒人用時顯示數量，點一下打開列表。要知道閒置多久，需要設定 hook。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
 
         Section(tr("互動")) {

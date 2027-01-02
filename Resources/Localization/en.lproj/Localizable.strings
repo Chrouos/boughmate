@@ -549,6 +549,14 @@
 "送出" = "Send";
 "冒險" = "Quest";
 "%@，打開冒險" = "%@, open Quest";
+"%d 個開發伺服器忘了關，打開列表" = "Dev servers left running: %d, open the list";
+"忘了關的伺服器" = "Forgotten Servers";
+"Claude Code 啟動的開發伺服器沒人用時顯示數量，點一下打開列表。要知道閒置多久，需要設定 hook。" = "Shows how many dev servers Claude Code left running. Click to open the list. Idle time is known only once its hooks are set up.";
+"不顯示" = "Don't Show";
+"Agent 結束後" = "After the Agent Ends";
+"閒置 10 分鐘" = "Idle for 10 Minutes";
+"閒置 30 分鐘" = "Idle for 30 Minutes";
+"閒置 1 小時" = "Idle for 1 Hour";
 "Agent 工作時顯示。「收合時顯示」選自動時，整個瀏海演出戰況；選其他內容時，只在左側顯示專案的動物。點一下打開冒險。" = "Shows while agents work. With Collapsed Content on Automatic, the whole notch shows the fight. With anything else, only the project's animal appears on the left. Click to open Quest.";
 "傳訊息給 %@" = "Messaging %@";
 "還有 %d 個 Agent" = "More agents: %d";

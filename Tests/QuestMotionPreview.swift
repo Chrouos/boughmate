@@ -18,6 +18,7 @@ enum QuestMotionPreview {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(true, forKey: "onboarding.completed")
         let controller = NotchController(defaults: defaults)
+        controller.devServers.scan = { [] }
         controller.sounds.isEnabled = false
         controller.readHookState = { _ in .installed }
         controller.refreshHookStates()

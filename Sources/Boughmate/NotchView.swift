@@ -290,6 +290,12 @@ struct NotchView: View {
                 let diameter = controller.compactDiscDiameter
                 // The record comes last so it keeps its place against the bar.
                 HStack(spacing: controller.compactDiscGap) {
+                    // First, so the others keep their places when it comes or goes.
+                    if controller.showsCompactDevServers {
+                        CompactDevServersButton(devServers: controller.devServers, language: language, diameter: diameter) {
+                            controller.open(.devServers)
+                        }
+                    }
                     if controller.showsCompactShelf {
                         CompactShelfButton(shelf: controller.shelf, language: language, diameter: diameter) {
                             controller.open(.shelf)

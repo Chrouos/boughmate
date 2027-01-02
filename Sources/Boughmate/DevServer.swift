@@ -57,6 +57,43 @@ struct DevServer: Identifiable, Equatable, Sendable {
     static func url(port: UInt16) -> URL { URL(string: "http://localhost:\(port)")! }
 }
 
+/// Which of the servers that agents started count as forgotten, for the circle left of the collapsed bar.
+/// The raw values are saved.
+enum DevServerReminder: String, CaseIterable, Sendable {
+    case off, ended, idle10, idle30, idle60
+
+    static let standard = Self.idle30
+
+    var title: String {
+        switch self {
+        case .off: "不顯示"
+        case .ended: "Agent 結束後"
+        case .idle10: "閒置 10 分鐘"
+        case .idle30: "閒置 30 分鐘"
+        case .idle60: "閒置 1 小時"
+        }
+    }
+
+    /// How long an agent may be idle before its servers count, or nil when being idle is no reason.
+    private var idleLimit: TimeInterval? {
+        switch self {
+        case .off, .ended: nil
+        case .idle10: 10 * 60
+        case .idle30: 30 * 60
+        case .idle60: 60 * 60
+        }
+    }
+
+    func counts(_ server: DevServer, now: Date = .now) -> Bool {
+        guard self != .off, case .agent(_, let activity) = server.owner else { return false }
+        switch activity {
+        case .ended: return true
+        case .idle(let since): return idleLimit.map { now.timeIntervalSince(since) >= $0 } ?? false
+        case .working, .unknown: return false
+        }
+    }
+}
+
 /// A live process as the kernel describes it.
 struct RunningProcess: Equatable, Sendable {
     let id: DevServer.ID

@@ -42,6 +42,7 @@ enum DocScreenshots {
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         NSApplication.shared.setActivationPolicy(.accessory)
         let controller = NotchController(defaults: defaults, fanControl: FanControl(hasFans: true))
+        controller.devServers.scan = { [] }
         controller.settingsLanguage = .english
         controller.motion = .off
         controller.petEnabled = false
@@ -137,6 +138,7 @@ enum DocScreenshots {
         defer { defaults.removePersistentDomain(forName: suite) }
         for event in AlertEvent.allCases { defaults.set(AlertSound.none.rawValue, forKey: event.defaultsKey) }
         let controller = NotchController(defaults: defaults)
+        controller.devServers.scan = { [] }
         controller.settingsLanguage = .english
         controller.motion = .off
         controller.petEnabled = false

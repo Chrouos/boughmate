@@ -23,6 +23,7 @@ enum InteractionCheck {
         // Agents at work on this Mac must not reach the checks, nor the checks' notices a running app.
         NotchNotice.agentEvent = Notification.Name("Boughmate.check." + UUID().uuidString)
         let controller = NotchController(defaults: defaults)
+        controller.devServers.scan = { [] }
         // The AI usage page opens below; it must not read this Mac's own logs.
         let noHistory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         controller.usageHistoryStore = UsageHistoryStore(file: noHistory, claudeLogs: [], codexLogs: [])

@@ -16,8 +16,11 @@ enum DevServersCheck {
         turns()
         sessions()
         sizes()
+        reminder()
         try await scanning()
+        try await circle()
         await pageAndPanel()
+        await circleAndPanel()
         try await realServers()
         print("Dev server checks passed")
     }
@@ -281,6 +284,26 @@ enum DevServersCheck {
         precondition(isIdle(), "an end counts also when its beginning was missed")
     }
 
+    // MARK: Which count as forgotten
+
+    private static func reminder() {
+        precondition(DevServerReminder(rawValue: DevServerReminder.standard.rawValue) == .idle30)
+        func idle(_ minutes: Double) -> DevServer.Activity { .idle(since: noon - minutes * 60) }
+        let limits: [(DevServerReminder, Double)] = [(.idle10, 10), (.idle30, 30), (.idle60, 60)]
+        for reminder in DevServerReminder.allCases {
+            func counts(_ owner: DevServer.Owner) -> Bool { reminder.counts(server(1, owner: owner), now: noon) }
+            precondition(counts(.agent(.claude, .ended)) == (reminder != .off), "\(reminder)")
+            for owner in [.agent(.claude, .working), .agent(.claude, .unknown), .agent(.codex, .unknown), .person, .unknown] as [DevServer.Owner] {
+                precondition(!counts(owner), "\(owner) never counts, with \(reminder)")
+            }
+            let limit = limits.first { $0.0 == reminder }?.1
+            precondition(counts(.agent(.claude, idle(7 * 24 * 60))) == (limit != nil), "\(reminder)")
+            if let limit {
+                precondition(counts(.agent(.claude, idle(limit))) && !counts(.agent(.claude, idle(limit - 0.1))), "\(reminder) begins on time")
+            }
+        }
+    }
+
     private static func server(_ pid: pid_t, ports: [UInt16] = [3000], owner: DevServer.Owner = .person, session: String? = nil) -> DevServer {
         // No process has a pid this high, so nothing the checks do to a sample can reach one. The lower its
         // number the newer it is, which is the page's order.
@@ -362,11 +385,11 @@ enum DevServersCheck {
         try await Task.sleep(for: .milliseconds(60))
         precondition(scanner.count == 0 && model.servers == nil, "nothing is scanned before the page is open")
         for _ in 0..<20 {
-            model.setActive(true)
+            model.show(to: .page)
             try await Task.sleep(for: .milliseconds(5))
-            model.setActive(false)
+            model.show(to: nil)
         }
-        model.setActive(true)
+        model.show(to: .page)
         await wait { model.servers != nil && scanner.count > 3 }
         precondition(model.servers == [first, second])
         precondition(scanner.ranAlone && scanner.ranOffMain, "scans run one at a time, off the main thread")
@@ -379,14 +402,14 @@ enum DevServersCheck {
         model.keepRunning(second.id)
         precondition(model.stopPhases.isEmpty)
         model.askToStop(first.id)
-        model.setActive(false)
+        model.show(to: nil)
         precondition(model.stopPhases.isEmpty, "leaving the page takes the question back")
         try await Task.sleep(for: .milliseconds(100))
         let count = scanner.count
         try await Task.sleep(for: .milliseconds(100))
         precondition(scanner.count == count, "a closed page does not scan")
 
-        model.setActive(true)
+        model.show(to: .page)
         model.askToStop(first.id)
         model.stop(first.id)
         guard case .stopping = model.stopPhases[first.id] else { preconditionFailure("stopping shows at once") }
@@ -395,8 +418,76 @@ enum DevServersCheck {
         scanner.show([second])
         await wait { model.servers == [second] }
         precondition(model.servers == [second] && model.stopPhases.isEmpty, "one that ends leaves, with its question")
-        model.setActive(false)
+        model.show(to: nil)
         precondition(scanner.ranAlone, "stopping a server starts no second scan beside the first")
+    }
+
+    /// The circle's own scans, and the count that comes and goes.
+    @MainActor
+    private static func circle() async throws {
+        DevServers.scanInterval = .milliseconds(10)
+        DevServers.circleScanInterval = .seconds(60)
+        DevServers.newsDelay = .milliseconds(20)
+        let scanner = Scanner(), model = DevServers()
+        model.scan = { scanner.scan() }
+        var changes = 0
+        model.onForgottenChange = { changes += 1 }
+        func forgotten() -> [String] { model.forgotten.map(\.project) }
+        let left = server(1, owner: .agent(.claude, .unknown), session: "claude:left"), mine = server(2)
+        let other = server(3, owner: .agent(.claude, .unknown), session: "claude:other"), ended = server(4, owner: .agent(.claude, .ended))
+        scanner.show([left, mine, other])
+
+        model.show(to: .circle)
+        await wait { model.servers != nil }
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(scanner.count == 1, "the circle scans at once, then once a minute")
+        precondition(forgotten().isEmpty && changes == 0, "agents nobody heard from leave nothing forgotten")
+        model.endTurn(of: "claude:left", at: .now - 31 * 60)
+        precondition(forgotten() == ["site-1"] && changes == 1, "one idle for longer than the limit does")
+        model.endTurn(of: "claude:other")
+        precondition(forgotten() == ["site-1"], "one that just became idle does not")
+        scanner.show([left, mine, other, ended])
+        await wait { scanner.count == 2 && forgotten().count == 2 }
+        precondition(scanner.count == 2 && forgotten() == ["site-4", "site-1"] && changes == 1, "the end of a turn brings one more scan, soon")
+        model.reminder = .ended
+        precondition(forgotten() == ["site-4"], "the setting counts again without a scan")
+        model.reminder = .idle30
+        model.setWorking(["claude:left"])
+        precondition(forgotten() == ["site-4"], "a server leaves as soon as its agent works again")
+        scanner.show([left, mine, other])
+        model.endTurn(of: "claude:other")
+        await wait { forgotten().isEmpty }
+        precondition(forgotten().isEmpty && changes == 2, "the last to end takes the circle with it")
+
+        let scans = scanner.count
+        for _ in 0..<5 {
+            model.show(to: nil)
+            model.show(to: .circle)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(scanner.count == scans, "a bar that slides out and in does not scan more often")
+        model.show(to: .page)
+        await wait { scanner.count > scans + 3 }
+        precondition(scanner.count > scans + 3, "the page scans at its own pace")
+        model.show(to: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        let closed = scanner.count
+        model.endTurn(of: "claude:left")
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(scanner.count == closed, "news of a session does not scan for nobody")
+
+        // A server asked to end is followed after the page closes, so the circle does not keep it for a minute.
+        scanner.show([ended])
+        model.show(to: .page)
+        await wait { forgotten() == ["site-4"] }
+        model.askToStop(ended.id)
+        model.stop(ended.id)
+        model.show(to: .circle)
+        scanner.show([])
+        await wait(2) { forgotten().isEmpty }
+        precondition(forgotten().isEmpty, "a server stopped just before leaves the circle soon")
+        model.show(to: nil)
+        precondition(scanner.ranAlone && scanner.ranOffMain, "scans for the circle and the page never overlap")
     }
 
     // MARK: The page
@@ -408,6 +499,7 @@ enum DevServersCheck {
         defer { defaults.removePersistentDomain(forName: suite) }
         let controller = NotchController(defaults: defaults)
         controller.motion = .off
+        controller.compactDevServers = .off
         let scanner = Scanner(), model = controller.devServers
         model.scan = { scanner.scan() }
         precondition(NotchTab.apps.contains(.devServers) && !controller.pinnedApps.contains(.devServers),
@@ -448,7 +540,75 @@ enum DevServersCheck {
             }
         }
         controller.toggle()
-        await expect(false, "a collapsed panel does not scan")
+        await expect(false, "a collapsed panel does not scan when the circle is off")
+    }
+
+    /// When the collapsed bar scans, and that the circle does not move it.
+    @MainActor
+    private static func circleAndPanel() async {
+        DevServers.circleScanInterval = .milliseconds(10)
+        let suite = "Boughmate.check." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = NotchController(defaults: defaults)
+        controller.motion = .off
+        controller.hidesInFullScreen = false
+        let scanner = Scanner()
+        controller.devServers.scan = { scanner.scan() }
+        func expect(_ scans: Bool, _ name: String) async {
+            if !scans { try? await Task.sleep(for: .milliseconds(100)) }
+            let count = scanner.count
+            await wait(scans ? 5 : 0.1) { scanner.count > count + 1 }
+            precondition(scans ? scanner.count > count + 1 : scanner.count == count, name)
+        }
+        controller.compactDevServers = .off
+        await expect(false, "nothing is scanned with the circle off and the page closed")
+        controller.compactDevServers = .idle30
+        await expect(true, "turning it on scans while collapsed")
+        controller.workspaceVisibilityChanged(Notification(name: NotchController.screenLocked))
+        await expect(false, "a locked screen stops it")
+        controller.workspaceVisibilityChanged(Notification(name: NotchController.screenUnlocked))
+        await expect(true, "and unlocking goes on")
+        controller.toggle()
+        await expect(false, "an open panel has no circle to count for")
+        controller.toggle()
+        await expect(true, "a collapsed one has")
+
+        let bare = controller.compactDiscSpace
+        let ended = server(1, owner: .agent(.claude, .ended))
+        scanner.show([ended, server(2)])
+        await wait { controller.showsCompactDevServers }
+        precondition(controller.showsCompactDevServers && controller.compactDiscSpace > bare, "a forgotten server brings the circle")
+        controller.compactDevServers = .off
+        precondition(!controller.showsCompactDevServers && controller.compactDiscSpace == bare, "turning it off gives the space back at once")
+
+        // Whatever the bar shows and however it grows, it stays under the notch. The panel is never shown.
+        if let screen = NSScreen.screens.first {
+            NSApplication.shared.setActivationPolicy(.prohibited)
+            let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+            controller.panel = panel
+            func middle() -> CGFloat {
+                (panel.frame.minX + controller.compactDiscSpace + panel.frame.maxX - controller.petWidth - controller.noticeWidth) / 2
+            }
+            for content in [CompactContent.status, .none, .music, .agents] {
+                controller.compactContent = content
+                let frame = panel.frame, center = middle(), width = controller.collapsedWidth
+                controller.compactDevServers = .ended
+                await wait { controller.showsCompactDevServers }
+                let space = controller.compactDiscSpace
+                precondition(space > 0 && panel.frame.width == frame.width + space, "the circle takes room on the left of \(content)")
+                precondition(middle() == center && controller.collapsedWidth == width && panel.frame.maxY == frame.maxY,
+                             "and leaves the bar where it was, with \(content) on \(screen.localizedName)")
+                controller.compactDevServers = .off
+                precondition(panel.frame == frame, "which is where it stays without the circle")
+            }
+            controller.compactDevServers = .ended
+            controller.autoHide = true
+            controller.updateAutoHide(pointer: NSPoint(x: -10_000, y: -10_000), immediate: true)
+            precondition(controller.isTucked)
+            await expect(false, "a tucked bar does not scan")
+        }
+        controller.devServers.show(to: nil)
     }
 
     // MARK: Real servers
@@ -557,8 +717,9 @@ enum DevServersCheck {
         DevServers.scanInterval = .milliseconds(100)
         DevServers.patience = .milliseconds(600)
         let model = DevServers()
-        model.setActive(true)
-        defer { model.setActive(false) }
+        model.reminder = .ended
+        model.show(to: .page)
+        defer { model.show(to: nil) }
         await wait { model.servers != nil }
         func row(_ child: Child) -> DevServer? { model.servers?.first { $0.id.pid == child.pid } }
 
@@ -571,6 +732,8 @@ enum DevServersCheck {
         try check(row(busy)?.tool == "DevServersCheck" && abs(row(busy)!.id.started.timeIntervalSinceNow) < 60, "with its program and start")
         try check(row(busy)?.folder.hasSuffix("/busy") == true, "and its folder")
         try check(row(forgotten)?.owner == .agent(.claude, .ended), "one whose agent has ended says so")
+        try check(model.forgotten.contains { $0.id.pid == forgotten.pid } && !model.forgotten.contains { [mine.pid, busy.pid, codex.pid].contains($0.id.pid) },
+                  "and is the one of them that counts as forgotten")
         try check(row(codex)?.owner == .agent(.codex, .unknown), "one of Codex without an ancestor does not")
         try check(row(hidden) == nil, "one outside the home folder is not listed")
         try check(!String(describing: model.servers).contains(secret), "nothing else of the arguments or the environment is kept")

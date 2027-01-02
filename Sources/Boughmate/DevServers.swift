@@ -1,10 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// The dev servers on the Dev Servers page, and how far stopping each has come. They are scanned only
-/// while the page is on screen.
+/// The dev servers for their page and for the circle left of the collapsed bar, and how far stopping each
+/// has come. They are scanned only while one of the two is on screen.
 @MainActor
 final class DevServers: ObservableObject {
+    /// Who shows the servers now, which decides how often they are scanned.
+    enum Viewer { case page, circle }
+
     /// A server without one is left alone.
     enum StopPhase: Equatable {
         case confirming
@@ -15,53 +18,73 @@ final class DevServers: ObservableObject {
 
     /// Nil until the first scan has answered.
     @Published private(set) var servers: [DevServer]?
+    /// Those of them that `reminder` counts, as of the last scan or the last news of a session.
+    @Published private(set) var forgotten: [DevServer] = []
     /// What the last scan found, without what was heard of the sessions.
     private var found: [DevServer]?
     private(set) var turns = AgentTurns()
+    var reminder = DevServerReminder.standard {
+        didSet { update() }
+    }
     @Published private(set) var stopPhases: [DevServer.ID: StopPhase] = [:]
     /// Called when the list changes, so the panel can follow its height.
     var onChange: (() -> Void)?
+    /// Called when the first server is forgotten, and when none is any more.
+    var onForgottenChange: (() -> Void)?
     /// The checks and previews hand over lists of their own.
     var scan: @Sendable () -> [DevServer] = { DevServerScan.servers() }
 
     static var scanInterval: Duration = .seconds(3)
+    /// The circle counts in minutes.
+    static var circleScanInterval: Duration = .seconds(60)
+    /// After news of a session: an agent that says goodbye takes a moment to end.
+    static var newsDelay: Duration = .seconds(3)
     /// A server that was asked to end usually does within a second.
     static var stoppingScanInterval: Duration = .milliseconds(400)
     /// How long a server may take to end before the page says that it did not.
     static var patience: Duration = .seconds(5)
 
-    private var isActive = false
+    private var viewer: Viewer?
     private var scanning: Task<Void, Never>?
+    private var lastScan: ContinuousClock.Instant?
+    private var nextScan: ContinuousClock.Instant?
 
-    func setActive(_ active: Bool) {
-        guard active != isActive else { return }
-        isActive = active
-        if active {
-            startScanning()
-        } else {
-            scanning?.cancel()
+    func show(to viewer: Viewer?) {
+        guard viewer != self.viewer else { return }
+        self.viewer = viewer
+        if viewer != .page {
             // A question left open would be one click from stopping a server when the page comes back.
             stopPhases = stopPhases.filter { if case .stopping = $0.value { true } else { false } }
         }
+        switch viewer {
+        case .page: startScanning()
+        // The bar slides in and out often, which is no reason to scan more often.
+        case .circle: startScanning(after: lastScan.map { scanPause - $0.duration(to: .now) } ?? .zero)
+        case nil:
+            scanning?.cancel()
+            nextScan = nil
+        }
     }
 
-    /// Scans now and from then on. It waits for a scan still under way, so two never overlap.
-    private func startScanning() {
+    /// Scans then and from then on. It waits for a scan still under way, so two never overlap.
+    private func startScanning(after delay: Duration = .zero) {
         let previous = scanning
         previous?.cancel()
+        nextScan = .now + delay
         scanning = Task { [weak self] in
             await previous?.value
-            while !Task.isCancelled {
-                guard let pause = await self?.refresh() else { return }
-                try? await Task.sleep(for: pause)
+            while let next = self?.nextScan {
+                try? await Task.sleep(until: next, clock: .continuous)
+                guard !Task.isCancelled else { return }
+                await self?.refresh()
+                guard !Task.isCancelled else { return }
             }
         }
     }
 
-    /// Returns how long to wait before the next scan.
-    private func refresh() async -> Duration {
-        let found = await Task.detached(priority: .userInitiated) { [scan] in scan() }.value
-        guard !Task.isCancelled else { return .zero }
+    private func refresh() async {
+        let found = await Task.detached(priority: viewer == .page ? .userInitiated : .utility) { [scan] in scan() }.value
+        guard !Task.isCancelled else { return }
         var phases = stopPhases.filter { phase in found.contains { $0.id == phase.key } }
         for case (let id, .stopping(let since)) in phases where since.duration(to: .now) >= Self.patience {
             phases[id] = .refused
@@ -69,15 +92,24 @@ final class DevServers: ObservableObject {
         if phases != stopPhases { stopPhases = phases }
         self.found = found
         update()
-        let isStopping = phases.values.contains { if case .stopping = $0 { true } else { false } }
-        return isStopping ? Self.stoppingScanInterval : Self.scanInterval
+        lastScan = .now
+        nextScan = .now + scanPause
+    }
+
+    private var scanPause: Duration {
+        let isStopping = stopPhases.values.contains { if case .stopping = $0 { true } else { false } }
+        return isStopping ? Self.stoppingScanInterval : viewer == .page ? Self.scanInterval : Self.circleScanInterval
     }
 
     private func update() {
         let listed = found.map { DevServer.list($0, turns: turns) }
-        guard listed != servers else { return }
-        servers = listed
-        onChange?()
+        let counted = (listed ?? []).filter { reminder.counts($0) }, hadNone = forgotten.isEmpty
+        if counted != forgotten { forgotten = counted }
+        if listed != servers {
+            servers = listed
+            onChange?()
+        }
+        if counted.isEmpty != hadNone { onForgottenChange?() }
     }
 
     // MARK: Sessions
@@ -92,6 +124,7 @@ final class DevServers: ObservableObject {
     func endTurn(of session: String, closes: Bool = false, at date: Date = .now) {
         turns.end(session, closes: closes, at: date, keeping: Set((found ?? []).compactMap(\.session)))
         update()
+        if viewer == .circle, let nextScan, nextScan > .now + Self.newsDelay { startScanning(after: Self.newsDelay) }
     }
 
     // MARK: Stopping
@@ -108,7 +141,7 @@ final class DevServers: ObservableObject {
 
     /// Only a server someone was asked about is stopped.
     func stop(_ id: DevServer.ID) {
-        guard isActive, stopPhases[id] == .confirming else { return }
+        guard viewer == .page, stopPhases[id] == .confirming else { return }
         stopPhases[id] = .stopping(since: .now)
         DevServerScan.requestStop(id)
         startScanning()
@@ -194,8 +227,9 @@ struct NotchDevServersView: View {
                                     .frame(height: Self.headingHeight)
                                     .accessibilityAddTraits(.isHeader)
                                 ForEach(servers) { server in
-                                    DevServerRow(server: server, phase: devServers.stopPhases[server.id], devServers: devServers,
-                                                 language: language, now: max(context.date, .now),
+                                    DevServerRow(server: server, phase: devServers.stopPhases[server.id],
+                                                 isForgotten: devServers.forgotten.contains { $0.id == server.id },
+                                                 devServers: devServers, language: language, now: max(context.date, .now),
                                                  layout: DevServerRowLayout(ports: server.ports.count, pageWidth: geometry.size.width))
                                 }
                             }
@@ -247,6 +281,8 @@ private extension DevServer.Group {
 private struct DevServerRow: View {
     let server: DevServer
     let phase: DevServers.StopPhase?
+    /// The circle counts it.
+    let isForgotten: Bool
     let devServers: DevServers
     let language: SettingsLanguage
     let now: Date
@@ -314,7 +350,7 @@ private struct DevServerRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             if let mark {
-                let tint = activity == .ended ? StatusTone.warning.tint : .white.opacity(0.72)
+                let tint = isForgotten || activity == .ended ? StatusTone.warning.tint : .white.opacity(0.72)
                 Text(mark)
                     .font(.system(size: 10, weight: .semibold).monospacedDigit())
                     .foregroundStyle(tint)
