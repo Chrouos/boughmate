@@ -35,7 +35,7 @@ final class SystemStatus: ObservableObject {
         var isOnBattery: Bool { !isCharging && !isPluggedIn }
     }
 
-    struct Disk: Equatable {
+    struct Disk: Equatable, Sendable {
         let free: UInt64
         let total: UInt64
 
@@ -85,7 +85,7 @@ final class SystemStatus: ObservableObject {
         let memory: Memory?
         let battery: Battery?
         let thermal: ProcessInfo.ThermalState
-        let disk: Disk?
+        var disk: Disk?
         let network: NetworkRate?
         /// Empty on a Mac without fans, and while nothing on screen shows them.
         var fans: [Fan] = []
@@ -121,6 +121,7 @@ final class SystemStatus: ObservableObject {
     /// one reading serves many samples.
     private static let diskLifetime: Duration = .seconds(30)
     private var lastDisk: (reading: Disk?, readAt: ContinuousClock.Instant)?
+    private var diskTask: Task<Void, Never>?
     private var includesStorageAndNetwork = false
     private var showsTrends = false
     private var includesFans = false
@@ -132,6 +133,7 @@ final class SystemStatus: ObservableObject {
     deinit {
         sampling?.cancel()
         sensorTask?.cancel()
+        diskTask?.cancel()
     }
 
     func setActive(_ active: Bool, includesStorageAndNetwork: Bool = false, showsTrends: Bool = false,
@@ -258,14 +260,26 @@ final class SystemStatus: ObservableObject {
         return Memory(used: min(total, usedPages * UInt64(vm_kernel_page_size)), total: total)
     }
 
+    /// The latest reading, which an old one starts a new reading of. Like the sensors, the disk
+    /// answers off the main thread and is added to the sample then.
     private func currentDisk() -> Disk? {
         if let lastDisk, lastDisk.readAt + Self.diskLifetime > .now { return lastDisk.reading }
-        let reading = Self.readDisk()
-        lastDisk = (reading, .now)
-        return reading
+        if diskTask == nil {
+            diskTask = Task { [weak self] in
+                let reading = await Task.detached { Self.readDisk() }.value
+                guard let self else { return }
+                self.diskTask = nil
+                self.lastDisk = (reading, .now)
+                guard self.includesStorageAndNetwork, var next = self.snapshot, next.disk != reading else { return }
+                next.disk = reading
+                self.history[self.history.count - 1] = next
+                self.snapshot = next
+            }
+        }
+        return lastDisk?.reading
     }
 
-    private static func readDisk() -> Disk? {
+    private nonisolated static func readDisk() -> Disk? {
         // "Available for important usage" counts purgeable space, matching what Finder reports;
         // the raw free size leaves it out and can raise a low-space warning on a roomy disk.
         let home = FileManager.default.homeDirectoryForCurrentUser

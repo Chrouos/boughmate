@@ -152,6 +152,8 @@ enum InteractionCheck {
               controller.systemStatus.snapshot != nil, "pausing restores the compact status summary")
         controller.setCompactStatusMetric(.disk, enabled: true)
         controller.setCompactStatusMetric(.network, enabled: true)
+        // The disk answers after the sample, off the main thread.
+        for _ in 0..<50 where controller.systemStatus.snapshot?.disk == nil { try? await Task.sleep(for: .milliseconds(20)) }
         check(panel.frame.width >= summaryFrame.width && controller.systemStatus.snapshot?.disk != nil,
               "adding disk and network fits the additional metrics and starts detailed sampling")
         controller.setCompactStatusMetric(.disk, enabled: false)

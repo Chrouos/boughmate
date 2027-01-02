@@ -155,6 +155,9 @@ enum StatusCheck {
         precondition(status.snapshot?.cpu == nil && status.history.count == 1 && status.history[0].cpu == nil
                      && status.snapshot?.network == nil,
                      "the usage from before a pause is not shown, or added to the trend, after resuming")
+        // The disk answers after the sample, off the main thread.
+        let opened = ContinuousClock.now
+        while status.snapshot?.disk == nil, opened.duration(to: .now) < .seconds(1) { try await Task.sleep(for: .milliseconds(20)) }
         guard let disk = status.snapshot?.disk else { fatalError("Missing disk capacity") }
         precondition(disk.total > 0 && disk.free <= disk.total)
         // macOS may repeat its CPU counts for up to a second. The reading still comes before the usual two.
