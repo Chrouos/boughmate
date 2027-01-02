@@ -5,7 +5,8 @@ import SwiftUI
 /// layout changes: text fit, clipping and overlap. Not part of the default checks.
 /// Run with `bash Tests/run.sh PagePreview`; set BOUGHMATE_PREVIEW_DIR to choose the output folder.
 /// docs/images/approval-card.png and approval-card-en.png are copies of its card-script-zh-TW.png and
-/// card-script-en.png, which `BOUGHMATE_PREVIEW_ONLY=approval` draws alone.
+/// card-script-en.png, which `BOUGHMATE_PREVIEW_ONLY=approval` draws alone. docs/images/menu-bar-room.png is a
+/// copy of its menubar-guide.png, drawn by `BOUGHMATE_PREVIEW_ONLY=menubar`.
 @main
 enum PagePreview {
     @MainActor

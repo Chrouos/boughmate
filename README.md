@@ -105,6 +105,7 @@ Boughmate works with Codex and Claude Code. Follow the [setup guide](docs/module
 | [Status](docs/module/status.md) | Check CPU, memory, disk, network, battery, and heat, and set the fan speed on Macs with fans |
 | [Timer](docs/module/timer.md) | Run countdowns and focus sessions, or keep the Mac awake for a while |
 | [Shelf](docs/module/shelf.md) | Drop files on the notch, then drag them somewhere else |
+| [Menu bar icons](docs/module/menu-bar.md) | Keep the notch clear of your icons, and tuck away the ones you rarely need |
 | [Mirror](docs/module/mirror.md) | Check how you look before a call |
 | Calendar | Get a reminder for the next event, and join the meeting |
 | [Pixel pet](docs/module/en/pet.md) | Let it carry your notifications, or draw your own |
