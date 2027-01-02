@@ -35,7 +35,7 @@ final class SystemStatus: ObservableObject {
         var isOnBattery: Bool { !isCharging && !isPluggedIn }
     }
 
-    struct Disk: Equatable {
+    struct Disk: Equatable, Sendable {
         let free: UInt64
         let total: UInt64
 
@@ -85,12 +85,28 @@ final class SystemStatus: ObservableObject {
         let memory: Memory?
         let battery: Battery?
         let thermal: ProcessInfo.ThermalState
-        let disk: Disk?
+        var disk: Disk?
         let network: NetworkRate?
         /// Empty on a Mac without fans, and while nothing on screen shows them.
         var fans: [Fan] = []
         /// The processor's, in whole degrees Celsius; nil where it cannot be read or is not shown.
         var temperature: Double? = nil
+    }
+
+    /// What the System Management Controller reads. Asking it takes 10 to 40 ms, long enough to hold
+    /// up a click or drop frames, so samples ask it off the main thread.
+    private struct SensorReading {
+        var fans: [Fan] = []
+        var temperature: Double?
+    }
+
+    private actor Sensors {
+        private lazy var smc = SMC()
+
+        func read(fans: Bool, temperature: Bool) -> SensorReading {
+            SensorReading(fans: fans ? smc?.fans() ?? [] : [],
+                          temperature: temperature ? smc?.processorTemperature()?.rounded() : nil)
+        }
     }
 
     @Published private(set) var snapshot: Snapshot?
@@ -105,13 +121,20 @@ final class SystemStatus: ObservableObject {
     /// one reading serves many samples.
     private static let diskLifetime: Duration = .seconds(30)
     private var lastDisk: (reading: Disk?, readAt: ContinuousClock.Instant)?
+    private var diskTask: Task<Void, Never>?
     private var includesStorageAndNetwork = false
     private var showsTrends = false
     private var includesFans = false
     private var includesTemperature = false
-    private lazy var smc = SMC()
+    private let sensors = Sensors()
+    private var sensorTask: Task<Void, Never>?
+    private var lastSensors = SensorReading()
 
-    deinit { sampling?.cancel() }
+    deinit {
+        sampling?.cancel()
+        sensorTask?.cancel()
+        diskTask?.cancel()
+    }
 
     func setActive(_ active: Bool, includesStorageAndNetwork: Bool = false, showsTrends: Bool = false,
                    includesFans: Bool = false, includesTemperature: Bool = false) {
@@ -145,6 +168,8 @@ final class SystemStatus: ObservableObject {
         } else {
             sampling?.cancel()
             sampling = nil
+            sensorTask?.cancel()
+            lastSensors = SensorReading()
             previousCPU = nil
             // Left in place, the old usage would pass for the first reading after resuming.
             lastCPUUsage = nil
@@ -179,11 +204,32 @@ final class SystemStatus: ObservableObject {
         let next = Snapshot(cpu: lastCPUUsage, memory: Self.readMemory(from: host),
                             battery: Self.readBattery(), thermal: ProcessInfo.processInfo.thermalState,
                             disk: includesStorageAndNetwork ? currentDisk() : nil, network: network,
-                            fans: includesFans ? smc?.fans() ?? [] : [],
-                            temperature: includesTemperature ? smc?.processorTemperature()?.rounded() : nil)
+                            fans: includesFans ? lastSensors.fans : [],
+                            temperature: includesTemperature ? lastSensors.temperature : nil)
         if history.count == Self.historyLimit { history.removeFirst() }
         history.append(next)
         if snapshot != next || showsTrends { snapshot = next }
+        readSensors()
+    }
+
+    /// Adds the sensors to the sample just taken once they answer. The sample shows the previous
+    /// answer until then, so a reading on screen never blinks.
+    private func readSensors() {
+        sensorTask?.cancel()
+        guard includesFans || includesTemperature else {
+            lastSensors = SensorReading()
+            return
+        }
+        sensorTask = Task { [weak self, sensors, includesFans, includesTemperature] in
+            let reading = await sensors.read(fans: includesFans, temperature: includesTemperature)
+            guard !Task.isCancelled, let self, var next = self.snapshot else { return }
+            self.lastSensors = reading
+            next.fans = reading.fans
+            next.temperature = reading.temperature
+            guard next != self.snapshot else { return }
+            self.history[self.history.count - 1] = next
+            self.snapshot = next
+        }
     }
 
     private static func readCPU(from host: host_t) -> CPUTicks? {
@@ -214,14 +260,26 @@ final class SystemStatus: ObservableObject {
         return Memory(used: min(total, usedPages * UInt64(vm_kernel_page_size)), total: total)
     }
 
+    /// The latest reading, which an old one starts a new reading of. Like the sensors, the disk
+    /// answers off the main thread and is added to the sample then.
     private func currentDisk() -> Disk? {
         if let lastDisk, lastDisk.readAt + Self.diskLifetime > .now { return lastDisk.reading }
-        let reading = Self.readDisk()
-        lastDisk = (reading, .now)
-        return reading
+        if diskTask == nil {
+            diskTask = Task { [weak self] in
+                let reading = await Task.detached { Self.readDisk() }.value
+                guard let self else { return }
+                self.diskTask = nil
+                self.lastDisk = (reading, .now)
+                guard self.includesStorageAndNetwork, var next = self.snapshot, next.disk != reading else { return }
+                next.disk = reading
+                self.history[self.history.count - 1] = next
+                self.snapshot = next
+            }
+        }
+        return lastDisk?.reading
     }
 
-    private static func readDisk() -> Disk? {
+    private nonisolated static func readDisk() -> Disk? {
         // "Available for important usage" counts purgeable space, matching what Finder reports;
         // the raw free size leaves it out and can raise a low-space warning on a roomy disk.
         let home = FileManager.default.homeDirectoryForCurrentUser

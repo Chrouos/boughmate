@@ -811,7 +811,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var codexUsageUpdatedAt: Date? {
         // A new reading can add or drop a pace line, which changes the AI usage page's height.
         didSet {
-            if isExpanded, selectedTab == .aiUsage { positionPanel() }
+            fitAIUsagePage()
             scheduleQuotaResets()
             updateUsageGlow()
         }
@@ -988,12 +988,29 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// The AI usage page grows with its pace lines and history, so the panel follows it while it is open.
+    private func fitAIUsagePage() {
+        guard isExpanded, selectedTab == .aiUsage, aiUsagePageHeight != currentAIUsagePageHeight else { return }
+        positionPanel(duration: tabTransitionDuration, timing: .easeInEaseOut)
+    }
+
+    private var aiUsagePageHeight: CGFloat = 0
+    private var currentAIUsagePageHeight: CGFloat {
+        let paceCards = NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
+                                                   claude: claudeUsage, now: .now)
+        return NotchAIUsageView.contentHeight(
+            paceCards: paceCards,
+            shortCards: NotchAIUsageView.shortCards([codexSnapshot?.windows ?? [], claudeUsage?.windows ?? []],
+                                                    paceCards: paceCards),
+            showsHistory: usageHistorySummary != nil)
+    }
+
     // MARK: Claude Code usage
 
     /// The last limits Claude Code reported, shared by AI Usage and the Home card.
     @Published private(set) var claudeUsage: ClaudeUsage.Snapshot? {
         didSet {
-            if isExpanded, selectedTab == .aiUsage { positionPanel() }
+            fitAIUsagePage()
             scheduleQuotaResets()
             updateUsageGlow()
         }
@@ -1091,7 +1108,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
     var claudeUsageFile = ClaudeUsage.file
 
     func reloadClaudeUsage() {
-        claudeUsage = try? ClaudeUsage.load(from: claudeUsageFile)
+        let saved = try? ClaudeUsage.load(from: claudeUsageFile)
+        if saved != claudeUsage { claudeUsage = saved }
     }
 
     /// Where the agents' logs are; the checks and screenshots point it at samples.
@@ -1107,9 +1125,7 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     @Published private(set) var usageHistorySummary: UsageHistorySummary? {
-        didSet {
-            if (oldValue == nil) != (usageHistorySummary == nil), isExpanded, selectedTab == .aiUsage { positionPanel() }
-        }
+        didSet { fitAIUsagePage() }
     }
     @Published private(set) var usageHistoryDays: [String: UsageHistory.Day] = [:]
     var readsUsageHistory: Bool { usageHistoryEnabled && isPanelInSight }
@@ -2560,6 +2576,35 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
             settingsCategory = .general
             showSettings()
         }
+        Task { [weak self] in
+            await self?.warmUpPages()
+        }
+    }
+
+    /// Lays the slowest pages out once out of sight. The first layout of a page in a process also
+    /// resolves its view types, which would otherwise hold up the first click that opens it.
+    /// Nothing here may read or ask for anything as it appears.
+    private func warmUpPages() async {
+        // Long enough after launch for the collapsed bar to be up.
+        try? await Task.sleep(for: .seconds(1))
+        layOutUnseen(NotchHomeView(controller: self, status: systemStatus))
+        // Apart, so none of them adds to a click that comes in between.
+        try? await Task.sleep(for: Self.warmUpGap)
+        layOutUnseen(NotchStatusView(status: systemStatus, fanControl: fanControl, language: settingsLanguage))
+        try? await Task.sleep(for: Self.warmUpGap)
+        layOutUnseen(NotchQuestView(controller: self))
+        try? await Task.sleep(for: Self.warmUpGap)
+        // Only its rows: the page itself starts reading usage as it appears.
+        layOutUnseen(NotchAIUsageView(controller: self).rows)
+    }
+
+    private static let warmUpGap: Duration = .milliseconds(300)
+
+    private func layOutUnseen(_ page: some View) {
+        guard !isExpanded else { return }
+        let view = NSHostingView(rootView: page)
+        view.frame = CGRect(x: 0, y: 0, width: 488, height: 320)
+        view.layoutSubtreeIfNeeded()
     }
 
     /// A track came, went, started or stopped, which can change what the collapsed bar shows.
@@ -3103,13 +3148,8 @@ final class NotchController: NSObject, NSApplicationDelegate, ObservableObject {
                                                            width: min(availableWidth, max(pageWidth, preferredWidth + 72)))
         case .aiUsage:
             pageWidth = 488
-            let paceCards = NotchAIUsageView.paceCards(codex: codexSnapshot?.windows ?? [], codexReadAt: codexUsageUpdatedAt,
-                                                       claude: claudeUsage, now: .now)
-            pageHeight = NotchAIUsageView.contentHeight(
-                paceCards: paceCards,
-                shortCards: NotchAIUsageView.shortCards([codexSnapshot?.windows ?? [], claudeUsage?.windows ?? []],
-                                                        paceCards: paceCards),
-                showsHistory: usageHistorySummary != nil)
+            pageHeight = currentAIUsagePageHeight
+            aiUsagePageHeight = pageHeight
         case .agents:
             pageWidth = NotchQuestView.width
             let openWidth = min(availableWidth, max(pageWidth, preferredWidth + 72))

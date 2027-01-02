@@ -212,6 +212,14 @@ struct NotchView: View {
     private let artworkWidth: CGFloat = 44
     private let artworkSpacing: CGFloat = 11
 
+    /// The open panel's outline once its resize ends. Pages are laid out at this size from the
+    /// start, so the animated window only uncovers them instead of laying them out again every frame.
+    private var openSize: CGSize {
+        CGSize(width: max(0, controller.shapeSize.width - controller.compactDiscSpace - 2 * controller.noticeBannerInset
+                          - controller.noticeWidth - controller.petWidth),
+               height: max(0, controller.shapeSize.height - controller.noticeBannerSpace))
+    }
+
     var body: some View {
         let radius: CGFloat = 18
         let outline = UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius)
@@ -227,8 +235,10 @@ struct NotchView: View {
                     // Each app page washes the panel in its own colour; the layers cross-fade on tab changes.
                     ZStack {
                         ForEach(NotchTab.apps, id: \.self) { app in
-                            outline.fill(LinearGradient(colors: [pageTint(app).opacity(0.05), pageTint(app).opacity(0.2)],
-                                                        startPoint: .top, endPoint: .bottom))
+                            // The panel's own clip rounds it. Filling the outline here would redraw every layer
+                            // on the CPU at each step of a resize.
+                            LinearGradient(colors: [pageTint(app).opacity(0.05), pageTint(app).opacity(0.2)],
+                                           startPoint: .top, endPoint: .bottom)
                                 .opacity(controller.isExpanded && controller.selectedTab == app
                                          && !controller.backgroundTheme.isNeutral ? 1 : 0)
                         }
@@ -248,6 +258,8 @@ struct NotchView: View {
         .overlay(alignment: .top) {
             if controller.isExpanded && !controller.isResizingForToggle {
                 expandedPage
+                    .frame(width: openSize.width,
+                           height: max(0, openSize.height - controller.cameraInset - Self.headerHeight), alignment: .top)
                     .padding(.top, controller.cameraInset + Self.headerHeight)
                     .transition(.opacity)
             }
@@ -283,6 +295,7 @@ struct NotchView: View {
                         .accessibilityLabel(language.text("設定"))
                     }
                     .padding(.horizontal, 12)
+                    .frame(width: openSize.width)
                     .padding(.top, controller.cameraInset + 8)
             }
         }

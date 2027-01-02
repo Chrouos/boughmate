@@ -144,36 +144,38 @@ struct UsageCalendar<Heading: View, Beside: View>: View {
         .accessibilityHidden(true)
     }
 
+    /// Drawn on one canvas: a view for each of more than a hundred squares held up opening the page.
     private var calendar: some View {
-        HStack(spacing: 0) {
-            ForEach(summary.weeks.indices, id: \.self) { week in
-                VStack(spacing: 0) {
-                    ForEach(0..<7, id: \.self) { day in
-                        cell(summary.weeks[week][day])
+        let pitch = square + gap
+        return Canvas { context, _ in
+            for (week, days) in summary.weeks.enumerated() {
+                for (day, cell) in days.enumerated() {
+                    guard let cell else { continue }
+                    let frame = CGRect(x: CGFloat(week) * pitch, y: CGFloat(day) * pitch,
+                                       width: square, height: square)
+                    context.fill(RoundedRectangle(cornerRadius: gap).path(in: frame), with: .color(fill(cell)))
+                    if cell == hovered {
+                        context.stroke(RoundedRectangle(cornerRadius: gap).inset(by: 0.5).path(in: frame),
+                                       with: .color(base.opacity(0.9)))
                     }
                 }
             }
         }
-        // The gaps belong to the squares' hover areas, so the outer half of the first one is taken back.
-        .padding(-gap / 2)
+        .frame(width: CGFloat(summary.weeks.count) * pitch - gap, height: 7 * pitch - gap)
+        .contentShape(Rectangle())
+        .onContinuousHover { phase in
+            var cell: UsageHistorySummary.Cell?
+            if case .active(let point) = phase {
+                // Each half of a gap belongs to the square beside it.
+                let week = Int((point.x + gap / 2) / pitch), day = Int((point.y + gap / 2) / pitch)
+                if summary.weeks.indices.contains(week), summary.weeks[week].indices.contains(day) { cell = summary.weeks[week][day] }
+            }
+            if cell != hovered { hoveredCell.wrappedValue = cell }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(language.text("用量紀錄"))
         .accessibilityValue(summary.weeks.joined().compactMap { $0 }.filter { $0.day.total > 0 }.suffix(7)
             .map(UsageHistoryFormat(language: language).detail).joined(separator: ", "))
-    }
-
-    private func cell(_ cell: UsageHistorySummary.Cell?) -> some View {
-        RoundedRectangle(cornerRadius: gap)
-            .fill(cell.map(fill) ?? .clear)
-            .overlay {
-                if let cell, cell == hovered { RoundedRectangle(cornerRadius: gap).strokeBorder(base.opacity(0.9)) }
-            }
-            .frame(width: square, height: square)
-            .padding(gap / 2)
-            .contentShape(Rectangle())
-            .onHover { inside in
-                if inside { hoveredCell.wrappedValue = cell } else if hovered == cell { hoveredCell.wrappedValue = nil }
-            }
     }
 
     private func fill(_ cell: UsageHistorySummary.Cell) -> Color {

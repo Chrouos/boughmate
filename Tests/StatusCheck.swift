@@ -155,6 +155,9 @@ enum StatusCheck {
         precondition(status.snapshot?.cpu == nil && status.history.count == 1 && status.history[0].cpu == nil
                      && status.snapshot?.network == nil,
                      "the usage from before a pause is not shown, or added to the trend, after resuming")
+        // The disk answers after the sample, off the main thread.
+        let opened = ContinuousClock.now
+        while status.snapshot?.disk == nil, opened.duration(to: .now) < .seconds(1) { try await Task.sleep(for: .milliseconds(20)) }
         guard let disk = status.snapshot?.disk else { fatalError("Missing disk capacity") }
         precondition(disk.total > 0 && disk.free <= disk.total)
         // macOS may repeat its CPU counts for up to a second. The reading still comes before the usual two.
@@ -166,6 +169,9 @@ enum StatusCheck {
         precondition(status.snapshot?.disk == nil && status.snapshot?.network == nil)
         precondition(status.snapshot?.temperature == nil, "the sensors are left alone until something shows them")
         status.setActive(true, includesTemperature: true)
+        // The sensors answer after the sample, off the main thread.
+        let asked = ContinuousClock.now
+        while status.snapshot?.temperature == nil, asked.duration(to: .now) < .seconds(1) { try await Task.sleep(for: .milliseconds(20)) }
         // A Mac whose sensors have other names has no reading, which is fine; a wrong one is not.
         if let temperature = status.snapshot?.temperature {
             precondition((10...130).contains(temperature) && temperature == temperature.rounded())
