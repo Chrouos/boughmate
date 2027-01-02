@@ -324,6 +324,8 @@ enum MenuBarCheck {
             tuck.onChange = { changes += 1 }
             tuck.start(on: bar.bar)
             tuck.setOn(true)
+            await wait { bar.added.count >= expected.count }
+            // Long enough for another move, which would be one too many.
             try? await Task.sleep(for: .milliseconds(150))
             precondition(bar.added == expected && bar.isThere, "the two move right until they are seen, not \(bar.added)")
             precondition(changes == expected.count, "and the collapsed bar hears of each move")
