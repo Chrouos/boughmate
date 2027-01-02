@@ -16,7 +16,8 @@ remove_check_preferences() {
     sweep() {
         find "$HOME/Library/Preferences" -maxdepth 1 -type f \
             \( -name 'Boughmate.check.*.plist' -o -name 'Boughmate.pages.*.plist' \
-               -o -name 'Boughmate.preview.*.plist' -o -name 'Boughmate.screenshots.*.plist' \) \
+               -o -name 'Boughmate.preview.*.plist' -o -name 'Boughmate.screenshots.*.plist' \
+               -o -name 'MenuBarLiveCheck.plist' \) \
             -newer "$marker" -delete 2>/dev/null || true
     }
     sweep

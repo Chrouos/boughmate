@@ -1,7 +1,7 @@
 import AppKit
 
 /// How the collapsed bar gives way to the menu bar icons, and how icons are tucked away. Every icon here is
-/// made up, and nothing touches the real menu bar.
+/// made up, and nothing touches the real menu bar. `MenuBarLiveCheck` is for that.
 @main
 enum MenuBarCheck {
     @MainActor
